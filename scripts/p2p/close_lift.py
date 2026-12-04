@@ -26,6 +26,9 @@ import torch
 
 PEG = (0.05, 0.16, 0.04)  # x (between thumb and fingers) 50 mm, y 160 mm, z 40 mm tall: tasks spec 3's 160x50x40
 PEG_RHO = 400.0
+#: Lane D's grip: where the peg's centre sits in the LEAP palm frame before the close (measured in the first
+#: setup, 12-04: palm (0.36704, 0.83998, 0.57327) aligned with the world, peg centre (0.322, 0.83, 0.497)).
+PEG_IN_PALM = (-0.04504, -0.00998, -0.07627)
 HAND_CLOSED = {
     "if_mcp": 1.7, "if_pip": 1.5, "if_dip": 1.2,
     "mf_mcp": 1.7, "mf_pip": 1.5, "mf_dip": 1.2,
@@ -57,10 +60,9 @@ def main() -> None:
     ap.add_argument("--mp4", default="", help="also assemble the frames into this mp4 (60 / frame-every fps)")
     ap.add_argument("--max-collision-pairs", type=int, default=300)
     ap.add_argument("--noslip", type=int, default=10)
-    ap.add_argument("--peg-x", type=float, default=0.322)
-    ap.add_argument("--peg-y", type=float, default=0.83)
-    ap.add_argument("--peg-z", type=float, default=0.497, help="peg centre height at the start")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--xy-noise", type=float, default=0.01, help="decision 2's shared protocol: +-1 cm")
+    ap.add_argument("--yaw-noise-deg", type=float, default=10.0, help="decision 2's shared protocol: +-10 deg")
     args = ap.parse_args()
 
     import genesis as gs
@@ -81,37 +83,24 @@ def main() -> None:
     )
     scene.add_entity(gs.morphs.Plane(), material=gs.materials.Rigid(friction=0.5))
     robot = fl.add_franka_leap(scene, B)
-    support_top = args.peg_z - PEG[2] / 2
-    scene.add_entity(
-        gs.morphs.Box(size=(0.04, 0.12, 0.02), pos=(args.peg_x, args.peg_y, support_top - 0.01), fixed=True),
+    # Placed after the build, relative to the palm at the default pose (batch_fixed_verts: movable per env).
+    support = scene.add_entity(
+        gs.morphs.Box(size=(0.04, 0.12, 0.02), pos=(0.0, 0.0, 0.3), fixed=True, batch_fixed_verts=True),
         material=gs.materials.Rigid(friction=0.5),
     )
     peg = scene.add_entity(
-        gs.morphs.Box(size=PEG, pos=(args.peg_x, args.peg_y, args.peg_z + 0.002)),
+        gs.morphs.Box(size=PEG, pos=(0.0, 0.0, 0.4)),
         material=gs.materials.Rigid(rho=PEG_RHO, friction=0.5),
         surface=gs.surfaces.Default(color=(0.2, 0.4, 0.9)),
     )
     cam = None
     if args.frames:
-        cam = scene.add_camera(res=(640, 480), pos=(0.65, 0.35, 0.75), lookat=(0.33, 0.83, 0.55), fov=45, GUI=False)
+        cam = scene.add_camera(res=(640, 480), pos=(0.45, -0.45, 0.95), lookat=(0.0, 0.05, 0.68), fov=45, GUI=False)
     scene.build(n_envs=B, env_spacing=(1.0, 1.0))
     f = fl.finish_franka_leap(robot)
     solver = scene.sim.rigid_solver
     fl.set_contact_frictions(solver, f)
     dev = gs.device
-
-    # 16 starts
-    g = torch.Generator().manual_seed(args.seed)
-    dxy = (torch.rand(B, 2, generator=g) * 2 - 1) * torch.tensor([0.005, 0.010])
-    yaw = (torch.rand(B, generator=g) * 2 - 1) * math.radians(5.0)
-    if B >= 1:
-        dxy[0] = 0.0
-        yaw[0] = 0.0
-    pos = torch.tensor([args.peg_x, args.peg_y, args.peg_z + 0.002]).repeat(B, 1)
-    pos[:, :2] += dxy
-    quat = torch.stack((torch.cos(yaw / 2), torch.zeros(B), torch.zeros(B), torch.sin(yaw / 2)), dim=-1)
-    peg.set_pos(pos.to(dev), zero_velocity=True)
-    peg.set_quat(quat.to(dev), zero_velocity=True)
 
     q_arm0 = torch.tensor(fl.ARM_DEFAULT_Q, device=dev).repeat(B, 1)
     q_hand0 = torch.zeros(B, 16, device=dev)
@@ -119,6 +108,31 @@ def main() -> None:
     f.hand.set_dofs_position(q_hand0, dofs_idx_local=f.hand_dofs)
     f.arm.control_dofs_position(q_arm0, dofs_idx_local=f.arm_dofs)
     f.hand.control_dofs_position(q_hand0, dofs_idx_local=f.hand_dofs)
+
+    # The nominal peg: lane D's grip, the peg centre at PEG_IN_PALM in the palm frame, its axes the palm's
+    # (palm down at the default pose, so the peg lies flat), resting on the support.
+    palm_p = f.hand.get_links_pos(links_idx_local=[f.palm_link_local])[0, 0]
+    palm_q = f.hand.get_links_quat(links_idx_local=[f.palm_link_local])[0, 0]
+    Rp0 = quat_to_mat_t(palm_q)
+    nominal = palm_p + Rp0 @ torch.tensor(PEG_IN_PALM, device=dev)
+    # 16 starts: decision 2's shared protocol (seeded; +-1 cm in x and y, +-10 deg in yaw); start 0 nominal.
+    g = torch.Generator().manual_seed(args.seed)
+    dxy = (torch.rand(B, 2, generator=g) * 2 - 1) * args.xy_noise
+    yaw = (torch.rand(B, generator=g) * 2 - 1) * math.radians(args.yaw_noise_deg)
+    dxy[0], yaw[0] = 0.0, 0.0
+    pos = nominal.cpu().repeat(B, 1)
+    pos[:, :2] += dxy
+    pos[:, 2] += 0.002
+    qz = torch.stack((torch.cos(yaw / 2), torch.zeros(B), torch.zeros(B), torch.sin(yaw / 2)), dim=-1)
+    from dexsuite.environments.p2p._math import quat_mul
+
+    quat = quat_mul(qz, palm_q.cpu().expand(B, -1))
+    peg.set_pos(pos.to(dev), zero_velocity=True)
+    peg.set_quat(quat.to(dev), zero_velocity=True)
+    sup = pos.clone()
+    sup[:, 2] = nominal[2].item() - PEG[2] / 2 - 0.01
+    support.set_pos(sup.to(dev))
+    support.set_quat(quat.to(dev))
 
     # The lift: IK for the attachment link 20 cm above, same orientation.
     att = f.arm.get_link("attachment")
@@ -192,8 +206,11 @@ def main() -> None:
             imageio.imwrite(f"{args.frames}/f{frames:04d}.png", rgb)
             frames += 1
     final_slip = torch.norm(rel - rel0, dim=-1)
+    dRf = relR0.transpose(1, 2) @ relR
+    rot_final = torch.rad2deg(torch.acos(((dRf.diagonal(dim1=1, dim2=2).sum(-1) - 1) / 2).clamp(-1, 1)))
     lifted = pp[:, 2] - peg_z0
     held = lifted > 0.15
+    dropped = lifted < 0.05  # decision 2's drop: the peg ends under 5 cm above where it rested
     res = {
         "n_envs": B,
         "peg_size_m": PEG,
@@ -202,6 +219,12 @@ def main() -> None:
         "noslip_iterations": args.noslip,
         "max_collision_pairs": args.max_collision_pairs,
         "held": int(held.sum()),
+        "dropped": int(dropped.sum()),
+        "shared_dpos_mm_median": round(float(final_slip[~dropped].median()) * 1000, 2) if (~dropped).any() else None,
+        "shared_dpos_mm_max": round(float(final_slip[~dropped].max()) * 1000, 2) if (~dropped).any() else None,
+        "shared_drot_deg_median": round(float(rot_final[~dropped].median()), 2) if (~dropped).any() else None,
+        "shared_drot_deg_max": round(float(rot_final[~dropped].max()), 2) if (~dropped).any() else None,
+        "xy_noise_m": args.xy_noise, "yaw_noise_deg": args.yaw_noise_deg, "seed": args.seed,
         "lift_m": [round(float(v), 4) for v in lifted],
         "slip_max_mm": [round(float(v) * 1000, 2) for v in slip_max],
         "slip_final_mm": [round(float(v) * 1000, 2) for v in final_slip],
