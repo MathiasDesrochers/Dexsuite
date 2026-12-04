@@ -335,7 +335,8 @@ class P2PPlayEnv:
         gs = self.gs
         c = self.cfg.reset
         self.table = self.scene.add_entity(
-            gs.morphs.Box(size=TABLE_SIZE, pos=(c.table_reset_xy[0], c.table_reset_xy[1], c.table_reset_z), fixed=True),
+            gs.morphs.Box(size=TABLE_SIZE, pos=(c.table_reset_xy[0], c.table_reset_xy[1], c.table_reset_z), fixed=True,
+                         batch_fixed_verts=True),
             material=gs.materials.Rigid(friction=fl.FRICTION_TABLE),
         )
         morphs = self._object_morphs()

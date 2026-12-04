@@ -42,7 +42,7 @@ def random_rollout(env, steps: int) -> dict:
     t0 = time.time()
     rew_sum = 0.0
     cmax = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
-    hist = torch.zeros(64, dtype=torch.long)
+    hist = torch.zeros(64, dtype=torch.long, device="cpu")
     for _ in range(steps):
         a = torch.rand(env.num_envs, env.num_actions, device=env.device) * 2 - 1
         obs, rew, term, trunc, extras = env.step(a)
