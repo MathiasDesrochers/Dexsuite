@@ -44,6 +44,48 @@ def quat_angle_deg_np(q1, q2):
     return np.degrees(2 * np.arccos(d))
 
 
+def _qmat(q):
+    w, x, y, z = (float(v) for v in q)
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def export_robot_urdf(entities, out_dir):
+    """Every link of the robot's entities as a URDF link whose visuals are the meshes Genesis draws (baked
+    into the link frame as OBJ files), for their blender_render_rollout.py (it hangs each URDF link's visuals
+    on the recorded body of the same name). Returns the body names, entity by entity."""
+    from pathlib import Path
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    names, links, mats = [], [], []
+    for ei, ent in enumerate(entities):
+        for link in ent.links:
+            bname = f"e{ei}_{link.name}"
+            names.append(bname)
+            vis = []
+            for vi, vg in enumerate(link.vgeoms):
+                V = np.asarray(vg.init_vverts, dtype=float) @ _qmat(vg.init_quat).T + np.asarray(vg.init_pos, dtype=float)
+                F = np.asarray(vg.init_vfaces, dtype=int)
+                fn = f"{bname}_{vi}.obj"
+                with open(out / fn, "w") as fh:
+                    fh.write("".join(f"v {a:.6f} {b:.6f} {c:.6f}\n" for a, b, c in V))
+                    fh.write("".join(f"f {a + 1} {b + 1} {c + 1}\n" for a, b, c in F))
+                col = getattr(vg, "_color", None)
+                rgba = [float(v) for v in (col if col is not None else (0.7, 0.7, 0.72, 1.0))][:4]
+                if len(rgba) == 3:
+                    rgba.append(1.0)
+                mname = f"m_{bname}_{vi}"
+                mats.append(f'<material name="{mname}"><color rgba="{rgba[0]} {rgba[1]} {rgba[2]} {rgba[3]}"/></material>')
+                vis.append(f'<visual><origin xyz="0 0 0" rpy="0 0 0"/><geometry><mesh filename="{fn}"/></geometry>'
+                           f'<material name="{mname}"/></visual>')
+            links.append(f'<link name="{bname}">{"".join(vis)}</link>')
+    xml = '<?xml version="1.0"?>\n<robot name="franka_leap_genesis">' + "".join(mats) + "".join(links) + "</robot>\n"
+    (out / "franka_leap_genesis.urdf").write_text(xml)
+    return names, str((out / "franka_leap_genesis.urdf").resolve())
+
+
 def compare(gen: dict, isaac: dict) -> dict:
     gp, ip = gen["measured_block_pose"], isaac["measured_block_pose"]
     T = min(gp.shape[0], ip.shape[0])
@@ -79,6 +121,7 @@ def main() -> None:
     ap.add_argument("--compare", default="")
     ap.add_argument("--compare-out", default="")
     ap.add_argument("--noslip", type=int, default=10)
+    ap.add_argument("--record-dir", default="", help="also write env 0 in their render_assembly_sequence.py format")
     args = ap.parse_args()
 
     plan = dict(np.load(args.plan, allow_pickle=True))
@@ -130,6 +173,9 @@ def main() -> None:
     link7 = f.arm.get_link("link7").idx_local
     pads = torch.tensor(fl.FINGERTIP_PAD_OFFSETS, device=dev)
 
+    # The robot's entities: the arm, the mount spacer between them, the hand.
+    rec_ents =[e for e in scene.sim.rigid_solver.entities if e is f.arm or e is f.hand or (e.idx > f.arm.idx and e.idx < f.hand.idx)]
+    body_pos, body_quat = [], []
     rec = {k: [] for k in ("measured_block_pose", "measured_palm_body_pose", "measured_leap_palm_pose", "measured_joint_pos",
                            "measured_pad_pos", "hand_torque_max", "contacts")}
     frames = 0
@@ -155,6 +201,9 @@ def main() -> None:
         R = quat_to_mat_t(tq)
         rec["measured_pad_pos"].append((tp + torch.einsum("btij,tj->bti", R, pads)).cpu().numpy())
         rec["hand_torque_max"].append(tau.cpu().numpy())
+        if args.record_dir:
+            body_pos.append(np.concatenate([e.get_links_pos()[0].cpu().numpy() for e in rec_ents], 0))
+            body_quat.append(np.concatenate([e.get_links_quat()[0].cpu().numpy() for e in rec_ents], 0))
         rec["contacts"].append(nc.cpu().numpy())
         if cam is not None and k % args.frame_every == 0:
             import imageio
@@ -182,6 +231,27 @@ def main() -> None:
         "slip_final_mm_max": float(out["slip_mm"][-1].max()), "slip_max_mm_max": float(out["slip_mm"].max()),
         "hand_torque_max_Nm": float(out["hand_torque_max"].max()), "contacts_max": int(out["contacts"].max()),
     }
+    if args.record_dir:
+        from pathlib import Path
+
+        rd = Path(args.record_dir)
+        names, urdf = export_robot_urdf(rec_ents, rd / "robot")
+        np.savez_compressed(rd / "rollout_0.npz", body_names=np.array(names), body_pos=np.stack(body_pos),
+                            body_quat=np.stack(body_quat), object_pos=out["measured_block_pose"][:, 0, :3],
+                            object_quat=out["measured_block_pose"][:, 0, 3:7])
+        start = plan["block_start_poses"][0]
+        top = 0.38 + TABLE_SIZE[2] / 2
+        rplan = {
+            "robot": "franka_leap (DexSuite port, Genesis)", "fps": 60, "hold_end_s": 1.0,
+            "stages": [{"problem": "laneI_scripted_close_lift", "visuals": [{"box": list(bs), "tf": np.eye(4).tolist()}]}],
+            "base_meshes": [], "hole_pos": [float(start[0]), float(start[1]), float(top)],
+            "table_xy": [0.0, 0.0], "table_top": float(top), "table_size": [TABLE_SIZE[0], TABLE_SIZE[1]],
+            "robot_urdf": urdf,
+            "camera": {"eye": [0.55, -0.70, 0.40], "lookat": [0.0, 0.12, 0.12], "orbit_deg": 20.0},
+            "record_only": True,
+        }
+        (rd / "plan.json").write_text(json.dumps(rplan, indent=1))
+        summary["record_dir"] = str(rd)
     if args.mp4 and frames:
         import imageio
 
