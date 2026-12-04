@@ -52,7 +52,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n-envs", type=int, default=16)
     ap.add_argument("--out", default="")
-    ap.add_argument("--frames", default="", help="write a PNG every 6 policy steps of env 0 here")
+    ap.add_argument("--frames", default="", help="write a PNG of env 0 here every --frame-every policy steps")
+    ap.add_argument("--frame-every", type=int, default=6)
+    ap.add_argument("--mp4", default="", help="also assemble the frames into this mp4 (60 / frame-every fps)")
     ap.add_argument("--max-collision-pairs", type=int, default=300)
     ap.add_argument("--noslip", type=int, default=10)
     ap.add_argument("--peg-x", type=float, default=0.322)
@@ -182,7 +184,7 @@ def main() -> None:
             dR = relR0.transpose(1, 2) @ relR
             ang = torch.rad2deg(torch.acos(((dR.diagonal(dim1=1, dim2=2).sum(-1) - 1) / 2).clamp(-1, 1)))
             rot_max = torch.maximum(rot_max, ang)
-        if cam is not None and k % 6 == 0:
+        if cam is not None and k % args.frame_every == 0:
             import imageio
 
             rgb = np.asarray(cam.render(rgb=True)[0])
@@ -211,6 +213,12 @@ def main() -> None:
         "contacts_per_env_max": int(cmax.max()),
         "frames": frames,
     }
+    if args.mp4 and frames:
+        import imageio
+
+        imgs = [imageio.imread(f"{args.frames}/f{i:04d}.png") for i in range(frames)]
+        imageio.mimwrite(args.mp4, imgs, fps=max(1, 60 // args.frame_every), codec="libx264", quality=8, macro_block_size=8)
+        res["mp4"] = args.mp4
     print("CLOSE_LIFT " + json.dumps(res))
     if args.out:
         with open(args.out, "w") as fh:
