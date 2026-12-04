@@ -54,12 +54,14 @@ HAND_EFFORT = 0.23  # N m, an estimate (spec 4)
 HAND_ARMATURE = 0.001
 HAND_FRICTIONLOSS = 0.01
 
-# -- default pose and base (spec 5, 6) -------------------------------------------------------------------
-#: DexSuite's home_q, until lane I writes the default arm pose (spec 6).
-ARM_DEFAULT_Q = (0.0, -0.785, 0.0, -2.356, 0.0, 1.571, -0.785)
-#: The KUKA's base position (spec 5, "to fill" by lane I).
-BASE_POS = (0.0, 0.8, 0.0)
+# -- default pose and base (spec 5, 6; filled 12-04 from lane I's reach search and IK, p2p/franka-leap 13cabb9) --
+#: Palm down, its centre on the KUKA's palm centre at their default pose.
+ARM_DEFAULT_Q = (-0.9077, -0.9044, -0.4547, -2.4091, -0.3525, 1.5582, -0.1140)
+BASE_POS = (0.0, 0.4, 0.2)
 BASE_QUAT = (1.0, 0.0, 0.0, 0.0)
+#: The interim values the port used before (DexSuite's home_q and the KUKA's base), kept for the D2 record.
+ARM_HOME_Q_DEXSUITE = (0.0, -0.785, 0.0, -2.356, 0.0, 1.571, -0.785)
+BASE_POS_KUKA = (0.0, 0.8, 0.0)
 
 # -- contact friction under Genesis' max(a, b) (spec 5) -----------------------------------------------
 FRICTION_FINGERTIP = 1.0

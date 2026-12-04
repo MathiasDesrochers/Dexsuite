@@ -86,6 +86,39 @@ def export_robot_urdf(entities, out_dir):
     return names, str((out / "franka_leap_genesis.urdf").resolve())
 
 
+def shared_measure(d: dict, table_top: float) -> dict:
+    """Decision 2's measure, the same for lanes I and D (P2P Log 12-04): the peg's pose in the palm body's frame
+    (link7; the LEAP palm is rigid on it) at the end of the hold against the end of the close, over the 16
+    seeded starts; a drop = the peg's centre ends under 5 cm above the table."""
+    t, pt = d["t"], d["phase_times"]
+    kc = int(np.searchsorted(t, pt[2], side="right")) - 1  # last control step of the close
+    kh = len(t) - 1  # end of the hold
+    bp, pp = d["measured_block_pose"], d["measured_palm_body_pose"]
+
+    def rel(k):
+        R = np.stack([_qmat(q) for q in pp[k, :, 3:7]])
+        p = np.einsum("bji,bj->bi", R, bp[k, :, :3] - pp[k, :, :3])
+        Rb = np.stack([_qmat(q) for q in bp[k, :, 3:7]])
+        return p, np.einsum("bji,bjk->bik", R, Rb)
+
+    p0, R0 = rel(kc)
+    p1, R1 = rel(kh)
+    dpos = np.linalg.norm(p1 - p0, axis=-1) * 1000
+    dR = np.einsum("bji,bjk->bik", R0, R1)
+    drot = np.degrees(np.arccos(np.clip((np.trace(dR, axis1=1, axis2=2) - 1) / 2, -1, 1)))
+    dropped = (bp[kh, :, 2] - table_top) < 0.05
+    held = ~dropped
+    return {
+        "t_end_of_close": float(t[kc]), "t_end_of_hold": float(t[kh]),
+        "held": int(held.sum()), "dropped": int(dropped.sum()),
+        "dpos_mm": [round(float(v), 2) for v in dpos], "drot_deg": [round(float(v), 2) for v in drot],
+        "dpos_mm_median_held": float(np.median(dpos[held])) if held.any() else None,
+        "dpos_mm_max_held": float(dpos[held].max()) if held.any() else None,
+        "drot_deg_median_held": float(np.median(drot[held])) if held.any() else None,
+        "dropped_starts": [int(i) for i in np.nonzero(dropped)[0]],
+    }
+
+
 def compare(gen: dict, isaac: dict) -> dict:
     gp, ip = gen["measured_block_pose"], isaac["measured_block_pose"]
     T = min(gp.shape[0], ip.shape[0])
@@ -121,6 +154,9 @@ def main() -> None:
     ap.add_argument("--compare", default="")
     ap.add_argument("--compare-out", default="")
     ap.add_argument("--noslip", type=int, default=10)
+    ap.add_argument("--friction-cone", default="", choices=("", "pyramidal", "elliptic"),
+                    help="Genesis >= 1.2.3 only (decision 2's candidate); empty = the version's default")
+    ap.add_argument("--impratio", type=float, default=0.0, help="Genesis >= 1.2.3, with the elliptic cone; 0 = default")
     ap.add_argument("--record-dir", default="", help="also write env 0 in their render_assembly_sequence.py format")
     args = ap.parse_args()
 
@@ -141,10 +177,15 @@ def main() -> None:
     T = targets.shape[0]
     dt = float(plan["control_dt"]) / 2
 
+    cone_kw = {}
+    if args.friction_cone:
+        cone_kw["friction_cone"] = getattr(gs.friction_cone, args.friction_cone)
+    if args.impratio:
+        cone_kw["impratio"] = args.impratio
     scene = gs.Scene(
         sim_options=gs.options.SimOptions(dt=dt, substeps=1),
         rigid_options=gs.options.RigidOptions(dt=dt, noslip_iterations=args.noslip, enable_self_collision=True,
-                                              max_collision_pairs=16),
+                                              max_collision_pairs=16, **cone_kw),
         vis_options=gs.options.VisOptions(show_world_frame=False, rendered_envs_idx=[0]),
         show_viewer=False,
     )
@@ -222,10 +263,15 @@ def main() -> None:
     Rp = quat_to_mat_t(torch.as_tensor(pp[:, :, 3:7]))
     rel = torch.einsum("tbji,tbj->tbi", Rp, torch.as_tensor(bp[:, :, :3] - pp[:, :, :3])).numpy()
     out["slip_mm"] = np.linalg.norm(rel[k0:] - rel[k0], axis=-1) * 1000
-    out["sim"] = np.array(f"genesis {gs.__version__} (lane D port, noslip {args.noslip})")
+    out["sim"] = np.array(f"genesis {gs.__version__} (lane D port, noslip {args.noslip}"
+                          + (f", friction_cone {args.friction_cone}" if args.friction_cone else "")
+                          + (f", impratio {args.impratio}" if args.impratio else "") + ")")
     np.savez(args.out, **out)
     lifted = bp[-1, :, 2] - bp[0, :, 2]
+    shared = shared_measure(out, table_top=0.38 + TABLE_SIZE[2] / 2)
+    np.savez(args.out, **out, **{f"shared_{k}": np.asarray(v) for k, v in shared.items() if isinstance(v, list)})
     summary = {
+        "shared_measure": {k: v for k, v in shared.items() if not isinstance(v, list) or k in ("dpos_mm", "drot_deg", "dropped_starts")},
         "starts": B, "steps": T, "held_at_end": int((lifted > 0.15).sum()),
         "lift_m_min": float(lifted.min()), "slip_final_mm_median": float(np.median(out["slip_mm"][-1])),
         "slip_final_mm_max": float(out["slip_mm"][-1].max()), "slip_max_mm_max": float(out["slip_mm"].max()),

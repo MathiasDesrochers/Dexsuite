@@ -83,14 +83,17 @@ def pad_centre_in_link(link, palm_dir=np.array([-1.0, 0.0, 0.0]), cos_max=math.c
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="")
+    ap.add_argument("--interim", action="store_true", help="the spec's interim base (0, 0.8, 0) and DexSuite home_q")
     args = ap.parse_args()
 
     from dexsuite.environments.p2p import _franka_leap as fl
     from dexsuite.environments.p2p.play import P2PPlayEnv
 
-    env = P2PPlayEnv(num_envs=1, cfg={"assets.num_blocks": 1})
+    base = fl.BASE_POS_KUKA if args.interim else fl.BASE_POS
+    q_def = fl.ARM_HOME_Q_DEXSUITE if args.interim else fl.ARM_DEFAULT_Q
+    env = P2PPlayEnv(num_envs=1, cfg={"assets.num_blocks": 1, "robot.base_pos": list(base), "robot.arm_default_q": list(q_def)})
     r, solver = env.robot, env.solver
-    res: dict = {"spec_base_pos": list(fl.BASE_POS), "arm_default_q": list(fl.ARM_DEFAULT_Q)}
+    res: dict = {"base_pos": list(base), "arm_default_q": list(q_def)}
 
     # -- drives and limits, by joint name ------------------------------------------------------------
     def entity_table(ent, names, dofs):
