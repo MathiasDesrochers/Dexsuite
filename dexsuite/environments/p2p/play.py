@@ -431,8 +431,13 @@ class P2PPlayEnv:
         """
         if self.n_variants <= 1:
             return
-        from genesis.engine.solvers.rigid.abd.misc import kernel_update_heterogeneous_link_info
+        # Genesis internals: the same kernel in 0.4.3 and 1.2.3 (decision 2's candidate); its link-info argument
+        # is solver.links_info in 0.4.3 and solver.dyn_info in 1.2.3.
         from genesis.engine.solvers.kinematic_solver import _balanced_variant_mapping
+        from genesis.engine.solvers.rigid import rigid_solver as _rs
+
+        kernel_update_heterogeneous_link_info = _rs.kernel_update_heterogeneous_link_info
+        link_info = self.solver.dyn_info if hasattr(self.solver, "dyn_info") else self.solver.links_info
 
         link = self.object.links[0]
         B, N = self.num_envs, self.n_variants
@@ -451,7 +456,7 @@ class P2PPlayEnv:
         kernel_update_heterogeneous_link_info(
             link.idx, geom_starts.astype(gs.np_int), geom_ends.astype(gs.np_int), vgeom_starts.astype(gs.np_int),
             vgeom_ends.astype(gs.np_int), mass.astype(gs.np_float), pos.astype(gs.np_float),
-            quat.astype(gs.np_float), inertia.astype(gs.np_float), self.solver.links_info,
+            quat.astype(gs.np_float), inertia.astype(gs.np_float), link_info,
         )
         # Inverse weights (contact softness) are a by-product of mass and inertia in Genesis 0.4.3: recompute
         # them the way its own armature setter does (rigid_solver.set_dofs_armature), keeping the state.
