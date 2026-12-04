@@ -35,12 +35,12 @@ FINGERTIP_LINKS: tuple[str, ...] = ("if_ds", "mf_ds", "rf_ds", "th_ds")
 NUM_FINGERTIPS = len(FINGERTIP_LINKS)
 #: Pad centres in each distal link's frame: the area-weighted centre of the tip mesh's palm-side faces
 #: (normal within 45 deg of the link's -x), measured by scripts/p2p/check_robot.py on the convexified
-#: tip meshes (lane D, D2). Filled from that measurement; (0, 0, 0) would be the link origin.
+#: tip meshes (lane D, D2). The overview compares them with lane I's (spec 6, to fill).
 FINGERTIP_PAD_OFFSETS: tuple[tuple[float, float, float], ...] = (
-    (0.0, 0.0, 0.0),
-    (0.0, 0.0, 0.0),
-    (0.0, 0.0, 0.0),
-    (0.0, 0.0, 0.0),
+    (-0.01084, -0.03341, 0.01424),  # if_ds  (measured 12-04, logs/d2_check_robot.json)
+    (-0.01084, -0.03341, 0.01424),  # mf_ds
+    (-0.01084, -0.03341, 0.01424),  # rf_ds
+    (-0.01081, -0.04552, -0.01476),  # th_ds
 )
 
 # -- drives (spec 4) ------------------------------------------------------------------------------------

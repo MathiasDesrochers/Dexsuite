@@ -25,6 +25,13 @@ def build(n_envs: int, overrides: dict | None = None):
     return env, time.time() - t0
 
 
+def n_contacts(env) -> torch.Tensor:
+    """Contacts per env this step (Genesis collider state), in Genesis env order (order doesn't matter here)."""
+    from genesis.utils.misc import qd_to_torch
+
+    return qd_to_torch(env.solver.collider._collider_state.n_contacts).reshape(-1).long().to(env.device)
+
+
 def random_rollout(env, steps: int) -> dict:
     obs, _ = env.reset()
     finite = bool(torch.isfinite(obs["policy"]).all() and torch.isfinite(obs["critic"]).all())
@@ -34,6 +41,8 @@ def random_rollout(env, steps: int) -> dict:
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
     rew_sum = 0.0
+    cmax = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
+    hist = torch.zeros(64, dtype=torch.long)
     for _ in range(steps):
         a = torch.rand(env.num_envs, env.num_actions, device=env.device) * 2 - 1
         obs, rew, term, trunc, extras = env.step(a)
@@ -41,6 +50,9 @@ def random_rollout(env, steps: int) -> dict:
         rew_sum += float(rew.mean())
         for k, v in env._termination_reasons.items():
             counts[k] += int(v.sum())
+        nc = n_contacts(env)
+        cmax = torch.maximum(cmax, nc)
+        hist += torch.bincount(nc.clamp(max=63).cpu(), minlength=64)
     if torch.cuda.is_available():
         torch.cuda.synchronize()
     dt = time.time() - t0
@@ -52,6 +64,10 @@ def random_rollout(env, steps: int) -> dict:
         "mean_reward_per_step": rew_sum / steps,
         "termination_counts": counts,
         "obs_shape": list(obs["policy"].shape),
+        "contacts_per_env_max": int(cmax.max()),
+        "contacts_per_env_p99": int(torch.quantile(cmax.float(), 0.99)),
+        "contacts_per_env_step_hist": {int(i): int(c) for i, c in enumerate(hist.tolist()) if c},
+        "max_contact_capacity": int(env.solver.collider._collider_info.max_contact_pairs[None]),
         "state_shape": list(obs["critic"].shape),
     }
     if torch.cuda.is_available():
@@ -97,11 +113,13 @@ def main() -> None:
     ap.add_argument("--steps", type=int, default=50)
     ap.add_argument("--success-test", action="store_true")
     ap.add_argument("--out", default="")
+    ap.add_argument("--max-collision-pairs", type=int, default=0)
     args = ap.parse_args()
 
     from dexsuite.environments.p2p.play import obs_field_sizes
 
-    env, t_build = build(args.n_envs)
+    over = {"sim.max_collision_pairs": args.max_collision_pairs} if args.max_collision_pairs else {}
+    env, t_build = build(args.n_envs, over)
     res = {
         "n_envs": args.n_envs,
         "build_s": t_build,

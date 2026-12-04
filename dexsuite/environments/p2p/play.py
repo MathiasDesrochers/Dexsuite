@@ -59,7 +59,10 @@ class SimCfg:
     episode_length_s: float = 10.0
     noslip_iterations: int = 10  # noslip on (plan decision 2); 10 as PTL's lab preset
     constraint_iterations: int = 50  # Genesis' default
-    max_collision_pairs: int = 300
+    #: Genesis reserves 5 contacts per pair and noslip a dense (4 x contacts + ~100)^2 matrix per env (150 MB at
+    #: its default 300 pairs, so 4,096 envs can't build). Measured (lane D, 12-04, CPU): at most 12 contacts per env
+    #: in random Play, 20 in the scripted close and lift, whose results at 16 pairs equal those at 300.
+    max_collision_pairs: int = 16
 
 
 @dataclass
