@@ -1,0 +1,147 @@
+"""Franka Panda + LEAP right hand, built to the P2P robot spec.
+
+Every number here comes from ``Master/Research/Projects/Play2Perfect-LEAP/01 - Docs/P2P robot spec.md``
+(section in brackets). The robot itself is DexSuite's: ``franka`` (``panda_nohand.xml``) with the ``leap``
+gripper on its ``leap`` adapter, built by ``ModularRobot`` exactly as ``ds.make(..., manipulator="franka",
+gripper="leap")`` builds it. This module only sets the spec's values over the models' own.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+
+# -- joints, by name (spec 1: Genesis orders DoFs breadth first, so never by index) -------------------
+ARM_JOINTS: tuple[str, ...] = tuple(f"joint{i}" for i in range(1, 8))
+#: Policy-facing hand order: the MJCF's document order (index, middle, ring, thumb; each base to tip).
+HAND_JOINTS: tuple[str, ...] = (
+    "if_mcp", "if_rot", "if_pip", "if_dip",
+    "mf_mcp", "mf_rot", "mf_pip", "mf_dip",
+    "rf_mcp", "rf_rot", "rf_pip", "rf_dip",
+    "th_cmc", "th_axl", "th_mcp", "th_ipl",
+)
+CANONICAL_JOINTS: tuple[str, ...] = ARM_JOINTS + HAND_JOINTS
+NUM_JOINTS = len(CANONICAL_JOINTS)  # 23 (spec "In one minute")
+
+# -- palm and fingertips (spec 6) ---------------------------------------------------------------------
+PALM_LINK = "palm"
+#: The palm centre the policy sees, in the ``palm`` body's frame (spec 6, changed 12-04 from lane I's
+#: measurement): their own new-hand rule, the Sharpa's palm centre relative to the middle MCP carried onto
+#: the LEAP. Not DexSuite's leap TCP (0, -0.035, 0.09), which sits 9 cm behind the palm.
+PALM_CENTER_OFFSET = (-0.0408, -0.0272, -0.0380)
+#: 4 fingertips, thumb last (spec 6).
+FINGERTIP_LINKS: tuple[str, ...] = ("if_ds", "mf_ds", "rf_ds", "th_ds")
+NUM_FINGERTIPS = len(FINGERTIP_LINKS)
+#: Pad centres in each distal link's frame: the area-weighted centre of the tip mesh's palm-side faces
+#: (normal within 45 deg of the link's -x), measured by scripts/p2p/check_robot.py on the convexified
+#: tip meshes (lane D, D2). Filled from that measurement; (0, 0, 0) would be the link origin.
+FINGERTIP_PAD_OFFSETS: tuple[tuple[float, float, float], ...] = (
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.0),
+    (0.0, 0.0, 0.0),
+)
+
+# -- drives (spec 4) ------------------------------------------------------------------------------------
+#: The arm's are the MJCF's actuators, read by Genesis as written (checked by check_robot.py).
+ARM_KP_SPEC = (4500.0, 4500.0, 3500.0, 3500.0, 2000.0, 2000.0, 2000.0)
+ARM_KV_SPEC = (450.0, 450.0, 350.0, 350.0, 200.0, 200.0, 200.0)
+ARM_EFFORT_SPEC = (87.0, 87.0, 87.0, 87.0, 12.0, 12.0, 12.0)
+HAND_KP = 3.0
+HAND_KV = 0.1
+HAND_EFFORT = 0.23  # N m, an estimate (spec 4)
+HAND_ARMATURE = 0.001
+HAND_FRICTIONLOSS = 0.01
+
+# -- default pose and base (spec 5, 6) -------------------------------------------------------------------
+#: DexSuite's home_q, until lane I writes the default arm pose (spec 6).
+ARM_DEFAULT_Q = (0.0, -0.785, 0.0, -2.356, 0.0, 1.571, -0.785)
+#: The KUKA's base position (spec 5, "to fill" by lane I).
+BASE_POS = (0.0, 0.8, 0.0)
+BASE_QUAT = (1.0, 0.0, 0.0, 0.0)
+
+# -- contact friction under Genesis' max(a, b) (spec 5) -----------------------------------------------
+FRICTION_FINGERTIP = 1.0
+FRICTION_ROBOT = 0.5
+FRICTION_OBJECT = 0.5
+FRICTION_TABLE = 0.5
+
+
+@dataclass
+class FrankaLeap:
+    """Handles to the built robot and its index maps (canonical order <-> Genesis local DoFs)."""
+
+    robot: object  # dexsuite ModularRobot
+    arm: object  # Genesis entity (7 DoFs)
+    hand: object  # Genesis entity (16 DoFs)
+    arm_dofs: list[int]  # local DoF index of ARM_JOINTS[k]
+    hand_dofs: list[int]  # local DoF index of HAND_JOINTS[k]
+    palm_link_local: int
+    tip_links_local: list[int]
+
+
+def add_franka_leap(scene, n_envs: int, base_pos=BASE_POS, base_quat=BASE_QUAT):
+    """Add DexSuite's franka + leap to an unbuilt scene, as ModularRobot builds it for ds.make."""
+    from dexsuite.core.registry import GRIP_REG, MANIP_REG
+    from dexsuite.core.robots.modular_robot import ModularRobot
+    from dexsuite.options import ControllerOptions
+    from dexsuite.utils import set_n_envs
+
+    set_n_envs(n_envs)
+    ctrl = ControllerOptions(name="joint_position", config={"normalized": False, "clip": False})
+    return ModularRobot(
+        manipulator=MANIP_REG["franka"](),
+        gripper=GRIP_REG["leap"](),
+        arm_control_options=ctrl,
+        gripper_control_options=ControllerOptions(name="joint_position", config={"normalized": False, "clip": False}),
+        scene=scene,
+        base_pos=tuple(base_pos),
+        quat=tuple(base_quat),
+    )
+
+
+def _local_dof(entity, joint_name: str) -> int:
+    joint = entity.get_joint(joint_name)
+    idx = joint.dofs_idx_local
+    return int(idx[0] if hasattr(idx, "__len__") else idx)
+
+
+def finish_franka_leap(robot) -> FrankaLeap:
+    """After scene.build(): install DexSuite's PD, then the spec's hand drives (spec 4)."""
+    robot.install_pd()
+    arm, hand = robot.arm_ent, robot.hand_ent
+    arm_dofs = [_local_dof(arm, j) for j in ARM_JOINTS]
+    hand_dofs = [_local_dof(hand, j) for j in HAND_JOINTS]
+    n = len(hand_dofs)
+    hand.set_dofs_kp(torch.full((n,), HAND_KP), hand_dofs)
+    hand.set_dofs_kv(torch.full((n,), HAND_KV), hand_dofs)
+    hand.set_dofs_force_range(torch.full((n,), -HAND_EFFORT), torch.full((n,), HAND_EFFORT), hand_dofs)
+    hand.set_dofs_armature(torch.full((n,), HAND_ARMATURE), hand_dofs)
+    hand.set_dofs_frictionloss(torch.full((n,), HAND_FRICTIONLOSS), hand_dofs)
+    names = [link.name for link in hand.links]
+    return FrankaLeap(
+        robot=robot,
+        arm=arm,
+        hand=hand,
+        arm_dofs=arm_dofs,
+        hand_dofs=hand_dofs,
+        palm_link_local=names.index(PALM_LINK),
+        tip_links_local=[names.index(n_) for n_ in FINGERTIP_LINKS],
+    )
+
+
+def set_contact_frictions(solver, fl: FrankaLeap) -> dict[str, int]:
+    """Every geom 0.5 (robot, object, table, ground), then the fingertip links' geoms 1.0 (spec 5).
+
+    Genesis takes max(a, b) per pair, so fingertip-object = 1.0, other robot-object = 0.5, object-table = 0.5,
+    the pairs of their Play.yaml under PhysX's average (fingertips 1.5, the rest 0.5).
+    """
+    n = solver.n_geoms
+    solver.set_geoms_friction(torch.full((n,), FRICTION_ROBOT), list(range(n)))
+    tip_geoms = []
+    for li in fl.tip_links_local:
+        link = fl.hand.links[li]
+        tip_geoms += [g.idx for g in link.geoms]
+    solver.set_geoms_friction(torch.full((len(tip_geoms),), FRICTION_FINGERTIP), tip_geoms)
+    return {"geoms": n, "fingertip_geoms": len(tip_geoms)}

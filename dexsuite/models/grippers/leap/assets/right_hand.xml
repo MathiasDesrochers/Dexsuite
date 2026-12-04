@@ -134,13 +134,13 @@ Naming Conventions
     </default>
     <default class="thumb_axl">
       <joint pos="0 0 0" axis="0 0 -1"
-        limited="true" range="-0.349 2.094" />
-      <position ctrlrange="-0.349 2.094" />
+        limited="true" range="-0.47 2.443" />
+      <position ctrlrange="-0.47 2.443" />
     </default>
     <default class="thumb_mcp">
       <joint pos="0 0 0" axis="0 0 -1"
-        limited="true" range="-0.47 2.443" />
-      <position ctrlrange="-0.47 2.443" />
+        limited="true" range="-1.20 1.90" />
+      <position ctrlrange="-1.20 1.90" />
     </default>
     <default class="thumb_ipl">
       <joint pos="0 0 0" axis="0 0 -1"
@@ -284,7 +284,7 @@ Naming Conventions
               <geom name="if_ds_collision_2" size="0.007 0.011 0.002" pos="0 -0.006 0.03" type="box" class="collision"/>
               <geom name="if_ds_collision_3" size="0.007 0.011 0.002" pos="0 -0.006 -0.001" type="box" class="collision"/>
 
-              <geom name="if_tip" class="tip" pos="0 0 -0.018"/>
+              <geom name="if_tip" class="tip"/>
             </body>
 
           </body>
