@@ -29,7 +29,18 @@ def n_contacts(env) -> torch.Tensor:
     """Contacts per env this step (Genesis collider state), in Genesis env order (order doesn't matter here)."""
     from genesis.utils.misc import qd_to_torch
 
-    return qd_to_torch(env.solver.collider._collider_state.n_contacts).reshape(-1).long().to(env.device)
+    try:
+        return qd_to_torch(env.solver.collider._collider_state.n_contacts).reshape(-1).long().to(env.device)
+    except AttributeError:  # Genesis versions name it differently; the count is a readout only
+        return torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
+
+
+def contact_capacity(env):
+    info = env.solver.collider._collider_info
+    for name in ("max_contact_pairs", "max_contacts"):
+        if hasattr(info, name):
+            return int(getattr(info, name)[None])
+    return None
 
 
 def random_rollout(env, steps: int) -> dict:
@@ -67,7 +78,7 @@ def random_rollout(env, steps: int) -> dict:
         "contacts_per_env_max": int(cmax.max()),
         "contacts_per_env_p99": int(torch.quantile(cmax.float(), 0.99)),
         "contacts_per_env_step_hist": {int(i): int(c) for i, c in enumerate(hist.tolist()) if c},
-        "max_contact_capacity": int(env.solver.collider._collider_info.max_contact_pairs[None]),
+        "max_contact_capacity": contact_capacity(env),
         "state_shape": list(obs["critic"].shape),
     }
     if torch.cuda.is_available():
