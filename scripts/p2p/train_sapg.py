@@ -13,6 +13,12 @@ behaviour, rewritten here because isaaclab_rl needs Isaac Lab). The agent YAML i
 the command line: num_actors = num_envs, the minibatch size (their docstring: 4,096 envs -> 16,384, i.e. 4
 minibatches of the 16-step horizon), max_epochs, train_dir, device, seed.
 
+Lane TD adds (12-05): --max-hours, a wall-clock budget counted from the script's launch (build included, as lane
+R's timeout around their train.py; --started-at carries a retry's original launch): at the first epoch past it
+the recorder sets rl_games' max_epochs to that epoch, so rl_games saves its last_<name>_ep_<E> checkpoint and stops
+(the same files as the 5 k^2 ones, so the final checkpoint is the highest epoch); and --load-mode (their train.py's
+--checkpoint_load_mode, resume by default as lane R's Stage 2).
+
 It also records, for the lane's D5 row: every scalar rl_games writes (losses, fps), the wall clock, torch's peak
 GPU memory, and the process's GPU memory as nvidia-smi sees it (sampled every 2 s).
 """
@@ -160,7 +166,7 @@ class _RecordingWriter:
         return getattr(self._inner, item)
 
 
-def make_recorder():
+def make_recorder(max_hours: float = 0.0, keep_scalars: bool = True, progress_file: str = "", t_start: float = 0.0):
     from rl_games.common.algo_observer import AlgoObserver
 
     class D5Recorder(AlgoObserver):
@@ -169,14 +175,27 @@ def make_recorder():
             self.scalars: dict = {}
             self.epochs: list = []
             self.t0 = time.time()
+            self.t_first = None
+            self.budget_hit = None
 
         def after_init(self, algo):
             self.algo = algo
-            algo.writer = _RecordingWriter(algo.writer, self.scalars)
+            if keep_scalars:
+                algo.writer = _RecordingWriter(algo.writer, self.scalars)
 
         def after_print_stats(self, frame, epoch_num, total_time):
+            now = time.time()
+            if self.t_first is None:
+                self.t_first = now
             self.epochs.append({"epoch": int(epoch_num), "frame": int(frame), "total_time_s": float(total_time),
-                                "wall_s": time.time() - self.t0})
+                                "wall_s": now - self.t0})
+            if progress_file and (len(self.epochs) % 50 == 1):
+                with open(progress_file, "a") as fh:
+                    fh.write(json.dumps(self.epochs[-1]) + "\n")
+            if max_hours > 0 and self.budget_hit is None and now - (t_start or self.t0) >= max_hours * 3600.0:
+                self.budget_hit = int(epoch_num)
+                self.algo.max_epochs = int(epoch_num)  # rl_games saves last_<name>_ep_<E> and stops this epoch
+                print(f"TD_BUDGET {max_hours} h reached at epoch {epoch_num}", flush=True)
 
     return D5Recorder()
 
@@ -226,8 +245,13 @@ def main() -> None:
     ap.add_argument("--set", nargs="*", default=[], help="env cfg overrides, key=value (YAML values)")
     ap.add_argument("--agent-set", nargs="*", default=[], help="agent YAML overrides, dotted key=value (tests only)")
     ap.add_argument("--checkpoint", default=None)
+    ap.add_argument("--load-mode", default="resume", choices=("resume", "weights"))
+    ap.add_argument("--max-hours", type=float, default=0.0, help="wall-clock budget from launch, build included (0: off)")
+    ap.add_argument("--save-frequency", type=int, default=0, help="their save_frequency (5: checkpoints at 5 k^2)")
+    ap.add_argument("--started-at", type=float, default=0.0, help="unix time the budget counts from (default: now)")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
+    t_launch = args.started_at or time.time()
 
     import yaml
     from omegaconf import OmegaConf
@@ -246,6 +270,8 @@ def main() -> None:
     agent.params.config.central_value_config.minibatch_size = agent.params.config.minibatch_size
     agent.params.seed = args.seed
     agent.params.config.train_dir = args.run_dir
+    if args.save_frequency:
+        agent.params.config.save_frequency = args.save_frequency
     agent.params.config.device = args.rl_device
     agent.params.config.device_name = args.rl_device
     for kv in args.agent_set:
@@ -277,7 +303,9 @@ def main() -> None:
     register_rlgames_env(wrapped)
 
     EnvStats, Multi = their_observers(args.play2perfect)
-    rec = make_recorder()
+    long_run = args.max_hours > 0
+    rec = make_recorder(args.max_hours, keep_scalars=not long_run,
+                        progress_file=str(Path(args.run_dir) / "progress.jsonl") if long_run else "", t_start=t_launch)
     runner = Runner(Multi([EnvStats(), rec]))
     Path(args.run_dir).mkdir(parents=True, exist_ok=True)
     runner.load(agent_cfg)
@@ -287,7 +315,7 @@ def main() -> None:
     t1 = time.time()
     status = "ok"
     try:
-        runner.run({"train": True, "play": False, "checkpoint": args.checkpoint, "checkpoint_load_mode": "resume"})
+        runner.run({"train": True, "play": False, "checkpoint": args.checkpoint, "checkpoint_load_mode": args.load_mode})
     except SystemExit:
         pass
     except Exception as e:  # noqa: BLE001
@@ -326,6 +354,13 @@ def main() -> None:
         "torch_peak_gb": torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else None,
         "proc_gpu_peak_mib": sampler.proc_max,
         "card_gpu_peak_mib": sampler.card_max,
+        "max_hours": args.max_hours,
+        "budget_hit_epoch": rec.budget_hit,
+        "first_epoch_wall_s": (rec.t_first - t_launch) if rec.t_first else None,
+        "launched_at": t_launch,
+        "object_ang_capped": int(getattr(env, "_ang_capped", 0)),
+        "checkpoint": args.checkpoint,
+        "load_mode": args.load_mode,
         "epochs": rec.epochs,
     }
     print("TRAIN_SAPG " + json.dumps({k: v for k, v in res.items() if k != "epochs"}))

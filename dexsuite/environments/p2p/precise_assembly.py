@@ -30,7 +30,10 @@ from .play import TABLE_SIZE, PlayCfg, P2PPlayEnv, TerminationCfg, apply_overrid
 class PreciseAssemblyCfg:
     problem: str = "bigpeg.tol10mm"
     goal_mode: str = "preInsertAndFinal"
-    hole_x_range: tuple = (-0.1875, 0.1875)
+    #: None: the tasks spec's rule (section 1, 12-04): +-(the table's half-length - the fixture's half-length along x
+    #: - 5 mm), so the fixture never hangs past the edge (bigpeg 10 mm: +-0.1725 m as lane T's T5; the flip pocket
+    #: +-0.1385). Their own +-0.1875 was sized for their 80 mm hole; lane D's port used it for every problem.
+    hole_x_range: tuple | None = None
     hole_y_range: tuple = (-0.1, 0.1)
     hole_yaw_range_deg: float = 0.0
     goal_xy_obs_noise: float = 0.002
@@ -83,6 +86,10 @@ class P2PPreciseAssemblyEnv(P2PPlayEnv):
         self.problem = PROBLEMS[pa.problem]
         if pa.insertion_success_tolerance is None:
             pa.insertion_success_tolerance = self.problem.insertion_success_tolerance
+        if pa.hole_x_range is None:
+            half = max(abs(b.pos[0]) + b.size[0] / 2 for b in self.problem.fixture_boxes)
+            r = round(TABLE_SIZE[0] / 2 - half - 0.005, 6)
+            pa.hole_x_range = (-r, r)
         super().__init__(num_envs=num_envs, cfg=cfg or _default_pa_cfg(), **kw)
         self._configure_problem_buffers()
 

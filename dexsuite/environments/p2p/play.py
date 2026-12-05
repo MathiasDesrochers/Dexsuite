@@ -66,6 +66,14 @@ class SimCfg:
     #: True: Genesis drops no self-collision pair on its own, so the robot spec's list (section 5) is the filter
     #: (Genesis' default drops every pair overlapping at qpos0). Lane TD, TD0 (12-05).
     enable_neutral_collision: bool = True
+    #: Genesis' broad-phase buffer per env = max_collision_pairs x this (its default 8 gives 128 candidate pairs, which
+    #: overflowed at 12,288 envs, lane D's D5). Lane TD, TD1 (12-05): see the sheet for the measured need.
+    #: PhysX caps a rigid body's angular speed (its default for a rigid dynamic: 100 rad/s; their object sets none).
+    #: Genesis 0.4.3 has no cap: a block knocked to ~350 rad/s spins up without any contact until the constraint
+    #: solver returns NaN and the whole run raises (lane TD, 12-05, random-action Play on md's CPU). So the port caps
+    #: the object's angular speed after every physics step. 0 turns it off.
+    object_max_angular_velocity: float = 100.0
+    collision_broad_phase_multiplier: int = 16
 
 
 @dataclass
@@ -366,6 +374,7 @@ class P2PPlayEnv:
                 enable_self_collision=cfg.robot.self_collision,
                 max_collision_pairs=cfg.sim.max_collision_pairs,
                 enable_neutral_collision=cfg.sim.enable_neutral_collision,
+                multiplier_collision_broad_phase=cfg.sim.collision_broad_phase_multiplier,
             ),
             vis_options=gs.options.VisOptions(show_world_frame=False, rendered_envs_idx=[0]),
             show_viewer=False,
@@ -664,7 +673,8 @@ class P2PPlayEnv:
         self._pre_physics_step(actions)
         for _ in range(self.cfg.sim.decimation):
             self._apply_action()
-            self.scene.step()
+            self._physics_step()
+            self._cap_object_angular_velocity()
         if self._hold_object_pose is not None:
             pos, quat = self._hold_object_pose
             ids = torch.arange(self.num_envs, device=self.device)
@@ -674,6 +684,7 @@ class P2PPlayEnv:
         self.common_step_counter += 1
         terminated, truncated = self._get_dones()
         self.reward_buf = self._get_rewards()
+        terminated = self._end_broken_envs(terminated)
         reset = terminated | truncated
         reset_ids = reset.nonzero(as_tuple=False).squeeze(-1)
         if reset_ids.numel() > 0:
@@ -682,6 +693,77 @@ class P2PPlayEnv:
         self._write_goal_viz()
         obs = self._get_observations()
         return obs, self.reward_buf, terminated, truncated, self.extras
+
+    # -- Genesis' per-env errors (lane TD, 12-05) -----------------------------------------------------------
+    _OVERFLOW_BITS = 0b011  # broad-phase candidates, contact pairs (genesis.utils.array_class.ErrorCode)
+    _NAN_BITS = 0b11000  # invalid constraint force, invalid acceleration
+
+    def _physics_step(self) -> None:
+        """scene.step(), with Genesis' per-env errors handled per env (see _end_broken_envs)."""
+        for _ in range(3):
+            try:
+                self.scene.step()
+                return
+            except Exception as e:  # noqa: BLE001
+                if not self._clear_env_errors(e):
+                    raise
+        self.scene.step()
+
+    def _clear_env_errors(self, exc) -> bool:
+        from genesis.utils.misc import qd_to_torch
+
+        err = qd_to_torch(self.solver._errno).reshape(-1).to(self.device).long()
+        bad_g = torch.nonzero(err != 0, as_tuple=False).reshape(-1)
+        if bad_g.numel() == 0 or bool(((err[bad_g] & ~(self._OVERFLOW_BITS | self._NAN_BITS)) != 0).any()):
+            return False
+        if not hasattr(self, "sim_error_counts"):
+            self.sim_error_counts = {"overflow": 0, "nan": 0}
+            self._broken = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        nan_g = bad_g[(err[bad_g] & self._NAN_BITS) != 0]
+        self.sim_error_counts["overflow"] += int(((err[bad_g] & self._OVERFLOW_BITS) != 0).sum())
+        self.sim_error_counts["nan"] += int(nan_g.numel())
+        if nan_g.numel():
+            self._broken[self._g_inv[nan_g]] = True
+        import genesis as gs
+
+        if gs.use_zerocopy:
+            qd_to_torch(self.solver._errno, copy=False)[bad_g.to(gs.device)] = 0
+        else:
+            from genesis.engine.solvers.rigid.abd.misc import kernel_set_zero
+
+            kernel_set_zero(bad_g.to(gs.device).to(gs.tc_int), self.solver._errno)
+        return True
+
+    def _end_broken_envs(self, terminated: torch.Tensor) -> torch.Tensor:
+        """Envs whose physics returned NaN this step (or whose state or reward isn't finite) end now, reward 0."""
+        bad = ~torch.isfinite(self.reward_buf) | ~torch.isfinite(self.obj_pos).all(-1) | ~torch.isfinite(self.joint_pos_raw).all(-1)
+        if hasattr(self, "_broken"):
+            bad = bad | self._broken
+        if not bool(bad.any()):
+            return terminated
+        if not hasattr(self, "sim_error_counts"):
+            self.sim_error_counts = {"overflow": 0, "nan": 0}
+            self._broken = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self.sim_error_counts["ended"] = self.sim_error_counts.get("ended", 0) + int(bad.sum())
+        self.reward_buf = torch.where(bad, torch.zeros_like(self.reward_buf), self.reward_buf)
+        self._broken[:] = False
+        return terminated | bad
+
+    def _cap_object_angular_velocity(self) -> None:
+        """PhysX's maxAngularVelocity on the object (SimCfg.object_max_angular_velocity): scale the free joint's
+        angular velocity down to the cap where it's above (the norm is the same in any frame)."""
+        cap = float(self.cfg.sim.object_max_angular_velocity)
+        if cap <= 0.0:
+            return
+        w = torch.linalg.norm(self.object.get_ang(), dim=-1)
+        over = w > cap
+        if not bool(over.any()):
+            return
+        ids = torch.nonzero(over, as_tuple=False).reshape(-1)
+        v = self.object.get_dofs_velocity(envs_idx=ids).clone()
+        v[:, 3:6] *= (cap / w[ids]).unsqueeze(-1)
+        self.object.set_dofs_velocity(v, envs_idx=ids)
+        self._ang_capped = getattr(self, "_ang_capped", 0) + int(ids.numel())
 
     def render(self):
         if self.cam is None:
