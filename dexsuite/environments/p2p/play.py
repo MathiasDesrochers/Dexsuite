@@ -52,6 +52,23 @@ TABLE_SIZE = (0.475, 0.4, 0.3)  # their assets/urdf/table_narrow.urdf
 # ------------------------------------------------------------------------------------------------------
 
 
+def _classic_narrowphase() -> None:
+    """Genesis' collider picks its narrow phase in __init__, just before _init_collision_fields(): force the classic
+    (CPU) path on the GPU by switching the flag off at that point. Process-wide, once."""
+    from genesis.engine.solvers.rigid.collider.collider import Collider
+
+    if getattr(Collider, "_p2p_classic_narrowphase", False):
+        return
+    orig = Collider._init_collision_fields
+
+    def _init(self, *a, **k):
+        self._use_split_narrowphase = False
+        return orig(self, *a, **k)
+
+    Collider._init_collision_fields = _init
+    Collider._p2p_classic_narrowphase = True
+
+
 @dataclass
 class SimCfg:
     dt: float = 1.0 / 120.0  # Play.yaml sim.dt
@@ -73,6 +90,10 @@ class SimCfg:
     #: solver returns NaN and the whole run raises (lane TD, 12-05, random-action Play on md's CPU). So the port caps
     #: the object's angular speed after every physics step. 0 turns it off.
     object_max_angular_velocity: float = 100.0
+    #: Genesis 0.4.3 on CUDA runs a "split" narrow phase (work queues, fixed thread pools); on the CPU the classic one.
+    #: With the split one a 1,536-env PreciseAssembly step hung in the constraint solver at multiplier 16 (lane TD,
+    #: hormoz, 12-05). False forces the classic path on the GPU too (the CPU's, which ran every check).
+    gpu_split_narrowphase: bool = True
     collision_broad_phase_multiplier: int = 16
 
 
@@ -365,6 +386,8 @@ class P2PPlayEnv:
     def _build_scene(self) -> None:
         gs = self.gs
         cfg = self.cfg
+        if not cfg.sim.gpu_split_narrowphase:
+            _classic_narrowphase()
         self.scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=cfg.sim.dt, substeps=1),
             rigid_options=gs.options.RigidOptions(
