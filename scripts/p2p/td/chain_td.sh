@@ -9,7 +9,8 @@
 # Stages: TD1 (20 iterations each: PreciseAssembly 6,144/1,024 and Play 12,288/2,048; Play drops to 6,144/1,024 if it
 # doesn't leave 8 GiB with hormoz to ourselves), TD2 task 1 from scratch at 10 mm (4 h), TD3 Play (24 h), TD4 fine-tunes
 # 10 -> 4 -> 2 mm (3 h each), TD5 task 2 from Play (3 h); after each training its checkpoint evals, the last one recorded.
-# A training that dies before its budget resumes from its newest checkpoint for the time left (3 tries).
+# A training that dies before its budget resumes from its newest checkpoint for the time left (3 tries); a job whose
+# log stays unchanged for 60 min is killed (hang watchdog).
 set -u
 . /usr/local/data/mdesro4/p2p-leap/env.sh >/dev/null 2>&1
 WT=$P2P/wt/p2p/train-dexsuite
@@ -46,8 +47,8 @@ guarded() {  # guarded <name> <cmd...>: our job under decision 7's guard; writes
     local m=$(card_used) ram=$(ram_avail_gb) rss=$(ps -o rss= -p $pid 2>/dev/null | awk '{print int($1/1024)}')
     local sz=$(stat -c %s $RD/$name.log 2>/dev/null || echo 0)
     if [ "$sz" != "$lsize" ]; then lsize=$sz; lchange=$(date +%s); fi
-    if [ $(( $(date +%s) - lchange )) -gt 1800 ]; then
-      log "$name KILLED by the hang watchdog: its log unchanged for 30 min (card $m MiB)"
+    if [ $(( $(date +%s) - lchange )) -gt 3600 ]; then
+      log "$name KILLED by the hang watchdog: its log unchanged for 60 min (card $m MiB)"
       kill $pid 2>/dev/null; sleep 10; kill -9 $pid 2>/dev/null
     fi
     echo "$(date +%s) $m $ram ${rss:-0}" >> $RD/$name.mon
