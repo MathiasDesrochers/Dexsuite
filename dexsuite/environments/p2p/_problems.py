@@ -6,14 +6,18 @@ the final pose, then the final pose). Fixtures are generated URDFs of boxes only
 pockets are built from boxes, never meshes"), their root at the centre of the fixture's footprint on the
 table top (so ``hole_z_offset`` is 0).
 
-Task 1 (tasks spec 3): a 160 x 50 x 40 mm peg (x long), 400 kg/m^3 -> 128 g, inserted long axis down 50 mm
+Masses (12-05, tasks spec 1): each object weighs its print (PLA, 0.8 mm shell, 15 % infill), with a solid
+inertia at that effective density: the peg about 87 g, the flip block about 79 g (128 and 115 g at 400 kg/m^3
+before).
+
+Task 1 (tasks spec 3): a 160 x 50 x 40 mm peg (x long), printed -> 87 g, inserted long axis down 50 mm
 deep with their canonical insert pose (body +x pointing down: -90 deg about y). The hole: a 10 mm base
 plate and four walls 50 mm tall and 30 mm thick around an opening of (40 + 2t) mm along x by (50 + 2t) mm
 along y (the peg's section once turned: its body z along x, its body y along y), t = 10, 4, 2 mm per side.
 At the final pose the peg's bottom rests on the base plate, so its centre is 10 + 80 = 90 mm above the root.
 
 Task 2 (tasks spec 4): a stepped block, base 120 x 60 x 30 mm with a 60 x 60 x 20 mm step on top of its +x
-half (120 x 60 x 50 overall), 400 kg/m^3 -> 115 g, body origin at the base box's centre. Its pocket: a fixture
+half (120 x 60 x 50 overall), printed -> 79 g, body origin at the base box's centre. Its pocket: a fixture
 60 mm tall with a 10 mm base plate, a 30 mm recess of (120 + 2t) x (60 + 2t) and, under the recess's -x
 half, a (60 + 2t) x (60 + 2t) well 20 mm deeper; t = 4 mm. The goal is the block step down with the step
 in the well and its top flush with the fixture top: 180 deg about y in the fixture frame (the step, on the
@@ -30,7 +34,7 @@ from pathlib import Path
 
 Pose7 = tuple  # (x, y, z, qx, qy, qz, qw), xyzw as theirs
 
-DENSITY = 400.0  # tasks spec 1
+PRINT_INFILL = 0.15  # tasks spec 1: the task objects' infill (a slicer default)
 INSERTION_SUCCESS_TOLERANCE = 0.01  # their default (evaluation.problems.DEFAULT_INSERTION_SUCCESS_TOLERANCE)
 
 
@@ -59,8 +63,35 @@ class P2PProblem:
     notes: dict = field(default_factory=dict)
 
     @property
+    def object_volume(self) -> float:
+        return sum(b.size[0] * b.size[1] * b.size[2] for b in self.object_boxes)
+
+    @property
+    def object_density(self) -> float:
+        """The print's effective density (tasks spec 1) over the union of the object's boxes."""
+        from ._blocks import printed_density
+
+        return float(printed_density(union_area(self.object_boxes), self.object_volume, PRINT_INFILL))
+
+    @property
     def object_mass(self) -> float:
-        return sum(b.size[0] * b.size[1] * b.size[2] for b in self.object_boxes) * DENSITY
+        return self.object_volume * self.object_density
+
+
+def union_area(boxes: list) -> float:
+    """Outer surface of axis-aligned boxes that touch face to face without overlapping (the flip block's base
+    and step): every box's area minus twice each touching face's shared patch."""
+    area = sum(2 * (b.size[0] * b.size[1] + b.size[1] * b.size[2] + b.size[0] * b.size[2]) for b in boxes)
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            lo = [max(a.pos[k] - a.size[k] / 2, b.pos[k] - b.size[k] / 2) for k in range(3)]
+            hi = [min(a.pos[k] + a.size[k] / 2, b.pos[k] + b.size[k] / 2) for k in range(3)]
+            ext = [h - l for l, h in zip(lo, hi)]
+            touching = [k for k in range(3) if abs(ext[k]) < 1e-9]
+            if len(touching) == 1 and all(ext[k] > 1e-9 for k in range(3) if k != touching[0]):
+                k = touching[0]
+                area -= 2 * ext[(k + 1) % 3] * ext[(k + 2) % 3]
+    return area
 
 
 def _bigpeg_hole_boxes(t: float) -> list:

@@ -75,6 +75,9 @@ class AssetsCfg:
     shuffle_assets: bool = True
     block_size_min: tuple = (0.06, 0.03, 0.03)
     block_size_max: tuple = (0.16, 0.07, 0.07)
+    #: Tasks spec 1-2 (12-05): each block weighs its print, PLA with a 0.8 mm shell and an infill in this range.
+    block_infill_range: tuple = (0.10, 0.15)
+    #: The rule before 12-05 (300-500 kg/m^3); used only when block_infill_range is None.
     block_density_range: tuple = (300.0, 500.0)
 
 
@@ -328,8 +331,9 @@ class P2PPlayEnv:
         a = self.cfg.assets
         self.pool = block_pool(
             n=a.num_blocks, seed=a.blocks_seed, size_min=a.block_size_min, size_max=a.block_size_max,
-            density_range=a.block_density_range, shuffle=a.shuffle_assets,
+            density_range=a.block_density_range, shuffle=a.shuffle_assets, infill_range=a.block_infill_range,
         )
+        self._rho0 = float(np.mean(self.pool.densities))  # the entity's one density; each env rescaled to its own
         z = self.cfg.reset.table_reset_z + self.cfg.reset.table_object_z_offset
         return [self.gs.morphs.Box(size=tuple(float(v) for v in s), pos=(0.0, 0.0, z)) for s in self.pool.sizes]
 
@@ -345,7 +349,7 @@ class P2PPlayEnv:
         morphs = self._object_morphs()
         self.object = self.scene.add_entity(
             morphs if len(morphs) > 1 else morphs[0],
-            material=gs.materials.Rigid(rho=float(np.mean(self.cfg.assets.block_density_range)), friction=fl.FRICTION_OBJECT),
+            material=gs.materials.Rigid(rho=self._rho0, friction=fl.FRICTION_OBJECT),
             surface=gs.surfaces.Default(color=(0.55, 0.27, 0.07)),
         )
         self.n_variants = len(morphs)
@@ -447,8 +451,7 @@ class P2PPlayEnv:
         link = self.object.links[0]
         B, N = self.num_envs, self.n_variants
         var = _balanced_variant_mapping(N, B)  # Genesis env -> variant
-        rho0 = float(np.mean(self.cfg.assets.block_density_range))
-        k = self.pool.densities[var] / rho0  # (B,)
+        k = self.pool.densities[var] / self._rho0  # (B,)
         geom_starts = np.array([link._variant_geom_ranges[v][0] for v in var], dtype=np.int32)
         geom_ends = np.array([link._variant_geom_ranges[v][1] for v in var], dtype=np.int32)
         vgeom_starts = np.array([link._variant_vgeom_ranges[v][0] for v in var], dtype=np.int32)

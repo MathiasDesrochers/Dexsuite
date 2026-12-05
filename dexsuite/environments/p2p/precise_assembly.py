@@ -22,7 +22,7 @@ from dexsuite.core.registry import register_env
 from . import _franka_leap as fl
 from ._blocks import OBJECT_BASE_SIZE
 from ._math import quat_apply, quat_from_angle_axis, quat_mul, random_orientation
-from ._problems import DENSITY, PROBLEMS, write_urdf
+from ._problems import PROBLEMS, write_urdf
 from .play import TABLE_SIZE, PlayCfg, P2PPlayEnv, TerminationCfg, apply_overrides
 
 
@@ -92,10 +92,10 @@ class P2PPreciseAssemblyEnv(P2PPlayEnv):
         from ._blocks import BlockPool
 
         bbox = np.array([self.problem.object_bbox])
-        self.pool = BlockPool(sizes=bbox, densities=np.array([DENSITY]), masses=np.array([self.problem.object_mass]),
+        self.pool = BlockPool(sizes=bbox, densities=np.array([self.problem.object_density]), masses=np.array([self.problem.object_mass]),
                               inertias=np.zeros((1, 3)))
         z = self.cfg.reset.table_reset_z + self.cfg.reset.table_object_z_offset
-        path = write_urdf(self.problem.name.replace(".", "_") + "_object", self.problem.object_boxes, density=DENSITY)
+        path = write_urdf(self.problem.name.replace(".", "_") + "_object", self.problem.object_boxes, density=self.problem.object_density)
         return [self.gs.morphs.URDF(file=path, pos=(0.0, 0.0, z), fixed=False)]
 
     def _add_task_entities(self) -> None:
@@ -123,7 +123,7 @@ class P2PPreciseAssemblyEnv(P2PPlayEnv):
 
     def _add_goal_viz(self) -> None:
         gs = self.gs
-        path = write_urdf(self.problem.name.replace(".", "_") + "_goal", self.problem.object_boxes, density=DENSITY)
+        path = write_urdf(self.problem.name.replace(".", "_") + "_goal", self.problem.object_boxes, density=self.problem.object_density)
         m = gs.morphs.URDF(file=path, pos=(0.0, 0.0, 1.0), fixed=False, collision=False)
         self.goal_viz = self.scene.add_entity(
             m, material=gs.materials.Rigid(gravity_compensation=1.0),
