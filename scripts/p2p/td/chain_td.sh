@@ -22,7 +22,7 @@ TOTAL_MIB=49140
 log() { echo "[td] $(date '+%m-%d %T') $*"; }
 card_used() { nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | head -1; }
 ram_avail_gb() { awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo; }
-r_done() { grep -q CHAIN_H5_DONE $RLOG 2>/dev/null; }
+r_done() { grep -q CHAIN_H5_DONE $RLOG 2>/dev/null || ! pgrep -f "logs/chain_h5.sh" >/dev/null; }  # done, or its chain is gone
 r_started() { grep -q "SCRATCH_LAUNCH\|CHAIN_H5_DONE" $RLOG 2>/dev/null; }
 r_training() { pgrep -f "scratch_n12288_b2048/run" >/dev/null; }
 room() {  # room <gpu_peak_MiB> <ram_peak_GB>
@@ -41,9 +41,15 @@ gate() {  # gate <name> <gpu_peak_MiB> <ram_peak_GB>: the sheet's order + decisi
 guarded() {  # guarded <name> <cmd...>: our job under decision 7's guard; writes <name>.mon (t card_MiB ram_avail_GB rss_MiB)
   local name=$1; shift
   "$@" > $RD/$name.log 2>&1 &
-  local pid=$! peak=0 rammin=999 rssmax=0
+  local pid=$! peak=0 rammin=999 rssmax=0 lsize=-1 lchange=$(date +%s)
   while kill -0 $pid 2>/dev/null; do
     local m=$(card_used) ram=$(ram_avail_gb) rss=$(ps -o rss= -p $pid 2>/dev/null | awk '{print int($1/1024)}')
+    local sz=$(stat -c %s $RD/$name.log 2>/dev/null || echo 0)
+    if [ "$sz" != "$lsize" ]; then lsize=$sz; lchange=$(date +%s); fi
+    if [ $(( $(date +%s) - lchange )) -gt 1800 ]; then
+      log "$name KILLED by the hang watchdog: its log unchanged for 30 min (card $m MiB)"
+      kill $pid 2>/dev/null; sleep 10; kill -9 $pid 2>/dev/null
+    fi
     echo "$(date +%s) $m $ram ${rss:-0}" >> $RD/$name.mon
     [ "$m" -gt "$peak" ] && peak=$m
     [ "${rss:-0}" -gt "$rssmax" ] && rssmax=${rss:-0}
@@ -94,21 +100,21 @@ evals() {
 }
 final_ckpt() { find $RD/$1 -name 'last_*_ep_*.pth' | awk -F'_ep_' '{split($2,a,"_"); print a[1], $0}' | sort -n | tail -1 | cut -d' ' -f2; }
 
-log "chain start, commit $(git rev-parse --short HEAD); R: SCRATCH_LAUNCH $(r_started && echo y || echo n), CHAIN_H5_DONE $(r_done && echo y || echo n)"
-PA="sim.collision_broad_phase_multiplier=16"
+log "chain start, commit $(git rev-parse --short HEAD); R: SCRATCH_LAUNCH $(r_started && echo y || echo n), done $(r_done && echo y || echo n), training $(r_training && echo y || echo n); dexsuite from $($PY -c 'import dexsuite; print(dexsuite.__file__)' 2>/dev/null)"
+PA="sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
 # ---- TD1: 20 iterations each, the counts' memory and speed (estimates before measuring: lane D's 4,096 -> 13.8 GB, linear)
 GPU_NEED=20000; RAM_NEED=10
 gate TD1_pa6144 $GPU_NEED $RAM_NEED
 guarded TD1_pa6144 $PY -m scripts.p2p.train_sapg --task p2p_precise_assembly --num-envs 6144 --max-epochs 20 --run-dir $RD/td1_pa6144 \
   --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=1024 \
-  --set precise_assembly.problem=bigpeg.tol10mm --out $RD/td1_pa6144.json
+  --set precise_assembly.problem=bigpeg.tol10mm $PA --out $RD/td1_pa6144.json
 log "TD1_pa6144 $([ "$(jget $RD/td1_pa6144.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_pa6144.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
 PA_GPU=$(jget $RD/td1_pa6144.json proc_gpu_peak_mib); PA_GPU=${PA_GPU:-20000}; [ "$PA_GPU" = None ] && PA_GPU=20000
 PA_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_pa6144.peak 2>/dev/null); PA_RSS=${PA_RSS:-10}
 GPU_NEED=40000; RAM_NEED=14
 gate TD1_play12288 $GPU_NEED $RAM_NEED
 guarded TD1_play12288 $PY -m scripts.p2p.train_sapg --task p2p_play --num-envs 12288 --max-epochs 20 --run-dir $RD/td1_play12288 \
-  --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=2048 --out $RD/td1_play12288.json
+  --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=2048 --set $PA --out $RD/td1_play12288.json
 log "TD1_play12288 $([ "$(jget $RD/td1_play12288.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_play12288.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
 PLAY_N=12288; PLAY_B=2048; PLAY_GPU=$(jget $RD/td1_play12288.json proc_gpu_peak_mib)
 BASE=$(head -1 $RD/TD1_play12288.mon 2>/dev/null | awk '{print $2}')

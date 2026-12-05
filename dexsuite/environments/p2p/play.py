@@ -93,7 +93,7 @@ class SimCfg:
     #: Genesis 0.4.3 on CUDA runs a "split" narrow phase (work queues, fixed thread pools); on the CPU the classic one.
     #: With the split one a 1,536-env PreciseAssembly step hung in the constraint solver at multiplier 16 (lane TD,
     #: hormoz, 12-05). False forces the classic path on the GPU too (the CPU's, which ran every check).
-    gpu_split_narrowphase: bool = True
+    gpu_split_narrowphase: bool = False  # lane TD runs the classic path (see above)
     collision_broad_phase_multiplier: int = 16
 
 
