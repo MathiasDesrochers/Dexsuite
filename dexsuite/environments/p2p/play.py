@@ -744,6 +744,8 @@ class P2PPlayEnv:
             self._broken = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         nan_g = bad_g[(err[bad_g] & self._NAN_BITS) != 0]
         self.sim_error_counts["overflow"] += int(((err[bad_g] & self._OVERFLOW_BITS) != 0).sum())
+        self.sim_error_counts["overflow_broad"] = self.sim_error_counts.get("overflow_broad", 0) + int(((err[bad_g] & 1) != 0).sum())
+        self.sim_error_counts["overflow_contacts"] = self.sim_error_counts.get("overflow_contacts", 0) + int(((err[bad_g] & 2) != 0).sum())
         self.sim_error_counts["nan"] += int(nan_g.numel())
         if nan_g.numel():
             self._broken[self._g_inv[nan_g]] = True
