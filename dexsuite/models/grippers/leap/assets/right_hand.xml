@@ -149,9 +149,12 @@ Naming Conventions
     </default>
   </default>
 
-  <!-- collision filtering -->
+  <!-- collision filtering: the P2P robot spec, section 5 (Play2Perfect-LEAP decision 11; lane TD, 12-05).
+       Genesis already drops parent-child pairs; these are the spec's other hand pairs: the palm with each
+       finger's px and with the thumb's mp and bs, plus palm-th_px (the palm's hull overlaps th_px at the
+       zero pose and jams the thumb). Everything else collides, as in Isaac: each finger's md-bs, the palm
+       with the fingers' md, and the finger bases with each other and with th_mp (filtered here before). -->
   <contact>
-    <!-- filter the palm from all other finger bodies except the tips -->
     <exclude body1="palm" body2="if_bs" />
     <exclude body1="palm" body2="mf_bs" />
     <exclude body1="palm" body2="rf_bs" />
@@ -162,19 +165,7 @@ Naming Conventions
     <exclude body1="palm" body2="rf_px" />
     <exclude body1="palm" body2="th_bs" />
 
-    <exclude body1="palm" body2="if_md" />
-    <exclude body1="palm" body2="mf_md" />
-    <exclude body1="palm" body2="rf_md" />
     <exclude body1="palm" body2="th_px" />
-
-    <!-- none of the base fingertip geoms can touch each other -->
-    <exclude body1="if_bs" body2="mf_bs" />
-    <exclude body1="if_bs" body2="rf_bs" />
-    <exclude body1="mf_bs" body2="rf_bs" />
-
-    <exclude body1="th_mp" body2="if_bs" />
-    <exclude body1="th_mp" body2="mf_bs" />
-    <exclude body1="th_mp" body2="rf_bs" />
   </contact>
 
   <!-- actuators -->

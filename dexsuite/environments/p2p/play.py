@@ -63,6 +63,9 @@ class SimCfg:
     #: its default 300 pairs, so 4,096 envs can't build). Measured (lane D, 12-04, CPU): at most 12 contacts per env
     #: in random Play, 20 in the scripted close and lift, whose results at 16 pairs equal those at 300.
     max_collision_pairs: int = 16
+    #: True: Genesis drops no self-collision pair on its own, so the robot spec's list (section 5) is the filter
+    #: (Genesis' default drops every pair overlapping at qpos0). Lane TD, TD0 (12-05).
+    enable_neutral_collision: bool = True
 
 
 @dataclass
@@ -358,6 +361,7 @@ class P2PPlayEnv:
                 iterations=cfg.sim.constraint_iterations,
                 enable_self_collision=cfg.robot.self_collision,
                 max_collision_pairs=cfg.sim.max_collision_pairs,
+                enable_neutral_collision=cfg.sim.enable_neutral_collision,
             ),
             vis_options=gs.options.VisOptions(show_world_frame=False, rendered_envs_idx=[0]),
             show_viewer=False,
@@ -377,6 +381,7 @@ class P2PPlayEnv:
         self.scene.build(n_envs=self.num_envs, env_spacing=(1.2, 1.2))
         self.solver = self.scene.sim.rigid_solver
         self.robot = fl.finish_franka_leap(self._robot)
+        self.self_collision_dropped = fl.apply_spec_self_collision_filter(self.solver, self.robot) if cfg.robot.self_collision else []
         self.friction_info = fl.set_contact_frictions(self.solver, self.robot)
         self._make_env_permutation()
         self._set_per_env_object_inertia()

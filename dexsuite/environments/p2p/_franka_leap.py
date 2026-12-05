@@ -133,6 +133,51 @@ def finish_franka_leap(robot) -> FrankaLeap:
     )
 
 
+# -- self-collision (spec 5, decision 11) -----------------------------------------------------------------
+#: The spec filters these hand bodies against the palm. Isaac merges link7, the attachment, the mount's spacer
+#: and the LEAP palm into one body (panda_link7), so there they skip link7 and the spacer too. Genesis keeps
+#: link7 and the spacer as bodies of their own: apply_spec_self_collision_filter() drops those pairs after the
+#: build. The palm's own pairs are the MJCF's <exclude> list (right_hand.xml, set to the spec's on 12-05) and
+#: Genesis' parent-child rule; the scene runs with enable_neutral_collision=True so that Genesis drops no other
+#: pair (by default it drops every pair overlapping at qpos0: link7 against the three finger bases here).
+PALM_FILTERED_BODIES: tuple[str, ...] = ("if_bs", "mf_bs", "rf_bs", "th_mp", "if_px", "mf_px", "rf_px", "th_bs", "th_px")
+
+
+def apply_spec_self_collision_filter(solver, fl: FrankaLeap) -> list[tuple[str, str]]:
+    """After scene.build(): drop link7's and the mount spacer's geom pairs with PALM_FILTERED_BODIES (spec 5,
+    read in Isaac's merged palm body). Returns the link pairs dropped."""
+    import numpy as np
+
+    palm = fl.hand.links[fl.palm_link_local]
+    merged = []
+    li = palm.parent_idx  # the spacer (or link7's attachment when there is no spacer), then up to link7
+    while li >= 0:
+        link = solver.links[li]
+        merged.append(link)
+        if link.name == "link7" or link.entity is fl.arm and link.name.startswith("link"):
+            break
+        li = link.parent_idx
+    targets = [fl.hand.get_link(n) for n in PALM_FILTERED_BODIES]
+    info = solver.collider._collider_info
+    table = np.asarray(solver.collider._collision_pair_idx).copy()
+    dropped = []
+    for a in merged:
+        for b in targets:
+            hit = False
+            for ga in a.geoms:
+                for gb in b.geoms:
+                    i, j = min(ga.idx, gb.idx), max(ga.idx, gb.idx)
+                    if table[i, j] >= 0:
+                        table[i, j] = -1
+                        hit = True
+            if hit:
+                dropped.append((a.name, b.name))
+    if dropped:
+        info.collision_pair_idx.from_numpy(table)
+        solver.collider._collision_pair_idx = table
+    return dropped
+
+
 def set_contact_frictions(solver, fl: FrankaLeap) -> dict[str, int]:
     """Every geom 0.5 (robot, object, table, ground), then the fingertip links' geoms 1.0 (spec 5).
 
