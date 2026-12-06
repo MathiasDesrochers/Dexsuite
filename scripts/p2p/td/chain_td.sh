@@ -6,7 +6,7 @@
 # 12 GB, R's and anas' use counted). A job that doesn't fit beside R's from-scratch training waits for CHAIN_H5_DONE, so
 # it never takes the card in the gap before R's checkpoint evals. Each job runs under a guard that kills only our job
 # if MemAvailable < 6 GB (decision 7) or the card has < 2 GiB free.
-# Stages: TD1 (20 iterations each: PreciseAssembly 6,144/1,024 and Play 12,288/2,048; Play drops to 6,144/1,024 if it
+# Stages: TD1 (20 iterations each: PreciseAssembly 6,144/1,024 and Play 6,144/1,024, decision 3 amended 12-06; before: Play 12,288 if it
 # doesn't leave 8 GiB with hormoz to ourselves), TD2 task 1 from scratch at 10 mm (4 h), TD3 Play (24 h), TD4 fine-tunes
 # 10 -> 4 -> 2 mm (3 h each), TD5 task 2 from Play (3 h); after each training its checkpoint evals, the last one recorded.
 # A training that dies before its budget resumes from its newest checkpoint for the time left (3 tries); a job whose
@@ -112,18 +112,15 @@ guarded TD1_pa6144 $PY -m scripts.p2p.train_sapg --task p2p_precise_assembly --n
 log "TD1_pa6144 $([ "$(jget $RD/td1_pa6144.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_pa6144.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
 PA_GPU=$(jget $RD/td1_pa6144.json proc_gpu_peak_mib); PA_GPU=${PA_GPU:-20000}; [ "$PA_GPU" = None ] && PA_GPU=20000
 PA_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_pa6144.peak 2>/dev/null); PA_RSS=${PA_RSS:-10}
-GPU_NEED=40000; RAM_NEED=14
-gate TD1_play12288 $GPU_NEED $RAM_NEED
-guarded TD1_play12288 $PY -m scripts.p2p.train_sapg --task p2p_play --num-envs 12288 --max-epochs 20 --run-dir $RD/td1_play12288 \
-  --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=2048 --set $PA --out $RD/td1_play12288.json
-log "TD1_play12288 $([ "$(jget $RD/td1_play12288.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_play12288.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
-PLAY_N=12288; PLAY_B=2048; PLAY_GPU=$(jget $RD/td1_play12288.json proc_gpu_peak_mib)
-BASE=$(head -1 $RD/TD1_play12288.mon 2>/dev/null | awk '{print $2}')
-if [ "$(jget $RD/td1_play12288.json status)" != ok ] || [ "$PLAY_GPU" = None ] || [ $(( TOTAL_MIB - ${BASE:-1400} - PLAY_GPU )) -lt 8192 ]; then
-  PLAY_N=6144; PLAY_B=1024; log "TD1: Play at 12,288 doesn't fit decision 7's room with hormoz to ourselves (or failed): Play runs at 6,144 / 1,024"
-  PLAY_GPU=$PA_GPU
-fi
-PLAY_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_play12288.peak 2>/dev/null); PLAY_RSS=${PLAY_RSS:-14}
+# Play at 6,144 / 1,024 (decision 3 amended 12-06: TI's Play runs at 6,144, so both sims compare at one count)
+PLAY_N=6144; PLAY_B=1024
+GPU_NEED=21000; RAM_NEED=12
+gate TD1_play6144 $GPU_NEED $RAM_NEED
+guarded TD1_play6144 $PY -m scripts.p2p.train_sapg --task p2p_play --num-envs $PLAY_N --max-epochs 20 --run-dir $RD/td1_play6144 \
+  --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=$PLAY_B --set $PA --out $RD/td1_play6144.json
+log "TD1_play6144 $([ "$(jget $RD/td1_play6144.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_play6144.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
+PLAY_GPU=$(jget $RD/td1_play6144.json proc_gpu_peak_mib); PLAY_GPU=${PLAY_GPU:-21000}; [ "$PLAY_GPU" = None ] && PLAY_GPU=21000
+PLAY_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_play6144.peak 2>/dev/null); PLAY_RSS=${PLAY_RSS:-12}
 log "TD1 DONE: PreciseAssembly 6,144 needs ${PA_GPU} MiB, ${PA_RSS} GB; Play ${PLAY_N} / ${PLAY_B} needs ${PLAY_GPU} MiB, ${PLAY_RSS} GB"
 
 # ---- TD2: task 1 from scratch at 10 mm, 6,144 / 1,024, 4 h
