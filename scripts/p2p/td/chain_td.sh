@@ -102,32 +102,26 @@ evals() {
 final_ckpt() { find $RD/$1 -name 'last_*_ep_*.pth' | awk -F'_ep_' '{split($2,a,"_"); print a[1], $0}' | sort -n | tail -1 | cut -d' ' -f2; }
 
 log "chain start, commit $(git rev-parse --short HEAD); R: SCRATCH_LAUNCH $(r_started && echo y || echo n), done $(r_done && echo y || echo n), training $(r_training && echo y || echo n); dexsuite from $($PY -c 'import dexsuite; print(dexsuite.__file__)' 2>/dev/null)"
-PA="sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
-# ---- TD1: 20 iterations each, the counts' memory and speed (estimates before measuring: lane D's 4,096 -> 13.8 GB, linear)
-GPU_NEED=20000; RAM_NEED=10
-gate TD1_pa6144 $GPU_NEED $RAM_NEED
-guarded TD1_pa6144 $PY -m scripts.p2p.train_sapg --task p2p_precise_assembly --num-envs 6144 --max-epochs 20 --run-dir $RD/td1_pa6144 \
-  --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=1024 \
-  --set precise_assembly.problem=bigpeg.tol10mm $PA --out $RD/td1_pa6144.json
-log "TD1_pa6144 $([ "$(jget $RD/td1_pa6144.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_pa6144.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
-PA_GPU=$(jget $RD/td1_pa6144.json proc_gpu_peak_mib); PA_GPU=${PA_GPU:-20000}; [ "$PA_GPU" = None ] && PA_GPU=20000
-PA_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_pa6144.peak 2>/dev/null); PA_RSS=${PA_RSS:-10}
-# Play at 6,144 / 1,024 (decision 3 amended 12-06: TI's Play runs at 6,144, so both sims compare at one count)
+# Relaunched 12-06 for decision 13 (the hand's training ranges, variant A, robot.hand_ranges=A, the port's default
+# since 8189d20). Order now: TD3 Play, its fine-tunes (TD4 10 -> 4 -> 2 mm, TD5), then TD2 (task 1 from scratch) last;
+# then the stopped maker-range Play's checkpoints scored for its curve. Lane TI's variant-B Isaac chain may share the
+# card (decision 7): the gates count its use; nothing here ever touches it.
+PA="sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false robot.hand_ranges=A"
 PLAY_N=6144; PLAY_B=1024
-GPU_NEED=21000; RAM_NEED=12
-gate TD1_play6144 $GPU_NEED $RAM_NEED
-guarded TD1_play6144 $PY -m scripts.p2p.train_sapg --task p2p_play --num-envs $PLAY_N --max-epochs 20 --run-dir $RD/td1_play6144 \
-  --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=$PLAY_B --set $PA --out $RD/td1_play6144.json
-log "TD1_play6144 $([ "$(jget $RD/td1_play6144.json status)" = ok ] && echo DONE || echo FAILED): $(python3 -c "import json; d=json.load(open('$RD/td1_play6144.json')); print({k: d.get(k) for k in ('status','epochs_done','proc_gpu_peak_mib','card_gpu_peak_mib','env_steps_per_s_wall','build_s','object_ang_capped')})" 2>/dev/null)"
-PLAY_GPU=$(jget $RD/td1_play6144.json proc_gpu_peak_mib); PLAY_GPU=${PLAY_GPU:-21000}; [ "$PLAY_GPU" = None ] && PLAY_GPU=21000
+# ---- TD1: measured 12-06 (ranges don't change memory); rerun only if its numbers are missing
+for t in pa6144 play6144; do
+  if [ "$(jget $RD/td1_$t.json status)" != ok ]; then
+    task=p2p_precise_assembly; extra="precise_assembly.problem=bigpeg.tol10mm"; [ $t = play6144 ] && { task=p2p_play; extra=""; }
+    gate TD1_$t 21000 12
+    guarded TD1_$t $PY -m scripts.p2p.train_sapg --task $task --num-envs 6144 --max-epochs 20 --run-dir $RD/td1_$t \
+      --name 0_td --play2perfect $P2P/play2perfect --agent-set params.config.expl_coef_block_size=1024 --set $extra $PA --out $RD/td1_$t.json
+  fi
+done
+PA_GPU=$(jget $RD/td1_pa6144.json proc_gpu_peak_mib); [ -z "$PA_GPU" ] || [ "$PA_GPU" = None ] && PA_GPU=20000
+PA_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_pa6144.peak 2>/dev/null); PA_RSS=${PA_RSS:-10}
+PLAY_GPU=$(jget $RD/td1_play6144.json proc_gpu_peak_mib); [ -z "$PLAY_GPU" ] || [ "$PLAY_GPU" = None ] && PLAY_GPU=21000
 PLAY_RSS=$(awk '{print int($3/1024)+1}' $RD/TD1_play6144.peak 2>/dev/null); PLAY_RSS=${PLAY_RSS:-12}
-log "TD1 DONE: PreciseAssembly 6,144 needs ${PA_GPU} MiB, ${PA_RSS} GB; Play ${PLAY_N} / ${PLAY_B} needs ${PLAY_GPU} MiB, ${PLAY_RSS} GB"
-
-# ---- TD2: task 1 from scratch at 10 mm, 6,144 / 1,024, 4 h
-GPU_NEED=$PA_GPU; RAM_NEED=$PA_RSS
-gate TD2 $GPU_NEED $RAM_NEED
-train td2_scratch10 p2p_precise_assembly 6144 1024 4 - precise_assembly.problem=bigpeg.tol10mm $PA
-evals td2_scratch10 p2p_precise_assembly bigpeg.tol10mm 0
+log "TD1 (measured): PreciseAssembly 6,144 needs ${PA_GPU} MiB, ${PA_RSS} GB; Play ${PLAY_N} / ${PLAY_B} needs ${PLAY_GPU} MiB, ${PLAY_RSS} GB"
 
 # ---- TD3: Play on the block set, 24 h
 GPU_NEED=$PLAY_GPU; RAM_NEED=$PLAY_RSS
@@ -155,4 +149,21 @@ if [ -n "$PLAY_CK" ]; then
   gate TD5 $GPU_NEED $RAM_NEED; train td5_flip p2p_precise_assembly 6144 1024 3 $PLAY_CK precise_assembly.problem=flipblock.tol4mm $PA
   evals td5_flip p2p_precise_assembly flipblock.tol4mm 0
 else log "TD4 and TD5 FAILED: no Play checkpoint"; fi
+
+# ---- TD2: task 1 from scratch at 10 mm, 6,144 / 1,024, 4 h, with variant A's hand (the maker-range run is kept as
+# td2_scratch10_makerranges)
+GPU_NEED=$PA_GPU; RAM_NEED=$PA_RSS
+gate TD2 $GPU_NEED $RAM_NEED
+train td2_scratch10 p2p_precise_assembly 6144 1024 4 - precise_assembly.problem=bigpeg.tol10mm $PA
+evals td2_scratch10 p2p_precise_assembly bigpeg.tol10mm 0
+
+# ---- the stopped maker-range Play (td3_play_STOPPED_dec13): its checkpoints scored with the maker's ranges, for its curve
+S=td3_play_STOPPED_dec13
+cks=$(find $RD/$S -name 'last_*_ep_*.pth' | awk -F'_ep_' '{split($2,a,"_"); print a[1], $0}' | sort -n | cut -d' ' -f2 | tr '\n' ' ')
+if [ -n "$cks" ] && [ ! -s $RD/$S/ckpt_evals.jsonl ]; then
+  gate ${S}_evals 6144 6
+  guarded ${S}_evals $PY -m scripts.p2p.eval_policy --task p2p_play --checkpoint $cks --num-envs 640 --seed 42 \
+    --set robot.hand_ranges=maker --out $RD/$S/ckpt_evals.jsonl
+  log "$S evals $([ -s $RD/$S/ckpt_evals.jsonl ] && echo "DONE ($(wc -l < $RD/$S/ckpt_evals.jsonl) checkpoints)" || echo FAILED)"
+fi
 log "CHAIN_TD_DONE"
