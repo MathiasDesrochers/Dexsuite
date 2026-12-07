@@ -95,6 +95,10 @@ class SimCfg:
     #: hormoz, 12-05). False forces the classic path on the GPU too (the CPU's, which ran every check).
     gpu_split_narrowphase: bool = False  # lane TD runs the classic path (see above)
     collision_broad_phase_multiplier: int = 16
+    #: Genesis substeps per physics step (lane G, G4): its contact time constant has a floor of 2 x the substep, 16.7 ms at
+    #: 1/120 s with 1 substep; 2 gives 8.3 ms (as dt 1/240) at the same control loop. External forces persist across
+    #: substeps (Genesis clears them after the step). 1 = the port as before.
+    substeps: int = 1
 
 
 @dataclass
@@ -392,7 +396,7 @@ class P2PPlayEnv:
         if not cfg.sim.gpu_split_narrowphase:
             _classic_narrowphase()
         self.scene = gs.Scene(
-            sim_options=gs.options.SimOptions(dt=cfg.sim.dt, substeps=1),
+            sim_options=gs.options.SimOptions(dt=cfg.sim.dt, substeps=int(cfg.sim.substeps)),
             rigid_options=gs.options.RigidOptions(
                 dt=cfg.sim.dt,
                 noslip_iterations=cfg.sim.noslip_iterations,
