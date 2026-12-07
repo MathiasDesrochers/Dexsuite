@@ -36,6 +36,8 @@ def main() -> int:
     ap.add_argument("--min-episode-steps", type=int, default=100)
     ap.add_argument("--tolerance", type=float, default=0.01)
     ap.add_argument("--label", default="")
+    ap.add_argument("--record", type=int, default=0, help="record the first K envs' first episodes (poses, for clips)")
+    ap.add_argument("--record-out", default="", help="npz path for --record")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -113,6 +115,26 @@ def score(args, env, player, wrapped, obs, ck, build_s) -> dict:
     lifted_steps = torch.zeros(n, dtype=torch.long, device=dev)
     first_lift_step = torch.full((n,), -1, dtype=torch.long, device=dev)
     reason = {k: torch.zeros(n, dtype=torch.bool, device=dev) for k in ("fall", "timeout", "hand_far", "max_successes")}
+    import numpy as np
+
+    K = min(args.record, n)
+    rec = [[] for _ in range(K)]
+    org = env.scene.env_origins
+
+    def snap(live_mask):
+        if not K:
+            return
+        q = env.robot.data.joint_pos[:K][:, env._perm_lab_to_canon].cpu().numpy()
+        op = (env.object.data.root_pos_w - org)[:K].cpu().numpy()
+        oq = env.object.data.root_quat_w[:K].cpu().numpy()
+        gp = (env.goal_viz.data.root_pos_w - org)[:K].cpu().numpy()
+        gq = env.goal_viz.data.root_quat_w[:K].cpu().numpy()
+        lf = env._lifted_object[:K].cpu().numpy()
+        for k in range(K):
+            if bool(live_mask[k]):
+                rec[k].append(np.concatenate([q[k], op[k], oq[k], gp[k], gq[k], [float(lf[k])]]))
+
+    snap(torch.ones(n, dtype=torch.bool))
     step = 0
     t1 = time.time()
     while step < args.steps and not bool(done_once.all()):
@@ -120,6 +142,7 @@ def score(args, env, player, wrapped, obs, ck, build_s) -> dict:
         obs, _r, dones, _i = player.env_step(wrapped, action)
         dones = dones.reshape(-1).to(dev).bool()
         live = ~done_once
+        snap((live & ~dones).cpu())
         now_lifted = live & ~dones & env._lifted_object
         first_lift_step[now_lifted & ~lifted_ever] = step
         lifted_ever |= now_lifted
@@ -161,6 +184,14 @@ def score(args, env, player, wrapped, obs, ck, build_s) -> dict:
         "label": args.label, "palm_quat_rel": args.palm_quat_rel, "sim": "isaac", "robot_urdf": os.environ.get("TI_ROBOT_URDF", "(task default)"),
         "host": os.uname().nodename,
     }
+    if K:
+        why = np.array([("fall" if reason["fall"][k] else "hand_far" if reason["hand_far"][k] else "timeout")
+                        for k in range(K)])
+        np.savez(args.record_out, frames=np.array([np.array(r) for r in rec], dtype=object), reason=why,
+                 lifted=lifted_ever[:K].cpu().numpy(), scale=env._object_scale_per_env[:K].cpu().numpy(),
+                 sim=np.array("isaac"), checkpoint=np.array(str(ck)),
+                 layout=np.array("q23 obj_pos3 obj_quat4(wxyz) goal_pos3 goal_quat4(wxyz) lifted1"))
+        res["record_out"] = args.record_out
     return res
 
 

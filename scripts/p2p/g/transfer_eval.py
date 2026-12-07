@@ -81,6 +81,8 @@ def main() -> None:
     ap.add_argument("--rl-device", default="cuda:0")
     ap.add_argument("--set", nargs="*", default=[], help="env cfg overrides key=value (YAML values)")
     ap.add_argument("--label", default="")
+    ap.add_argument("--record", type=int, default=0, help="record the first K envs' first episodes (poses, for clips)")
+    ap.add_argument("--record-out", default="", help="npz path for --record")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -161,6 +163,19 @@ def score(args, env, wrapped, player, ckpt, load_weights) -> dict:
     lifted_steps = torch.zeros(n, dtype=torch.long, device=dev)
     first_lift_step = torch.full((n,), -1, dtype=torch.long, device=dev)
     reason = {k: torch.zeros(n, dtype=torch.bool, device=dev) for k in ("fall", "timeout", "hand_far", "max_successes")}
+    K = min(args.record, n)
+    rec = [[] for _ in range(K)]
+
+    def snap(live_mask):
+        if not K:
+            return
+        q, op, oq = env.joint_pos_raw[:K].cpu().numpy(), env.obj_pos[:K].cpu().numpy(), env.obj_rot[:K].cpu().numpy()
+        gp, gq, lf = env.goal_pos[:K].cpu().numpy(), env.goal_rot[:K].cpu().numpy(), env._lifted_object[:K].cpu().numpy()
+        for k in range(K):
+            if bool(live_mask[k]):
+                rec[k].append(np.concatenate([q[k], op[k], oq[k], gp[k], gq[k], [float(lf[k])]]))
+
+    snap(torch.ones(n, dtype=torch.bool))
     step = 0
     t1 = time.time()
     while step < args.steps and not bool(done_once.all()):
@@ -168,6 +183,7 @@ def score(args, env, wrapped, player, ckpt, load_weights) -> dict:
         obs, _rew, dones, _infos = player.env_step(wrapped, action)
         dones = dones.reshape(-1).to(dev).bool()
         live = ~done_once
+        snap((live & ~dones).cpu())
         # this step's lifted flag and reasons belong to the first episode (reasons are set before the reset)
         now_lifted = live & ~dones & env._lifted_object
         newly_lifted = now_lifted & ~lifted_ever
@@ -211,6 +227,14 @@ def score(args, env, wrapped, player, ckpt, load_weights) -> dict:
         "episode_len_median": float(first_len[v].float().median()) if nv else None,
         "sim_error_counts": dict(getattr(env, "sim_error_counts", {}) or {}),
     }
+    if K:
+        why = np.array([("fall" if reason["fall"][k] else "hand_far" if reason["hand_far"][k] else "timeout")
+                        for k in range(K)])
+        np.savez(args.record_out, frames=np.array([np.array(r) for r in rec], dtype=object), reason=why,
+                 lifted=lifted_ever[:K].cpu().numpy(), scale=env._object_scale_per_env[:K].cpu().numpy(),
+                 size=env._object_size_per_env[:K].cpu().numpy(), sim=np.array(f"genesis"), checkpoint=np.array(str(ckpt)),
+                 layout=np.array("q23 obj_pos3 obj_quat4(wxyz) goal_pos3 goal_quat4(wxyz) lifted1"))
+        res["record_out"] = args.record_out
     return res
 
 
