@@ -57,7 +57,8 @@ HAND_FRICTIONLOSS = 0.01
 # -- training ranges (spec 3, "Training ranges", decision 13, 12-06) ------------------------------------------
 #: What the policy may use, narrower than the maker's ranges (the MJCF's, kept as the hand's physical model): their rule
 #: for the Sharpa (their *_restricted URDF). With the maker's ranges the LEAP's Isaac Play rode the limits into a claw.
-#: Variant A is the main one, both sims; B (their +-2 deg side joints) is Isaac-only, kept here for reference.
+#: Variant A: the pilots' (both sims). B (their +-2 deg side joints): the long runs' main line in both sims (decision 17,
+#: 12-07; robot.hand_ranges=B).
 _RANGES_A = {
     "mcp": (-0.1745, 1.5708), "rot": (-0.2618, 0.2618), "pip": (0.0, 1.7453), "dip": (0.0, 1.3963),
     "th_cmc": (-0.1745, 2.094), "th_axl": (-0.1745, 2.443), "th_mcp": (-0.5236, 1.90), "th_ipl": (0.0, 1.88),
@@ -88,6 +89,32 @@ def set_hand_training_ranges(solver, fl, variant: str | None) -> dict | None:
 ARM_DEFAULT_Q = (-0.9077, -0.9044, -0.4547, -2.4091, -0.3525, 1.5582, -0.1140)
 BASE_POS = (0.0, 0.4, 0.2)
 BASE_QUAT = (1.0, 0.0, 0.0, 0.0)
+#: The table-mounted base (spec 5-6, decision 10 amended 12-06; lane I step 11 at the overview's y = 0.55): on the table
+#: top's height, facing the table's centre, yaw -90 deg (quat wxyz 0.70711, 0, 0, -0.70711), with its default arm pose
+#: (joint margin 0.660 rad). For every launch from 12-07 on (the long runs, decision 17); the pilots keep the old base.
+_S = 0.5 ** 0.5
+TABLE_BASE_POS = (0.0, 0.55, 0.53)
+TABLE_BASE_QUAT = (_S, 0.0, 0.0, -_S)
+TABLE_ARM_DEFAULT_Q = (1.4779, 1.1025, -1.4798, -2.4115, 1.3064, 1.9718, -1.3369)
+#: robot.base presets: (base_pos, base_quat, arm_default_q).
+BASES = {
+    "old": (BASE_POS, BASE_QUAT, ARM_DEFAULT_Q),
+    "table": (TABLE_BASE_POS, TABLE_BASE_QUAT, TABLE_ARM_DEFAULT_Q),
+}
+
+
+def resolve_base(robot_cfg) -> None:
+    """robot.base = "old" or "table" sets base_pos, base_quat and arm_default_q together; "" keeps the three fields as
+    given (their defaults are the old base)."""
+    name = getattr(robot_cfg, "base", "") or ""
+    if not name:
+        return
+    if name not in BASES:
+        raise KeyError(f"unknown robot.base {name!r}: one of {sorted(BASES)} or empty")
+    pos, quat, q = BASES[name]
+    robot_cfg.base_pos, robot_cfg.base_quat, robot_cfg.arm_default_q = tuple(pos), tuple(quat), tuple(q)
+
+
 #: The interim values the port used before (DexSuite's home_q and the KUKA's base), kept for the D2 record.
 ARM_HOME_Q_DEXSUITE = (0.0, -0.785, 0.0, -2.356, 0.0, 1.571, -0.785)
 BASE_POS_KUKA = (0.0, 0.8, 0.0)

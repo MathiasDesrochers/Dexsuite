@@ -219,6 +219,9 @@ class RobotCfg:
     #: The hand's training ranges (robot spec 3, decision 13, 12-06): "A" (main, both sims), "B" (Isaac's variant),
     #: "maker" (the MJCF's physical ranges, what every run used before 12-06).
     hand_ranges: str = "A"
+    #: "old" (0, 0.4, 0.2) m, identity, the pilots' base; "table" the table-mounted one (robot spec 5-6, decision 17's
+    #: long runs): sets base_pos, base_quat and arm_default_q together. "" keeps the three fields as given (= old).
+    base: str = ""
     base_pos: tuple = fl.BASE_POS
     base_quat: tuple = fl.BASE_QUAT
     arm_default_q: tuple = fl.ARM_DEFAULT_Q
@@ -333,6 +336,7 @@ class P2PPlayEnv:
     ):
         del cameras, render_mode
         self.cfg = cfg if isinstance(cfg, PlayCfg) else apply_overrides(self._default_cfg(), cfg)
+        fl.resolve_base(self.cfg.robot)
         if robot is not None:
             single = getattr(robot, "single", None)
             manip = getattr(single, "manipulator", None)

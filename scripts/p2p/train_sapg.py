@@ -166,7 +166,8 @@ class _RecordingWriter:
         return getattr(self._inner, item)
 
 
-def make_recorder(max_hours: float = 0.0, keep_scalars: bool = True, progress_file: str = "", t_start: float = 0.0):
+def make_recorder(max_hours: float = 0.0, keep_scalars: bool = True, progress_file: str = "", t_start: float = 0.0,
+                  save_every_hours: float = 0.0):
     from rl_games.common.algo_observer import AlgoObserver
 
     class D5Recorder(AlgoObserver):
@@ -177,6 +178,7 @@ def make_recorder(max_hours: float = 0.0, keep_scalars: bool = True, progress_fi
             self.t0 = time.time()
             self.t_first = None
             self.budget_hit = None
+            self.t_saved = None
 
         def after_init(self, algo):
             self.algo = algo
@@ -192,6 +194,13 @@ def make_recorder(max_hours: float = 0.0, keep_scalars: bool = True, progress_fi
             if progress_file and (len(self.epochs) % 50 == 1):
                 with open(progress_file, "a") as fh:
                     fh.write(json.dumps(self.epochs[-1]) + "\n")
+            if save_every_hours > 0:  # wall-clock checkpoints, named as rl_games' 5 k^2 ones (evals pick both)
+                if self.t_saved is None:
+                    self.t_saved = now
+                elif now - self.t_saved >= save_every_hours * 3600.0:
+                    self.t_saved = now
+                    name = self.algo.config["name"]
+                    self.algo.save(os.path.join(self.algo.nn_dir, f"last_{name}_ep_{int(epoch_num)}_rew_wall"))
             if max_hours > 0 and self.budget_hit is None and now - (t_start or self.t0) >= max_hours * 3600.0:
                 self.budget_hit = int(epoch_num)
                 self.algo.max_epochs = int(epoch_num)  # rl_games saves last_<name>_ep_<E> and stops this epoch
@@ -249,6 +258,8 @@ def main() -> None:
     ap.add_argument("--max-hours", type=float, default=0.0, help="wall-clock budget from launch, build included (0: off)")
     ap.add_argument("--save-frequency", type=int, default=0, help="their save_frequency (5: checkpoints at 5 k^2)")
     ap.add_argument("--started-at", type=float, default=0.0, help="unix time the budget counts from (default: now)")
+    ap.add_argument("--save-every-hours", type=float, default=0.0,
+                    help="also a checkpoint every this many wall-clock hours (0: off; lane TD's long fine-tunes, 0.5)")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     t_launch = args.started_at or time.time()
@@ -305,7 +316,8 @@ def main() -> None:
     EnvStats, Multi = their_observers(args.play2perfect)
     long_run = args.max_hours > 0
     rec = make_recorder(args.max_hours, keep_scalars=not long_run,
-                        progress_file=str(Path(args.run_dir) / "progress.jsonl") if long_run else "", t_start=t_launch)
+                        progress_file=str(Path(args.run_dir) / "progress.jsonl") if long_run else "", t_start=t_launch,
+                        save_every_hours=args.save_every_hours)
     runner = Runner(Multi([EnvStats(), rec]))
     Path(args.run_dir).mkdir(parents=True, exist_ok=True)
     runner.load(agent_cfg)
@@ -361,6 +373,7 @@ def main() -> None:
         "object_ang_capped": int(getattr(env, "_ang_capped", 0)),
         "checkpoint": args.checkpoint,
         "load_mode": args.load_mode,
+        "save_every_hours": args.save_every_hours,
         "epochs": rec.epochs,
     }
     print("TRAIN_SAPG " + json.dumps({k: v for k, v in res.items() if k != "epochs"}))
