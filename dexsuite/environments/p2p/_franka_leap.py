@@ -165,8 +165,9 @@ def _local_dof(entity, joint_name: str) -> int:
     return int(idx[0] if hasattr(idx, "__len__") else idx)
 
 
-def finish_franka_leap(robot) -> FrankaLeap:
-    """After scene.build(): install DexSuite's PD, then the spec's hand drives (spec 4)."""
+def finish_franka_leap(robot, hand_effort: float = HAND_EFFORT) -> FrankaLeap:
+    """After scene.build(): install DexSuite's PD, then the spec's hand drives (spec 4). hand_effort: the torque cap on
+    every hand joint (N m; robot.hand_effort_limit, decision 18's test round: 0.46 in its 'str' arm)."""
     robot.install_pd()
     arm, hand = robot.arm_ent, robot.hand_ent
     arm_dofs = [_local_dof(arm, j) for j in ARM_JOINTS]
@@ -174,7 +175,7 @@ def finish_franka_leap(robot) -> FrankaLeap:
     n = len(hand_dofs)
     hand.set_dofs_kp(torch.full((n,), HAND_KP), hand_dofs)
     hand.set_dofs_kv(torch.full((n,), HAND_KV), hand_dofs)
-    hand.set_dofs_force_range(torch.full((n,), -HAND_EFFORT), torch.full((n,), HAND_EFFORT), hand_dofs)
+    hand.set_dofs_force_range(torch.full((n,), -float(hand_effort)), torch.full((n,), float(hand_effort)), hand_dofs)
     hand.set_dofs_armature(torch.full((n,), HAND_ARMATURE), hand_dofs)
     hand.set_dofs_frictionloss(torch.full((n,), HAND_FRICTIONLOSS), hand_dofs)
     names = [link.name for link in hand.links]

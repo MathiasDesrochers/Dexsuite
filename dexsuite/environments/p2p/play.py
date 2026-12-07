@@ -152,6 +152,9 @@ class RewardCfg:
     kuka_actions_penalty_scale: float = 0.03
     hand_actions_penalty_scale: float = 0.003
     fingertip_distance_from_pad: bool = False
+    #: Decision 18 (12-07): subtracted from the reward at the step the fall termination fires (the block below 0.1 m,
+    #: off the table). 0 = theirs (their port dropped the legacy fallPenalty). The test round's 'fall' arm: 300.
+    fall_penalty: float = 0.0
 
 
 @dataclass
@@ -161,6 +164,11 @@ class ResetCfg:
     reset_position_noise_z: float = 0.02
     fixed_start_pose: Any = None
     reset_dof_pos_random_interval_arm: float = 0.1
+    #: Decision 18 (lane TD's Q6): a scale per arm joint (joint1..7) on the arm noise above; all 1 = theirs. Their noise
+    #: moves each joint 10 % of the way to a random point of its range, so at the table-mounted base (joint 3 at -1.48 of
+    #: +-2.90) about 17-21 % of resets start with the hand on the table, joint 3's noise alone 23 % (Genesis, 512 resets);
+    #: joint 3 at 0.5 brings it to 0.6-0.8 %. A tuple of 7, or a string "1,1,0.5,1,1,1,1".
+    reset_dof_pos_arm_scales: Any = (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
     reset_dof_pos_random_interval_fingers: float = 0.1
     reset_dof_vel_random_interval: float = 0.5
     table_reset_z: float = 0.38
@@ -225,6 +233,8 @@ class RobotCfg:
     base_pos: tuple = fl.BASE_POS
     base_quat: tuple = fl.BASE_QUAT
     arm_default_q: tuple = fl.ARM_DEFAULT_Q
+    #: The torque cap on every hand joint, N m (robot spec 4: 0.23, an estimate at 450 mA). Decision 18's 'str' arm: 0.46.
+    hand_effort_limit: float = fl.HAND_EFFORT
     self_collision: bool = True  # Genesis' default; their KUKA Play has it off (question for the overview)
 
 
@@ -427,7 +437,7 @@ class P2PPlayEnv:
             )
         self.scene.build(n_envs=self.num_envs, env_spacing=(1.2, 1.2))
         self.solver = self.scene.sim.rigid_solver
-        self.robot = fl.finish_franka_leap(self._robot)
+        self.robot = fl.finish_franka_leap(self._robot, cfg.robot.hand_effort_limit)
         self.hand_ranges = fl.set_hand_training_ranges(self.solver, self.robot, cfg.robot.hand_ranges)
         self.self_collision_dropped = fl.apply_spec_self_collision_filter(self.solver, self.robot) if cfg.robot.self_collision else []
         self.friction_info = fl.set_contact_frictions(self.solver, self.robot)
@@ -1091,6 +1101,10 @@ class P2PPlayEnv:
         else:
             bonus = self._near_goal.float() * (rew_cfg.reach_goal_bonus / term_cfg.success_steps)
         reward = lift_rew + lift_bonus_rew + ft_rew + kp_rew + kuka_pen + hand_pen + bonus
+        fall_pen = None
+        if rew_cfg.fall_penalty:  # decision 18; the fall termination is computed before the rewards each step
+            fall_pen = -float(rew_cfg.fall_penalty) * self._termination_reasons["fall"].float()
+            reward = reward + fall_pen
         self._reward_terms = {
             "fingertip_delta_rew": ft_rew,
             "lifting_rew": lift_rew,
@@ -1101,6 +1115,8 @@ class P2PPlayEnv:
             "bonus_rew": bonus,
             "total_reward": reward,
         }
+        if fall_pen is not None:
+            self._reward_terms["fall_penalty"] = fall_pen
         return reward
 
     # --------------------------------------------------------------------------------------------------
@@ -1175,6 +1191,12 @@ class P2PPlayEnv:
         upper = self._joint_upper.expand(n, -1)
         reset_scale = torch.zeros_like(default_pos)
         reset_scale[:, :7] = cfg.reset_dof_pos_random_interval_arm
+        arm_scales = cfg.reset_dof_pos_arm_scales
+        if isinstance(arm_scales, str):
+            arm_scales = [float(x) for x in arm_scales.split(",")]
+        if len(arm_scales) != 7:
+            raise ValueError(f"reset.reset_dof_pos_arm_scales needs 7 values, got {arm_scales!r}")
+        reset_scale[:, :7] *= torch.as_tensor([float(x) for x in arm_scales], device=reset_scale.device)
         reset_scale[:, 7:] = cfg.reset_dof_pos_random_interval_fingers
         sampled = lower + (upper - lower) * torch.rand_like(default_pos)
         joint_pos = torch.lerp(default_pos, sampled, reset_scale).clamp(lower, upper)

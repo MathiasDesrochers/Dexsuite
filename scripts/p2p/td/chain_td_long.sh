@@ -5,6 +5,8 @@
 # reward.fingertip_distance_from_pad=true; 6,144 envs / SAPG blocks of 1,024, seed 42, everywhere.
 # Start gate: the pilot chain (chain_td.sh in wt/p2p/train-dexsuite) logs TD3's checkpoint evals done (or is gone); then
 # this chain stops that chain's session (only it: its fine-tunes and scratch rerun are dropped) and goes.
+# Decision 18 (12-07): after stopping the pilot it waits for the overview's settings file $RD/GO.env (bash, four values:
+# HAND_CAP, FALL_PENALTY, SUBSTEPS, ARM_NOISE_SCALES: the test round's pick), then goes on with them.
 # Then: probes (20 epochs each: Play and task 1 at 10 mm, alone of ours, to measure the card and RAM at these settings),
 # play 120 h -> ft10 6 h -> ft4 6 h (from ft10) -> ft2 6 h (from ft4) -> flip 6 h (from play) -> scratch10 6 h, each
 # followed by its checkpoint evals (PA: every checkpoint, 640 envs, seed 0; Play: checkpoints >= 4 h apart plus the last,
@@ -28,8 +30,11 @@ EVAL_N=${EVAL_N:-640}; EVAL_STEPS=${EVAL_STEPS:-2500}; PLAY_EVAL_GAP_H=${PLAY_EV
 CARD_MARGIN_MIB=${CARD_MARGIN_MIB:-8192}; RAM_MARGIN_GB=${RAM_MARGIN_GB:-12}; GATE_SLEEP=${GATE_SLEEP:-60}
 RL_DEVICE=${RL_DEVICE:-cuda:0}
 PROBE_NEED_MIB=${PROBE_NEED_MIB:-24000}; EVAL_NEED_MIB=${EVAL_NEED_MIB:-6144}; GPU_NEED_OVERRIDE=${GPU_NEED_OVERRIDE:-}
-L="robot.base=table robot.hand_ranges=B sim.substeps=2 reward.fingertip_distance_from_pad=true sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
+GO=${GO:-}
+# The settings before GO.env (logged only); set from GO.env below, before any GPU job
+L="robot.base=table robot.hand_ranges=B sim.substeps=? reward.fingertip_distance_from_pad=true robot.hand_effort_limit=? reward.fall_penalty=? reset.reset_dof_pos_arm_scales=? sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
 mkdir -p $RD
+GO=${GO:-$RD/GO.env}
 cd $WT || exit 1
 PY="env -u PYTHONPATH PYTHONNOUSERSITE=1 ${PY_PREFIX:-} $P2P_DEXSUITE/bin/python"
 TOTAL_MIB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
@@ -152,6 +157,26 @@ if [ -n "$pp" ]; then
   fi
 fi
 
+# ---- decision 18: the overview's settings file (the test round's pick); nothing of ours on the GPU until it is complete
+isnum() { [[ "$1" =~ ^[0-9]+([.][0-9]+)?$ ]]; }
+n=0
+while true; do
+  stop_requested
+  if [ -s $GO ]; then
+    unset HAND_CAP FALL_PENALTY SUBSTEPS ARM_NOISE_SCALES
+    . $GO
+    if isnum "${HAND_CAP:-}" && isnum "${FALL_PENALTY:-}" && isnum "${SUBSTEPS:-}" && [[ "${ARM_NOISE_SCALES:-}" =~ ^[0-9.]+(,[0-9.]+){6}$ ]]; then break; fi
+    [ $((n % 60)) -eq 0 ] && log "$GO found but not complete (needs numbers HAND_CAP, FALL_PENALTY, SUBSTEPS and ARM_NOISE_SCALES as 7 comma-separated numbers): $(tr '
+' ' ' < $GO | cut -c1-200)"
+  else
+    [ $((n % 60)) -eq 0 ] && log "waits for the overview's $GO (decision 18: HAND_CAP, FALL_PENALTY, SUBSTEPS, ARM_NOISE_SCALES)"
+  fi
+  n=$((n + 1)); sleep $GATE_SLEEP
+done
+L="robot.base=table robot.hand_ranges=B sim.substeps=$SUBSTEPS reward.fingertip_distance_from_pad=true robot.hand_effort_limit=$HAND_CAP reward.fall_penalty=$FALL_PENALTY reset.reset_dof_pos_arm_scales=$ARM_NOISE_SCALES sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
+cp $GO $RD/GO.env.used
+log "GO.env read: HAND_CAP=$HAND_CAP FALL_PENALTY=$FALL_PENALTY SUBSTEPS=$SUBSTEPS ARM_NOISE_SCALES=$ARM_NOISE_SCALES; settings: $L"
+
 # ---- probes: 20 epochs each at these settings, for the card and RAM the gates use
 for t in play pa; do
   task=p2p_play; extra=""; [ $t = pa ] && { task=p2p_precise_assembly; extra="precise_assembly.problem=bigpeg.tol10mm"; }
@@ -163,11 +188,7 @@ for t in play pa; do
     log "PROBE_$t: status $(jget $RD/probe_$t.json status), process card peak $(jget $RD/probe_$t.json proc_gpu_peak_mib) MiB, env-steps/s $(jget $RD/probe_$t.json env_steps_per_s_wall), build $(jget $RD/probe_$t.json build_s) s"
   fi
 done
-num_or() {  # a measured card peak in MiB, or the estimate when it is missing or implausibly small (a CPU run reads 0)
-  python3 -c "import sys
-try: x = float(sys.argv[1])
-except ValueError: x = 0.0
-print(int(x) + 1 if x >= 1000 else int(sys.argv[2]))" "$1" "$2"; }
+num_or() { [ -z "$1" ] || [ "$1" = None ] && echo $2 || python3 -c "print(int(float('$1')) + 1)"; }
 PLAY_GPU=$(num_or "$(jget $RD/probe_play.json proc_gpu_peak_mib)" 24000)
 PA_GPU=$(num_or "$(jget $RD/probe_pa.json proc_gpu_peak_mib)" 14000)
 PLAY_RSS=$(awk '{print int($3/1024)+1}' $RD/PROBE_play.peak 2>/dev/null); PLAY_RSS=${PLAY_RSS:-8}
