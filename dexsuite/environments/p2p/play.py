@@ -212,6 +212,9 @@ class DomainRandomizationCfg:
 
 @dataclass
 class RobotCfg:
+    #: The hand's training ranges (robot spec 3, decision 13, 12-06): "A" (main, both sims), "B" (Isaac's variant),
+    #: "maker" (the MJCF's physical ranges, what every run used before 12-06).
+    hand_ranges: str = "A"
     base_pos: tuple = fl.BASE_POS
     base_quat: tuple = fl.BASE_QUAT
     arm_default_q: tuple = fl.ARM_DEFAULT_Q
@@ -417,6 +420,7 @@ class P2PPlayEnv:
         self.scene.build(n_envs=self.num_envs, env_spacing=(1.2, 1.2))
         self.solver = self.scene.sim.rigid_solver
         self.robot = fl.finish_franka_leap(self._robot)
+        self.hand_ranges = fl.set_hand_training_ranges(self.solver, self.robot, cfg.robot.hand_ranges)
         self.self_collision_dropped = fl.apply_spec_self_collision_filter(self.solver, self.robot) if cfg.robot.self_collision else []
         self.friction_info = fl.set_contact_frictions(self.solver, self.robot)
         self._make_env_permutation()

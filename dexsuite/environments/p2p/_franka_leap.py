@@ -54,6 +54,35 @@ HAND_EFFORT = 0.23  # N m, an estimate (spec 4)
 HAND_ARMATURE = 0.001
 HAND_FRICTIONLOSS = 0.01
 
+# -- training ranges (spec 3, "Training ranges", decision 13, 12-06) ------------------------------------------
+#: What the policy may use, narrower than the maker's ranges (the MJCF's, kept as the hand's physical model): their rule
+#: for the Sharpa (their *_restricted URDF). With the maker's ranges the LEAP's Isaac Play rode the limits into a claw.
+#: Variant A is the main one, both sims; B (their +-2 deg side joints) is Isaac-only, kept here for reference.
+_RANGES_A = {
+    "mcp": (-0.1745, 1.5708), "rot": (-0.2618, 0.2618), "pip": (0.0, 1.7453), "dip": (0.0, 1.3963),
+    "th_cmc": (-0.1745, 2.094), "th_axl": (-0.1745, 2.443), "th_mcp": (-0.5236, 1.90), "th_ipl": (0.0, 1.88),
+}
+HAND_TRAINING_RANGES: dict = {
+    "A": {j: _RANGES_A[j] if j.startswith("th_") else _RANGES_A[j.split("_")[1]] for j in HAND_JOINTS},
+    "B": {j: ((-0.0349, 0.0349) if j.endswith("_rot") else (_RANGES_A[j] if j.startswith("th_") else _RANGES_A[j.split("_")[1]]))
+          for j in HAND_JOINTS},
+}
+
+
+def set_hand_training_ranges(solver, fl, variant: str | None) -> dict | None:
+    """After scene.build(): the hand's joint ranges = the spec's training ranges (variant "A" or "B"; None or
+    "maker" keeps the MJCF's). The env reads its ranges back from Genesis afterwards, so the joint limits, the action
+    scaling, the observation scaling and the reset sampling all follow, as Isaac's URDF limits do there."""
+    if variant in (None, "", "maker"):
+        return None
+    ranges = HAND_TRAINING_RANGES[variant]
+    lo = torch.tensor([ranges[j][0] for j in HAND_JOINTS], dtype=torch.float32)
+    hi = torch.tensor([ranges[j][1] for j in HAND_JOINTS], dtype=torch.float32)
+    dofs = [fl.hand.dof_start + d for d in fl.hand_dofs]
+    solver.set_dofs_limit(lo, hi, dofs_idx=dofs)
+    return ranges
+
+
 # -- default pose and base (spec 5, 6; filled 12-04 from lane I's reach search and IK, p2p/franka-leap 13cabb9) --
 #: Palm down, its centre on the KUKA's palm centre at their default pose.
 ARM_DEFAULT_Q = (-0.9077, -0.9044, -0.4547, -2.4091, -0.3525, 1.5582, -0.1140)
