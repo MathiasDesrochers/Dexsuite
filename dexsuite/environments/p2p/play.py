@@ -226,6 +226,12 @@ class RobotCfg:
     #: What the hand collides with (lane G, G6): "boxes" (the MJCF's, the default) or "hulls" (Isaac's convex hulls,
     #: with Isaac's decision-12 filter pairs md-bs). See _franka_leap.HAND_COLLISIONS.
     hand_collision: str = "boxes"
+    #: How the hand's position drive is integrated (lane G, step 7; P2P code review section 3). "implicit": Genesis' own
+    #: position control (the default, every run before), whose integrator adds kv x dt to each position-controlled joint's
+    #: inertia, so a finger saturated at the cap accelerates at about 57 % of torque / inertia at 1/120 s. "explicit": the
+    #: same law, kp (target - q) - kv qdot clamped to the force range, computed here every physics step and applied as a
+    #: force command (Genesis adds no kv x dt for forced joints), as PhysX clamps its drive. The arm stays implicit.
+    hand_drive: str = "implicit"
 
 
 @dataclass
@@ -429,6 +435,20 @@ class P2PPlayEnv:
         self.solver = self.scene.sim.rigid_solver
         self.robot = fl.finish_franka_leap(self._robot)
         self.hand_ranges = fl.set_hand_training_ranges(self.solver, self.robot, cfg.robot.hand_ranges)
+        if cfg.robot.hand_drive not in ("implicit", "explicit"):
+            raise ValueError(f"robot.hand_drive must be implicit or explicit, got {cfg.robot.hand_drive!r}")
+        self._hand_explicit = cfg.robot.hand_drive == "explicit"
+        if self._hand_explicit:
+            r_ = self.robot
+
+            def _row(x):
+                x = torch.as_tensor(x, device=gs.device, dtype=torch.float32)
+                return x[0] if x.dim() == 2 else x
+
+            self._hand_kp = _row(r_.hand.get_dofs_kp(dofs_idx_local=r_.hand_dofs))
+            self._hand_kv = _row(r_.hand.get_dofs_kv(dofs_idx_local=r_.hand_dofs))
+            lo, hi = r_.hand.get_dofs_force_range(dofs_idx_local=r_.hand_dofs)
+            self._hand_flo, self._hand_fhi = _row(lo), _row(hi)
         self.self_collision_dropped = fl.apply_spec_self_collision_filter(self.solver, self.robot) if cfg.robot.self_collision else []
         if cfg.robot.self_collision and cfg.robot.hand_collision == "hulls":
             self.self_collision_dropped += fl.apply_link_pairs_filter(self.solver, self.robot, fl.HULL_EXTRA_FILTER)
@@ -562,15 +582,29 @@ class P2PPlayEnv:
 
     def _write_targets(self, ids=None) -> None:
         r = self.robot
+        explicit = getattr(self, "_hand_explicit", False)
         if ids is None:
             t = self._cur_targets[self._g_inv]
             r.arm.control_dofs_position(t[:, :7], dofs_idx_local=r.arm_dofs)
-            r.hand.control_dofs_position(t[:, 7:], dofs_idx_local=r.hand_dofs)
+            if explicit:
+                self._apply_hand_torque(t[:, 7:])
+            else:
+                r.hand.control_dofs_position(t[:, 7:], dofs_idx_local=r.hand_dofs)
         else:
             gi, order = self._gsorted(ids)
             t = self._cur_targets[ids][order]
             r.arm.control_dofs_position(t[:, :7], dofs_idx_local=r.arm_dofs, envs_idx=gi)
-            r.hand.control_dofs_position(t[:, 7:], dofs_idx_local=r.hand_dofs, envs_idx=gi)
+            if not explicit:  # explicit: the hand's torque is recomputed for every env at the next physics step
+                r.hand.control_dofs_position(t[:, 7:], dofs_idx_local=r.hand_dofs, envs_idx=gi)
+
+    def _apply_hand_torque(self, target) -> None:
+        """robot.hand_drive=explicit: Genesis' position-drive law, applied as a force (target in Genesis env order)."""
+        r = self.robot
+        q = r.hand.get_dofs_position(dofs_idx_local=r.hand_dofs)
+        v = r.hand.get_dofs_velocity(dofs_idx_local=r.hand_dofs)
+        tau = self._hand_kp * (target - q) - self._hand_kv * v
+        tau = torch.maximum(torch.minimum(tau, self._hand_fhi), self._hand_flo)
+        r.hand.control_dofs_force(tau, dofs_idx_local=r.hand_dofs)
 
     def _write_object_pose(self, ids, pos, quat) -> None:
         gi, order = self._gsorted(ids)
