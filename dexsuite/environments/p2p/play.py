@@ -223,6 +223,9 @@ class RobotCfg:
     base_quat: tuple = fl.BASE_QUAT
     arm_default_q: tuple = fl.ARM_DEFAULT_Q
     self_collision: bool = True  # Genesis' default; their KUKA Play has it off (question for the overview)
+    #: What the hand collides with (lane G, G6): "boxes" (the MJCF's, the default) or "hulls" (Isaac's convex hulls,
+    #: with Isaac's decision-12 filter pairs md-bs). See _franka_leap.HAND_COLLISIONS.
+    hand_collision: str = "boxes"
 
 
 @dataclass
@@ -410,7 +413,8 @@ class P2PPlayEnv:
             show_viewer=False,
         )
         self.scene.add_entity(gs.morphs.Plane(), material=gs.materials.Rigid(friction=fl.FRICTION_TABLE))
-        self._robot = fl.add_franka_leap(self.scene, self.num_envs, cfg.robot.base_pos, cfg.robot.base_quat)
+        self._robot = fl.add_franka_leap(self.scene, self.num_envs, cfg.robot.base_pos, cfg.robot.base_quat,
+                                         hand_collision=cfg.robot.hand_collision)
         self._add_task_entities()
         self.goal_viz = None
         if cfg.render.enabled and cfg.render.show_goal:
@@ -426,6 +430,8 @@ class P2PPlayEnv:
         self.robot = fl.finish_franka_leap(self._robot)
         self.hand_ranges = fl.set_hand_training_ranges(self.solver, self.robot, cfg.robot.hand_ranges)
         self.self_collision_dropped = fl.apply_spec_self_collision_filter(self.solver, self.robot) if cfg.robot.self_collision else []
+        if cfg.robot.self_collision and cfg.robot.hand_collision == "hulls":
+            self.self_collision_dropped += fl.apply_link_pairs_filter(self.solver, self.robot, fl.HULL_EXTRA_FILTER)
         self.friction_info = fl.set_contact_frictions(self.solver, self.robot)
         self._make_env_permutation()
         self._set_per_env_object_inertia()

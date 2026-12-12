@@ -41,6 +41,8 @@ SPEC_FILTER: tuple[tuple[str, str], ...] = (
     (ISAAC_PALM, "th_mp"), ("th_mp", "th_bs"), ("th_bs", "th_px"), ("th_px", "th_ds"), (ISAAC_PALM, "th_bs"),
     (ISAAC_PALM, "th_px"),  # decision 11 (Q3), 12-05
 )
+#: Decision 12 (12-06): Isaac also filters each finger's dip-mcp_joint (md-bs). Counted with --hand-collision hulls.
+SPEC_FILTER_DEC12: tuple[tuple[str, str], ...] = (("if_bs", "if_md"), ("mf_bs", "mf_md"), ("rf_bs", "rf_md"))
 #: Genesis links Isaac merges into panda_link7 (its palm body).
 MERGED_INTO_LINK7 = ("link7", "attachment", "palm")
 
@@ -100,7 +102,14 @@ def main() -> None:
     ap.add_argument("--pairs-only", action="store_true")
     ap.add_argument("--no-merge-filter", action="store_true",
                     help="skip the port's apply_spec_self_collision_filter (link7 and the spacer vs the palm's pairs)")
+    ap.add_argument("--hand-collision", default="boxes", choices=("boxes", "hulls"),
+                    help="lane G (G6): the port's hand-collision option; hulls also counts decision 12's pairs as the spec's")
+    ap.add_argument("--hand-ranges", default="maker", choices=("maker", "A", "B"),
+                    help="lane G (G6): the hand's joint ranges for the reach (decision 13's training ranges)")
     args = ap.parse_args()
+    global SPEC_FILTER
+    if args.hand_collision == "hulls":
+        SPEC_FILTER = SPEC_FILTER + SPEC_FILTER_DEC12
 
     import genesis as gs
 
@@ -123,12 +132,15 @@ def main() -> None:
         show_viewer=False,
     )
     scene.add_entity(gs.morphs.Plane(), material=gs.materials.Rigid(friction=fl.FRICTION_TABLE))
-    robot = fl.add_franka_leap(scene, N)
+    robot = fl.add_franka_leap(scene, N, hand_collision=args.hand_collision)
     scene.build(n_envs=N, env_spacing=(2.0, 2.0))
     solver = scene.sim.rigid_solver
     f = fl.finish_franka_leap(robot)
     fl.set_contact_frictions(solver, f)
     merged_dropped = [] if args.no_merge_filter else fl.apply_spec_self_collision_filter(solver, f)
+    if args.hand_collision == "hulls" and not args.no_merge_filter:
+        merged_dropped += fl.apply_link_pairs_filter(solver, f, fl.HULL_EXTRA_FILTER)
+    fl.set_hand_training_ranges(solver, f, args.hand_ranges)
     tags = {id(robot.arm_ent): "arm", id(robot.hand_ent): "hand"}
     for ent in solver.entities:
         if id(ent) not in tags and ent is not robot.arm_ent and any(l.parent_idx >= 0 for l in ent.links[:1]):
@@ -137,7 +149,7 @@ def main() -> None:
         "genesis": gs.__version__, "build_s": round(time.time() - t0, 1),
         "options": {"enable_self_collision": True, "enable_neutral_collision": not args.neutral_auto,
                     "max_collision_pairs": args.max_pairs, "noslip_iterations": 10, "dt": dt},
-        "hand_xml": args.hand_xml or "fork right_hand.xml",
+        "hand_xml": args.hand_xml or "fork right_hand.xml", "hand_collision": args.hand_collision, "hand_ranges": args.hand_ranges,
         "merge_filter_dropped": [list(p) for p in merged_dropped],
         "spec_filter_isaac_bodies": [list(p) for p in SPEC_FILTER],
     }

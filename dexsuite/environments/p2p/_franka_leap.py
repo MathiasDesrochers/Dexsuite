@@ -112,7 +112,29 @@ class FrankaLeap:
     tip_links_local: list[int]
 
 
-def add_franka_leap(scene, n_envs: int, base_pos=BASE_POS, base_quat=BASE_QUAT):
+#: What the hand collides with (lane G, G6, decision 21): "boxes", the MuJoCo Menagerie MJCF's 67 boxes and 4 tip meshes
+#: (the default, every run before G6); "hulls", one convex hull per link, Isaac's shapes (the URDF's hulls that lane TI's
+#: build_urdf.py writes, at the URDF's collision origins: right_hand_hulls.xml, scripts/p2p/g/make_leap_hulls.py).
+HAND_COLLISIONS = ("boxes", "hulls")
+#: Isaac's filter since decision 12 (12-06) also drops each finger's dip-mcp_joint (here md-bs): the hulls touch there,
+#: the boxes never did. Applied with the hulls only.
+HULL_EXTRA_FILTER: tuple[tuple[str, str], ...] = (("if_bs", "if_md"), ("mf_bs", "mf_md"), ("rf_bs", "rf_md"))
+
+
+def hand_model_path(hand_collision: str = "boxes") -> str | None:
+    """The LEAP MJCF for a hand-collision option (None: the gripper's own, the boxes)."""
+    if hand_collision not in HAND_COLLISIONS:
+        raise ValueError(f"hand_collision must be one of {HAND_COLLISIONS}, got {hand_collision!r}")
+    if hand_collision == "boxes":
+        return None
+    from pathlib import Path
+
+    from dexsuite.models.grippers.leap.leap import LeapRight
+
+    return str(Path(LeapRight.model_path).with_name("right_hand_hulls.xml"))
+
+
+def add_franka_leap(scene, n_envs: int, base_pos=BASE_POS, base_quat=BASE_QUAT, hand_collision: str = "boxes"):
     """Add DexSuite's franka + leap to an unbuilt scene, as ModularRobot builds it for ds.make."""
     from dexsuite.core.registry import GRIP_REG, MANIP_REG
     from dexsuite.core.robots.modular_robot import ModularRobot
@@ -121,9 +143,13 @@ def add_franka_leap(scene, n_envs: int, base_pos=BASE_POS, base_quat=BASE_QUAT):
 
     set_n_envs(n_envs)
     ctrl = ControllerOptions(name="joint_position", config={"normalized": False, "clip": False})
+    gripper = GRIP_REG["leap"]()
+    path = hand_model_path(hand_collision)
+    if path is not None:
+        gripper.model_path = path  # this instance only; the class keeps the boxes' MJCF
     return ModularRobot(
         manipulator=MANIP_REG["franka"](),
-        gripper=GRIP_REG["leap"](),
+        gripper=gripper,
         arm_control_options=ctrl,
         gripper_control_options=ControllerOptions(name="joint_position", config={"normalized": False, "clip": False}),
         scene=scene,
@@ -201,6 +227,31 @@ def apply_spec_self_collision_filter(solver, fl: FrankaLeap) -> list[tuple[str, 
                         hit = True
             if hit:
                 dropped.append((a.name, b.name))
+    if dropped:
+        info.collision_pair_idx.from_numpy(table)
+        solver.collider._collision_pair_idx = table
+    return dropped
+
+
+def apply_link_pairs_filter(solver, fl: FrankaLeap, pairs) -> list[tuple[str, str]]:
+    """After scene.build(): drop every geom pair between the hand links named in `pairs` (e.g. HULL_EXTRA_FILTER).
+    Returns the link pairs dropped."""
+    import numpy as np
+
+    info = solver.collider._collider_info
+    table = np.asarray(solver.collider._collision_pair_idx).copy()
+    dropped = []
+    for na, nb in pairs:
+        a, b = fl.hand.get_link(na), fl.hand.get_link(nb)
+        hit = False
+        for ga in a.geoms:
+            for gb in b.geoms:
+                i, j = min(ga.idx, gb.idx), max(ga.idx, gb.idx)
+                if table[i, j] >= 0:
+                    table[i, j] = -1
+                    hit = True
+        if hit:
+            dropped.append((na, nb))
     if dropped:
         info.collision_pair_idx.from_numpy(table)
         solver.collider._collision_pair_idx = table
