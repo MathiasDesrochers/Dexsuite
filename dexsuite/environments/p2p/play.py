@@ -33,6 +33,7 @@ from dexsuite.core.registry import register_env
 
 from . import _franka_leap as fl
 from ._blocks import OBJECT_BASE_SIZE, block_pool
+from ._box_symmetry import nearest_goal_rot
 from ._math import (
     quat_apply,
     quat_from_angle_axis,
@@ -245,6 +246,9 @@ class RobotCfg:
     #: same law, kp (target - q) - kv qdot clamped to the force range, computed here every physics step and applied as a
     #: force command (Genesis adds no kv x dt for forced joints), as PhysX clamps its drive. The arm stays implicit.
     hand_drive: str = "implicit"
+    #: Decision 20 (the round's 'soft' arm: 0.86): the hand's drive stiffness, N m/rad on all 16 joints; <= 0 (-1) = the
+    #: spec's 3.0. Damping and the cap unchanged. Lane TI's env.hand_stiffness.
+    hand_stiffness: float = -1.0
 
 
 @dataclass
@@ -270,6 +274,9 @@ class PlayCfg:
     domain_randomization: DomainRandomizationCfg = field(default_factory=DomainRandomizationCfg)
     robot: RobotCfg = field(default_factory=RobotCfg)
     render: RenderCfg = field(default_factory=RenderCfg)
+    #: Decision 20 (the round's 'sym' arm): a plain box's goal is the nearest of its 4 equal poses, for the keypoint
+    #: distance and keypoints_rel_goal (_box_symmetry.py; lane TI's box_symmetry). Off: theirs.
+    box_symmetry: bool = False
 
 
 def apply_overrides(cfg, overrides: dict | None):
@@ -447,7 +454,7 @@ class P2PPlayEnv:
             )
         self.scene.build(n_envs=self.num_envs, env_spacing=(1.2, 1.2))
         self.solver = self.scene.sim.rigid_solver
-        self.robot = fl.finish_franka_leap(self._robot, cfg.robot.hand_effort_limit)
+        self.robot = fl.finish_franka_leap(self._robot, cfg.robot.hand_effort_limit, cfg.robot.hand_stiffness)
         self.hand_ranges = fl.set_hand_training_ranges(self.solver, self.robot, cfg.robot.hand_ranges)
         if cfg.robot.hand_drive not in ("implicit", "explicit"):
             raise ValueError(f"robot.hand_drive must be implicit or explicit, got {cfg.robot.hand_drive!r}")
@@ -1016,6 +1023,21 @@ class P2PPlayEnv:
     def _keypoint_success_tolerance_m(self) -> float:
         return self._current_success_tolerance * self.cfg.reward.keypoint_scale
 
+    def _object_is_plain_box(self) -> bool:
+        """Play's block set: every block is one box, centred (_blocks.py)."""
+        return True
+
+    def _box_symmetry_mask(self):
+        """Decision 20: the envs whose object takes the nearest of its 4 equal poses, or None with the option off."""
+        if not self.cfg.box_symmetry:
+            return None
+        m = getattr(self, "_object_box_sym", None)
+        if m is None:
+            m = torch.full((self.num_envs,), bool(self._object_is_plain_box()), dtype=torch.bool, device=self.device)
+            self._object_box_sym = m
+            print(f"[box_symmetry] on: {int(m.sum())} of {self.num_envs} envs have a plain box", flush=True)
+        return m
+
     def _compute_intermediate_values(self) -> None:
         """Their compute_intermediate_values."""
         rew_cfg, term_cfg = self.cfg.reward, self.cfg.termination
@@ -1024,7 +1046,9 @@ class P2PPlayEnv:
         self._curr_fingertip_distances = torch.norm(ft_pos - obj_pos.unsqueeze(1), dim=-1)
         kp_offsets = self._keypoint_offsets_fixed if rew_cfg.fixed_size_keypoint_reward else self._keypoint_offsets
         obj_kp = self._keypoints_world(obj_pos, obj_rot, kp_offsets)
-        goal_kp = self._keypoints_world(self.goal_pos, self.goal_rot, kp_offsets)
+        # Decision 20: with box_symmetry on, a plain box's goal is the nearest of its 4 equal poses.
+        goal_rot = nearest_goal_rot(obj_pos, obj_rot, self.goal_pos, self.goal_rot, kp_offsets, self._box_symmetry_mask())
+        goal_kp = self._keypoints_world(self.goal_pos, goal_rot, kp_offsets)
         self._keypoints_max_dist = torch.norm(obj_kp - goal_kp, dim=-1).max(dim=-1).values
         sentinel = self._closest_keypoint_max_dist < 0.0
         self._closest_keypoint_max_dist = torch.where(sentinel, self._keypoints_max_dist, self._closest_keypoint_max_dist)
@@ -1065,6 +1089,8 @@ class P2PPlayEnv:
             noisy_obj_pos, noisy_obj_rot, noisy_obj_vel = obj_pos, obj_rot, obj_vel
 
         kp_offsets = self._keypoint_offsets * self._object_scale_multiplier.unsqueeze(1)
+        # Decision 20: the same nearest equal pose for keypoints_rel_goal (clean and noisy share goal_kp).
+        goal_rot = nearest_goal_rot(obj_pos, obj_rot, goal_pos, goal_rot, kp_offsets, self._box_symmetry_mask())
         obj_kp = self._keypoints_world(obj_pos, obj_rot, kp_offsets)
         goal_kp = self._keypoints_world(goal_pos, goal_rot, kp_offsets)
         noisy_obj_kp = self._keypoints_world(noisy_obj_pos, noisy_obj_rot, kp_offsets)

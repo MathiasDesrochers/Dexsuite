@@ -273,6 +273,10 @@ class P2PPreciseAssemblyEnv(P2PPlayEnv):
 
     # -- success, dones, rewards, obs -----------------------------------------------------------------------
 
+    def _object_is_plain_box(self) -> bool:
+        """Decision 20: one box (the big peg), as lane TI's rule (one link, one box collision); not the flip block."""
+        return len(self.problem.object_boxes) == 1
+
     def _keypoint_success_tolerance_m(self):
         return self.insertion_success_tolerance * self.cfg.reward.keypoint_scale
 
