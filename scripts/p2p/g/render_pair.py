@@ -15,12 +15,14 @@ import torch
 GREEN, RED, WHITE, GREY = (60, 200, 60), (230, 70, 60), (255, 255, 255), (200, 200, 200)
 
 
-def outcome(reason: str, lifted: bool) -> tuple[str, tuple]:
+def outcome(reason: str, lifted: bool, held: bool) -> tuple[str, tuple]:
     if reason == "fall":
-        return ("dropped after lifting", RED) if lifted else ("knocked off the table", RED)
+        return ("lifted, then dropped off the table", RED) if lifted else ("knocked off the table", RED)
     if reason == "hand_far":
         return ("hand too far (ended)", RED)
-    return ("lifted, still held at 10 s", GREEN) if lifted else ("never lifted (10 s)", GREY)
+    if lifted:
+        return ("lifted, held to the end", GREEN) if held else ("lifted, then dropped on the table", GREY)
+    return ("never lifted", GREY)
 
 
 def main():
@@ -100,7 +102,10 @@ def main():
         return img
 
     def text(img, s, xy, color=WHITE, scale=0.6, thick=2):
-        cv2.putText(img, s, xy, cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thick + 3, cv2.LINE_AA)
+        (w, h), b = cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
+        x, y = xy
+        x0, y0, x1, y1 = max(0, x - 4), max(0, y - h - 5), min(img.shape[1], x + w + 4), min(img.shape[0], y + b + 3)
+        img[y0:y1, x0:x1] = (img[y0:y1, x0:x1] * 0.35).astype(np.uint8)
         cv2.putText(img, s, xy, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
 
     labels = (args.left_label, args.right_label)
@@ -109,7 +114,9 @@ def main():
     W, H = args.res
     for k in range(K):
         eps = [np.asarray(recs[s]["frames"][k], dtype=np.float64) for s in range(2)]
-        ends = [outcome(str(recs[s]["reason"][k]), bool(recs[s]["lifted"][k])) for s in range(2)]
+        # held at the end: the block still 7 cm or more above the table top (0.53 m)
+        ends = [outcome(str(recs[s]["reason"][k]), bool(recs[s]["lifted"][k]), float(eps[s][-1][25]) > 0.60)
+                for s in range(2)]
         n = max(len(e) for e in eps)
         idx = list(range(0, n, args.every)) + [n - 1] * args.hold
         for j, i in enumerate(idx):
@@ -121,12 +128,12 @@ def main():
                 text(img, labels[s], (12, 30), WHITE, 0.75)
                 text(img, f"episode {k + 1}/{K}   t = {min(i, len(e) - 1) / 60:4.1f} s", (12, 58), GREY, 0.55, 1)
                 if row[37] > 0.5:
-                    text(img, "LIFTED", (W - 120, 30), GREEN, 0.75)
+                    text(img, "has lifted", (W - 135, 30), GREEN, 0.7)
                 if i >= len(e) - 1:
                     msg, col = ends[s]
                     text(img, msg, (12, H - 50), col, 0.7)
                 tl = tally[s]
-                text(img, f"so far: lifted {tl['lift']}/{k}, off the table {tl['off']}/{k}", (12, H - 18), WHITE, 0.5, 1)
+                if k: text(img, f"so far: lifted {tl['lift']}/{k}, off the table {tl['off']}/{k}", (12, H - 18), WHITE, 0.5, 1)
                 halves.append(img)
             frame = np.concatenate([halves[0], np.full((H, 6, 3), 255, np.uint8), halves[1]], axis=1)
             if args.title:

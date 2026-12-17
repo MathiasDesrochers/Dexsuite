@@ -1,0 +1,110 @@
+"""Lane G, step 7 (G6): the LEAP's MJCF with Isaac's collision shapes, the URDF's convex hulls.
+
+  python -m scripts.p2p.g.make_leap_hulls --urdf <franka_leap_trainA.urdf> [--mjcf <right_hand.xml>] [--out <right_hand_hulls.xml>]
+
+Isaac's hand collides with one convex hull per link: lane TI's build_urdf.py writes them (`meshes/leap_right/collision/
+*_hull.stl`, the official LEAP meshes' hulls) and places each at the official URDF's collision origin, in the link's
+frame. The URDF's LEAP link frames are the MJCF body frames (build_urdf.py copies the inertias body by body; their
+tests/test_franka_leap_kinematics.py checks it), so each hull goes into its MJCF body at the URDF's own origin. Every
+non-visual geom of the 17 hand bodies (the boxes and the tip meshes) is removed and replaced by that body's hull;
+everything else stays (bodies, joints, inertias, classes, excludes, actuators), so only what the hand collides with
+changes. The hull STLs are expected in <mjcf dir>/assets/hulls/ (copied from p2p/train-isaac by the caller).
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+#: build_urdf.py's LEAP_LINK_TO_BODY (p2p/train-isaac): official URDF link -> MuJoCo Menagerie body.
+LEAP_LINK_TO_BODY = {
+    "palm_lower": "palm",
+    "mcp_joint": "if_bs", "pip": "if_px", "dip": "if_md", "fingertip": "if_ds",
+    "mcp_joint_2": "mf_bs", "pip_2": "mf_px", "dip_2": "mf_md", "fingertip_2": "mf_ds",
+    "mcp_joint_3": "rf_bs", "pip_3": "rf_px", "dip_3": "rf_md", "fingertip_3": "rf_ds",
+    "pip_4": "th_mp", "thumb_pip": "th_bs", "thumb_dip": "th_px", "thumb_fingertip": "th_ds",
+}
+
+
+def rpy_to_quat(r: float, p: float, y: float) -> tuple[float, float, float, float]:
+    """URDF rpy (fixed axes x, y, z: R = Rz(y) Ry(p) Rx(r)) -> quaternion wxyz."""
+    cr, sr, cp, sp, cy, sy = math.cos(r / 2), math.sin(r / 2), math.cos(p / 2), math.sin(p / 2), math.cos(y / 2), math.sin(y / 2)
+    w = cr * cp * cy + sr * sp * sy
+    x = sr * cp * cy - cr * sp * sy
+    yq = cr * sp * cy + sr * cp * sy
+    z = cr * cp * sy - sr * sp * cy
+    return (w, x, yq, z)
+
+
+def _fmt(v) -> str:
+    return " ".join(f"{float(x):.10g}" for x in v)
+
+
+def main() -> None:
+    here = Path(__file__).resolve().parents[3] / "dexsuite" / "models" / "grippers" / "leap" / "assets"
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--urdf", required=True, help="lane TI's franka_leap_trainA.urdf (p2p/train-isaac)")
+    ap.add_argument("--mjcf", default=str(here / "right_hand.xml"))
+    ap.add_argument("--out", default=str(here / "right_hand_hulls.xml"))
+    args = ap.parse_args()
+
+    urdf = ET.parse(args.urdf).getroot()
+    hulls = {}  # body -> (mesh stem, pos, quat)
+    for link in urdf.findall("link"):
+        body = LEAP_LINK_TO_BODY.get(link.get("name"))
+        if body is None:
+            continue
+        cols = link.findall("collision")
+        assert len(cols) == 1, (link.get("name"), len(cols))
+        o = cols[0].find("origin")
+        xyz = [float(v) for v in o.get("xyz").split()]
+        rpy = [float(v) for v in o.get("rpy").split()]
+        stem = Path(cols[0].find("geometry/mesh").get("filename")).stem
+        hulls[body] = (stem, xyz, rpy_to_quat(*rpy))
+    assert set(hulls) == set(LEAP_LINK_TO_BODY.values()), sorted(set(LEAP_LINK_TO_BODY.values()) - set(hulls))
+
+    mjcf_dir = Path(args.mjcf).parent
+    for stem, _, _ in hulls.values():
+        assert (mjcf_dir / "assets" / "hulls" / f"{stem}.stl").exists(), f"missing hull {stem}.stl"
+
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+    tree = ET.parse(args.mjcf, parser=parser)
+    root = tree.getroot()
+    asset = root.find("asset")
+    asset.append(ET.Comment(" Lane G (G6): the URDF's convex hulls, Isaac's collision shapes (lane TI's build_urdf.py) "))
+    for stem in sorted({s for s, _, _ in hulls.values()}):
+        ET.SubElement(asset, "mesh", name=f"hull_{stem}", file=f"hulls/{stem}.stl")
+
+    removed = {}
+    for body in root.iter("body"):
+        name = body.get("name")
+        if name not in hulls:
+            continue
+        gone = []
+        for g in list(body.findall("geom")):
+            if g.get("class") != "visual":
+                gone.append(g.get("name") or g.get("class") or g.get("type"))
+                body.remove(g)
+        stem, xyz, quat = hulls[name]
+        # insert the hull right after the last remaining geom (the visual), before any child body
+        kids = list(body)
+        at = max((i for i, k in enumerate(kids) if k.tag == "geom"), default=0) + 1
+        body.insert(at, ET.Element("geom", name=f"{name}_hull", type="mesh", mesh=f"hull_{stem}", pos=_fmt(xyz),
+                                   quat=_fmt(quat), **{"class": "collision"}))
+        removed[name] = gone
+    assert set(removed) == set(hulls), sorted(set(hulls) - set(removed))
+
+    root.insert(0, ET.Comment(
+        " Generated by scripts/p2p/g/make_leap_hulls.py (lane G, G6) from right_hand.xml: every hand body's collision geoms "
+        "replaced by the URDF's convex hull (Isaac's collision shape), at the URDF's collision origin in the body frame. "
+        "Do not edit by hand. "))
+    ET.indent(tree, space="  ")
+    tree.write(args.out, encoding="unicode")
+    print(f"wrote {args.out}")
+    for name in hulls:
+        print(f"  {name:6s} -> hull_{hulls[name][0]:22s} pos {_fmt(hulls[name][1])}  removed {removed[name]}")
+
+
+if __name__ == "__main__":
+    main()
