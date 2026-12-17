@@ -7,6 +7,8 @@
 # this chain stops that chain's session (only it: its fine-tunes and scratch rerun are dropped) and goes.
 # Decision 18 (12-07): after stopping the pilot it waits for the overview's settings file $RD/GO.env (bash, four values:
 # HAND_CAP, FALL_PENALTY, SUBSTEPS, ARM_NOISE_SCALES: the test round's pick), then goes on with them.
+# Decision 22 (12-17): two optional keys, HAND_COLLISION (boxes | hulls) and HAND_DRIVE (implicit | explicit), default the
+# port's; the new run (runs/lane-td-L2) sets hulls and explicit. Its guard (run_guard.py) runs beside it.
 # Then: probes (20 epochs each: Play and task 1 at 10 mm, alone of ours, to measure the card and RAM at these settings),
 # play 120 h -> ft10 6 h -> ft4 6 h (from ft10) -> ft2 6 h (from ft4) -> flip 6 h (from play) -> scratch10 6 h, each
 # followed by its checkpoint evals (PA: every checkpoint, 640 envs, seed 0; Play: checkpoints >= 4 h apart plus the last,
@@ -207,9 +209,11 @@ n=0
 while true; do
   stop_requested
   if [ -s $GO ]; then
-    unset HAND_CAP FALL_PENALTY SUBSTEPS ARM_NOISE_SCALES
+    unset HAND_CAP FALL_PENALTY SUBSTEPS ARM_NOISE_SCALES HAND_COLLISION HAND_DRIVE
     . $GO
-    if isnum "${HAND_CAP:-}" && isnum "${FALL_PENALTY:-}" && isnum "${SUBSTEPS:-}" && [[ "${ARM_NOISE_SCALES:-}" =~ ^[0-9.]+(,[0-9.]+){6}$ ]]; then break; fi
+    if isnum "${HAND_CAP:-}" && isnum "${FALL_PENALTY:-}" && isnum "${SUBSTEPS:-}" && [[ "${ARM_NOISE_SCALES:-}" =~ ^[0-9.]+(,[0-9.]+){6}$ ]] \
+      && [[ "${HAND_COLLISION:-boxes}" =~ ^(boxes|hulls)$ ]] && [[ "${HAND_DRIVE:-implicit}" =~ ^(implicit|explicit)$ ]]; then
+      HAND_COLLISION=${HAND_COLLISION:-boxes}; HAND_DRIVE=${HAND_DRIVE:-implicit}; break; fi
     [ $((n % 60)) -eq 0 ] && log "$GO found but not complete (needs numbers HAND_CAP, FALL_PENALTY, SUBSTEPS and ARM_NOISE_SCALES as 7 comma-separated numbers): $(tr '
 ' ' ' < $GO | cut -c1-200)"
   else
@@ -217,9 +221,9 @@ while true; do
   fi
   n=$((n + 1)); sleep $GATE_SLEEP
 done
-L="robot.base=table robot.hand_ranges=B sim.substeps=$SUBSTEPS reward.fingertip_distance_from_pad=true robot.hand_effort_limit=$HAND_CAP reward.fall_penalty=$FALL_PENALTY reset.reset_dof_pos_arm_scales=$ARM_NOISE_SCALES sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
+L="robot.base=table robot.hand_ranges=B sim.substeps=$SUBSTEPS reward.fingertip_distance_from_pad=true robot.hand_effort_limit=$HAND_CAP reward.fall_penalty=$FALL_PENALTY reset.reset_dof_pos_arm_scales=$ARM_NOISE_SCALES robot.hand_collision=$HAND_COLLISION robot.hand_drive=$HAND_DRIVE sim.collision_broad_phase_multiplier=16 sim.gpu_split_narrowphase=false"
 cp $GO $RD/GO.env.used
-log "GO.env read: HAND_CAP=$HAND_CAP FALL_PENALTY=$FALL_PENALTY SUBSTEPS=$SUBSTEPS ARM_NOISE_SCALES=$ARM_NOISE_SCALES; settings: $L"
+log "GO.env read: HAND_CAP=$HAND_CAP FALL_PENALTY=$FALL_PENALTY SUBSTEPS=$SUBSTEPS ARM_NOISE_SCALES=$ARM_NOISE_SCALES HAND_COLLISION=$HAND_COLLISION HAND_DRIVE=$HAND_DRIVE; settings: $L"
 
 # ---- probes: 20 epochs each at these settings, for the card and RAM the gates use
 for t in play pa; do
