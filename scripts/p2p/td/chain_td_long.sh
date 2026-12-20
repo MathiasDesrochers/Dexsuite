@@ -43,6 +43,9 @@ PLAY_SAVE_EVERY_H=${PLAY_SAVE_EVERY_H:-2}
 PILOT_PAT=${PILOT_PAT:-$P2P/wt/p2p/train-dexsuite/scripts/p2p/td/chain_td.sh}
 N=${N:-6144}; B=${B:-1024}; MB=${MB:-98304}; SEED=${SEED:-42}
 H_PLAY=${H_PLAY:-120}; H_FT=${H_FT:-6}; H_SCRATCH=${H_SCRATCH:-6}
+# Env-step budgets (decision 22, 12-20: L3 on hormoz): Play to PLAY_FRAMES env-steps in all, each PA stage FT_FRAMES from
+# its start checkpoint (0: off, the wall-clock hours above rule). With them on, the hours are only a backstop.
+PLAY_FRAMES=${PLAY_FRAMES:-0}; FT_FRAMES=${FT_FRAMES:-0}
 PROBE_EPOCHS=${PROBE_EPOCHS:-20}
 EVAL_N=${EVAL_N:-640}; EVAL_STEPS=${EVAL_STEPS:-2500}; PLAY_EVAL_GAP_H=${PLAY_EVAL_GAP_H:-4}; SAVE_EVERY_H=${SAVE_EVERY_H:-0.5}
 CARD_MARGIN_MIB=${CARD_MARGIN_MIB:-8192}; RAM_MARGIN_GB=${RAM_MARGIN_GB:-12}; GATE_SLEEP=${GATE_SLEEP:-60}
@@ -110,7 +113,10 @@ used_s() {  # seconds a stage already trained, from its tries' guard logs (one l
 # train <name> <task> <hours> <from-ckpt|-> <save-every-h> [env overrides...]
 train() {
   local name=$1 task=$2 h=$3 from=$4 sev=$5; shift 5
-  local dir=$RD/$name
+  local dir=$RD/$name fpe=$((N * 16))
+  local frames=$FT_FRAMES; [ "$name" = play ] && frames=$PLAY_FRAMES
+  local e0=0; [ "$from" != "-" ] && e0=$(basename "$from" | sed -nE 's/.*_ep_([0-9]+)_.*/\1/p'); e0=${e0:-0}
+  local target=1000000; [ "$frames" != 0 ] && target=$(( e0 + (frames + fpe - 1) / fpe ))
   if [ -s $dir/DONE ]; then log "$name already done ($(cat $dir/DONE)): skipped"; return 0; fi
   mkdir -p $dir
   local prev=$(ls $RD/${name}_try*.mon 2>/dev/null | wc -l) used=$(used_s $name)
@@ -118,19 +124,23 @@ train() {
   local last=$((prev + 3))
   if [ $prev -gt 0 ]; then
     ck=$(resume_ckpt $dir); [ -z "$ck" ] && ck=$from
-    log "$name RESUMES after a stop: $prev tries before, $(python3 -c "print(round(${used:-0}/3600, 2))") h of $h trained; from $ck"
+    log "$name RESUMES after a stop: $prev tries before, $(python3 -c "print(round(${used:-0}/3600, 2))") h of $h trained; from $ck; target epoch $target"
   fi
-  echo "commit $(git rev-parse --short HEAD) host $(hostname) task $task envs $N block $B minibatch $MB seed $SEED hours $h from $from save_every_h $sev set [$L $*] start $t0 $(date -Is) (try $try, ${used:-0} s already trained)" >> $dir/meta.txt
+  echo "commit $(git rev-parse --short HEAD) host $(hostname) task $task envs $N block $B minibatch $MB seed $SEED hours $h from $from save_every_h $sev frames $frames target_epoch $target set [$L $*] start $t0 $(date -Is) (try $try, ${used:-0} s already trained)" >> $dir/meta.txt
   while [ $try -le $last ]; do
     local ckarg=""; [ "$ck" != "-" ] && ckarg="--checkpoint $ck"
     guarded ${name}_try$try $PY -m scripts.p2p.train_sapg --task $task --num-envs $N --run-dir $dir --name 0_td \
-      --play2perfect $P2P/play2perfect --max-epochs 1000000 --max-hours $h --started-at $t0 --save-frequency 5 \
+      --play2perfect $P2P/play2perfect --max-epochs $target --max-hours $h --started-at $t0 --save-frequency 5 \
       --save-every-hours $sev --minibatch-size $MB --seed $SEED --rl-device $RL_DEVICE \
       --agent-set params.config.expl_coef_block_size=$B $ckarg --set $L "$@" --out $dir/train_try$try.json
     local bh=$(jget $dir/train_try$try.json budget_hit_epoch)
     if [ -n "$bh" ] && [ "$bh" != "None" ]; then
       echo "end $(date +%s) $(date -Is) tries $try" >> $dir/meta.txt; echo "epoch $bh, try $try, $(date -Is)" > $dir/DONE
       log "$name DONE (budget, try $try, epoch $bh)"; return 0; fi
+    local ne=$(basename "$(newest_ckpt $dir)" | sed -nE 's/.*_ep_([0-9]+)_.*/\1/p')
+    if [ "$frames" != 0 ] && [ -n "$ne" ] && [ "$ne" -ge "$target" ]; then
+      echo "end $(date +%s) $(date -Is) tries $try (frames)" >> $dir/meta.txt; echo "epoch $ne (frames $frames), try $try, $(date -Is)" > $dir/DONE
+      log "$name DONE (env-step budget: epoch $ne >= $target, try $try)"; return 0; fi
     ck=$(resume_ckpt $dir); [ -z "$ck" ] && ck=$from
     log "$name try $try ended before its budget ($(python3 -c "print(round(($(date +%s) - $t0)/3600, 2))") h of $h); resuming from ${ck}"
     try=$((try + 1))

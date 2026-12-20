@@ -39,6 +39,8 @@ PLAY_GAP_H, PA_DONE_GAP_H, PA_AGE_H, KEEP_NEWEST = 4.0, 2.0, 1.0, 3
 GUARD_GB, KILL_GB = 3.0, 1.5
 NAME = re.compile(r"^last_0_td_ep_(\d+)_.*\.pth$")
 LIFT_TAG = "episode_cumulative/lift_bonus_rew"
+LOSS_TAGS = {"losses/a_loss", "losses/c_loss", "losses/entropy", "losses/bounds_loss", "info/kl"}
+DISK = os.path.expanduser("~")  # the disk the guard watches (--disk; on hormoz the data disk)
 ENT_RE = re.compile(r"^intr_rewards/entropy_block_(\d+)$")
 
 
@@ -104,15 +106,19 @@ def prune(rd: str, dry: bool) -> None:
 
 
 def free_gb() -> float:
-    return shutil.disk_usage(os.path.expanduser("~")).free / 1e9
+    return shutil.disk_usage(DISK).free / 1e9
 
 
 # ---------------------------------------------------------------------------------------------------- stops
 class PlayWatch:
     """The two stops, fed with (tag, step, value) as Play's tensorboard grows."""
 
-    def __init__(self, entropy_rise: float, lift_bonus: float, lift_by_b: float, frames_per_epoch: int):
+    def __init__(self, entropy_rise: float, lift_bonus: float, lift_by_b: float, frames_per_epoch: int,
+                 lift_floor: float = 0.0, nan_after: float = -1.0):
         self.rise, self.lift_bonus, self.lift_by = entropy_rise, lift_bonus, lift_by_b * 1e9
+        self.lift_floor, self.nan_after = lift_floor, nan_after  # 0: no floor; < 0: no NaN stop
+        self.lift_armed = False  # the 50-epoch mean has reached the floor once
+        self.nan_losses, self.nan_first_frame = 0, None
         self.fpe = frames_per_epoch
         self.ent = collections.defaultdict(lambda: collections.deque(maxlen=50))
         self.ent_first = collections.defaultdict(list)
@@ -123,6 +129,12 @@ class PlayWatch:
         self.nonfinite = 0
 
     def feed(self, tag: str, step: int, x: float) -> None:
+        if tag in LOSS_TAGS:  # only the NaN stop reads the losses
+            if not math.isfinite(x) and self.nan_after >= 0 and step > self.nan_after:
+                self.nan_losses += 1
+                if self.nan_first_frame is None:
+                    self.nan_first_frame = step
+            return
         if not math.isfinite(x):
             self.nonfinite += 1
             return
@@ -139,13 +151,16 @@ class PlayWatch:
             if len(self.lift) == 50:
                 mean = sum(self.lift) / 50
                 self.lift_best = max(self.lift_best, mean)
+                if self.lift_floor > 0 and mean >= self.lift_floor:
+                    self.lift_armed = True
                 if self.lift_pass_frame is None and mean >= self.lift_bonus:
                     self.lift_pass_frame = frame
 
     def save(self, path: str) -> None:
         b = self.leader()
         state = {"leader_block": b, "leader_first": self.ent_first.get(b, []) if b is not None else [],
-                 "lift_pass_frame": self.lift_pass_frame, "lift_best": None if self.lift_best == -math.inf else self.lift_best}
+                 "lift_pass_frame": self.lift_pass_frame, "lift_best": None if self.lift_best == -math.inf else self.lift_best,
+                 "lift_armed": self.lift_armed}
         with open(path, "w") as fh:
             json.dump(state, fh)
 
@@ -158,6 +173,7 @@ class PlayWatch:
         self.lift_pass_frame = st.get("lift_pass_frame")
         if st.get("lift_best") is not None:
             self.lift_best = st["lift_best"]
+        self.lift_armed = bool(st.get("lift_armed", False))
 
     def leader(self):
         return max(self.ent) if self.ent else None
@@ -167,7 +183,8 @@ class PlayWatch:
         st = {"frame_b": round(self.frame / 1e9, 4), "leader_block": b, "nonfinite": self.nonfinite,
               "lift_mean50": round(sum(self.lift) / len(self.lift), 2) if self.lift else None,
               "lift_best": None if self.lift_best == -math.inf else round(self.lift_best, 2),
-              "lift_pass_b": None if self.lift_pass_frame is None else round(self.lift_pass_frame / 1e9, 4)}
+              "lift_pass_b": None if self.lift_pass_frame is None else round(self.lift_pass_frame / 1e9, 4),
+              "lift_armed": self.lift_armed, "nan_losses": self.nan_losses}
         if b is not None and len(self.ent_first[b]) == 50 and self.ent[b]:
             st["leader_start"] = round(sum(self.ent_first[b]) / 50, 3)
             st["leader_now"] = round(sum(self.ent[b]) / len(self.ent[b]), 3)
@@ -179,6 +196,10 @@ class PlayWatch:
         st = self.status()
         if "leader_start" in st and st["leader_now"] > st["leader_start"] + self.rise:
             return f"entropy: the leader's (block {st['leader_block']}) 50-epoch mean {st['leader_now']} > start {st['leader_start']} + {self.rise} at {st['frame_b']} B env-steps"
+        if self.nan_losses:
+            return f"NaN losses: {self.nan_losses} non-finite loss values after {self.nan_after / 1e9:.4f} B env-steps, the first at {self.nan_first_frame / 1e9:.4f} B"
+        if self.lift_armed and st["lift_mean50"] is not None and st["lift_mean50"] < self.lift_floor:
+            return f"lift collapse: the 50-epoch mean lift bonus {st['lift_mean50']} < {self.lift_floor} after reaching it, at {st['frame_b']} B env-steps"
         if self.lift_pass_frame is None and self.frame >= self.lift_by:
             return f"lift: no 50-epoch mean lift bonus >= {self.lift_bonus} by {self.lift_by / 1e9} B env-steps (best {st['lift_best']}, now at {st['frame_b']} B)"
         return None
@@ -199,7 +220,7 @@ def _values(events):
         if not ev.HasField("summary"):
             continue
         for v in ev.summary.value:
-            if v.tag != LIFT_TAG and not ENT_RE.match(v.tag):
+            if v.tag != LIFT_TAG and v.tag not in LOSS_TAGS and not ENT_RE.match(v.tag):
                 continue
             if v.HasField("simple_value"):
                 yield v.tag, int(ev.step), float(v.simple_value)
@@ -208,7 +229,7 @@ def _values(events):
 
 
 def replay(path: str, fpe: int, every: int, args) -> None:
-    w = PlayWatch(args.entropy_rise, args.lift_bonus, args.lift_by, fpe)
+    w = PlayWatch(args.entropy_rise, args.lift_bonus, args.lift_by, fpe, args.lift_floor, args.nan_after)
     next_watch, first = every * fpe, None
     for tag, step, x in _values(_loader(path).Load()):
         w.feed(tag, step, x)
@@ -242,13 +263,13 @@ def stop_chain(args, why: str, kill: bool) -> None:
 
 
 def loop(args) -> None:
-    w = PlayWatch(args.entropy_rise, args.lift_bonus, args.lift_by, args.frames_per_epoch)
+    w = PlayWatch(args.entropy_rise, args.lift_bonus, args.lift_by, args.frames_per_epoch, args.lift_floor, args.nan_after)
     state = os.path.join(args.rd, "watch_state.json")
     w.load(state)  # a relaunched guard keeps the first start and the pass
     loader, current, watching, last_prune, gone = None, None, True, 0.0, 0
     passed_logged = w.lift_pass_frame is not None
     chain_pat = "^bash " + re.escape(os.path.join(args.wt, "scripts/p2p/td/chain_td_long.sh"))
-    log(f"start: rd {args.rd}; stops: entropy rise {args.entropy_rise}, lift bonus {args.lift_bonus} by {args.lift_by} B; watch every {args.watch_min} min, prune every {args.prune_min} min")
+    log(f"start: rd {args.rd}, disk {DISK}; stops: lift floor {args.lift_floor} once reached, NaN losses after {args.nan_after}; entropy rise {args.entropy_rise}, lift bonus {args.lift_bonus} by {args.lift_by} B; watch every {args.watch_min} min, prune every {args.prune_min} min")
     while True:
         # disk guard
         f = free_gb()
@@ -315,8 +336,13 @@ def main() -> None:
     ap.add_argument("--dry-prune", action="store_true")
     ap.add_argument("--replay", default="")
     ap.add_argument("--replay-every", type=int, default=500, help="epochs between simulated watches")
+    ap.add_argument("--lift-floor", type=float, default=0.0, help="stop if the lift's 50-epoch mean falls under this after reaching it (0: off)")
+    ap.add_argument("--nan-after", type=float, default=-1.0, help="stop on a NaN loss logged after this frame (< 0: off)")
+    ap.add_argument("--disk", default="~", help="the disk the guard watches")
     args = ap.parse_args()
     args.rd = args.rd.rstrip("/")
+    global DISK
+    DISK = os.path.expanduser(args.disk)
     if args.replay:
         replay(args.replay, args.frames_per_epoch, args.replay_every, args)
     elif args.loop:
