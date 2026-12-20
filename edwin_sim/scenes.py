@@ -1,0 +1,597 @@
+"""The game scenes on the shared table, and the scripted moves for their pieces.
+
+Scenes (one config each, same table and arms):
+- ``shape``: a 5 x 5 grid of spots, cubes in each arm's supply slots, a target shape, blocked spots.
+- ``tictactoe`` / ``tictactoe4``: a 3 x 3 (or 4 x 4) board, two teams of two arms, team-coloured cubes.
+- ``connect4``: a vertical rack, 7 columns x 6 rows; a disc dropped in a column falls to its lowest free slot.
+- ``jenga`` / ``jenga_leaning``: a tower of blocks, 3 per layer crossed; take a block out, put it on top.
+
+No game rules here (whose turn, who wins): only the physical checks of a move.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from edwin_sim import layout as L
+from edwin_sim import so101
+
+BUILDERS = {
+    "shape": "shape", "tictactoe": "tictactoe", "tictactoe4": "tictactoe",
+    "connect4": "connect4", "jenga": "jenga", "jenga_leaning": "jenga",
+}
+
+# Example target shapes on the 5 x 5 grid: two mirror images (the same pentomino, flipped left-right).
+SHAPES = {
+    "L": ["B2", "C2", "D2", "D3", "D4"],
+    "L_mirror": ["B4", "C4", "D4", "D3", "D2"],
+}
+
+ARM_PIECE = {1: "red", 2: "blue", 3: "green", 4: "yellow"}
+
+
+# ====================================================================== builders
+def _supply(t, gs, sc, n_per_arm, colour_of, prefix_of, team_of=None):
+    slots = L.corner_slots()
+    for a, sl in slots.items():
+        for k, xy in enumerate(sl):
+            sid = f"s{a}_{k + 1}"
+            t.places[sid] = so101_place(sid, "slot", xy, owner=a)
+            t.add_marker(gs, sc, xy, (0.032, 0.032), color=tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35))
+        for k in range(min(n_per_arm, len(sl))):
+            xy = sl[k]
+            pid = f"{prefix_of(a)}{_count(t, prefix_of(a)) + 1}"
+            t.add_piece(gs, sc, pid, "cube", colour_of(a), (L.CUBE, L.CUBE, L.CUBE), (xy[0], xy[1], L.CUBE / 2 + 2e-4),
+                        owner=a, team=team_of(a) if team_of else None)
+
+
+def _count(t, prefix):
+    return sum(1 for pid in t.pieces if pid.startswith(prefix) and pid[len(prefix):].isdigit())
+
+
+def so101_place(pid, kind, xy, z=0.0, owner=None, blocked=False, extra=None):
+    from edwin_sim.scene import Place
+
+    return Place(pid, kind, xy, z=z, owner=owner, blocked=blocked, extra=extra)
+
+
+def _block_spot(t, gs, sc, sid):
+    pl = t.places[sid]
+    pl.blocked = True
+    t.add_piece(gs, sc, f"tile_{sid}", "tile", "black", (0.034, 0.034, 0.004), (pl.xy[0], pl.xy[1], 0.002),
+                movable=False)
+
+
+def build_shape(t, gs, sc, n=5, colors="per_arm", target="L", blocked=(), cubes_per_arm=6, **_):
+    spots = L.grid(n)
+    tgt = set(SHAPES.get(target, target) if isinstance(target, str) else (target or []))
+    for sid, xy in spots.items():
+        t.places[sid] = so101_place(sid, "spot", xy)
+        t.add_marker(gs, sc, xy, (0.036, 0.036), color=(0.55, 0.80, 0.55) if sid in tgt else (0.70, 0.70, 0.68))
+    t.config["target_shape"] = sorted(tgt)
+    for sid in blocked:
+        _block_spot(t, gs, sc, sid)
+    if colors == "per_team":
+        team = {a: k for k, v in t.teams.items() for a in v}
+        _supply(t, gs, sc, cubes_per_arm, lambda a: L.TEAM_COLORS[team[a]], lambda a: "X" if team[a] == "A" else "O",
+                lambda a: team[a])
+    else:
+        _supply(t, gs, sc, cubes_per_arm, lambda a: ARM_PIECE[a], lambda a: ARM_PIECE[a], None)
+
+
+def build_tictactoe(t, gs, sc, n=None, blocked=(), pieces_per_arm=None, **_):
+    if n is None:
+        n = 4 if t.name == "tictactoe4" else 3
+    pitch = 0.050
+    cells = L.grid(n, pitch=pitch)
+    # board: a light square with darker cells
+    span = n * pitch + 0.012
+    t.add_marker(gs, sc, (0, 0), (span, span), color=(0.25, 0.25, 0.27), z=0.0004, h=0.0008)
+    for cid, xy in cells.items():
+        t.places[cid] = so101_place(cid, "cell", xy)
+        t.add_marker(gs, sc, xy, (0.044, 0.044), color=(0.93, 0.93, 0.90), z=0.0009, h=0.0008)
+    for cid in blocked:
+        _block_spot(t, gs, sc, cid)
+    team = {a: k for k, v in t.teams.items() for a in v}
+    if pieces_per_arm is None:
+        pieces_per_arm = 3 if n == 3 else 4   # a team needs 5 (3x3) or 8 (4x4) pieces at most
+    _supply(t, gs, sc, pieces_per_arm, lambda a: L.TEAM_COLORS[team[a]], lambda a: "X" if team[a] == "A" else "O",
+            lambda a: team[a])
+
+
+# ---------------------------------------------------------------------- Connect Four
+C4 = {
+    "cols": 7, "rows": 6,
+    "disc_d": 0.024, "disc_t": 0.020,      # m: a 'puck', gripped across its 20 mm thickness
+    "cell_w": 0.029,                       # column width inside (disc + 5 mm)
+    "sep": 0.004,                          # separator thickness
+    "gap": 0.024,                          # wall-to-wall (disc thickness + 4 mm)
+    "wall_t": 0.004,
+    "base_h": 0.008,
+}
+
+
+def c4_geometry():
+    c = C4
+    pitch = c["cell_w"] + c["sep"]
+    height = c["base_h"] + c["rows"] * c["disc_d"] + 0.010
+    xs = [(i - (c["cols"] - 1) / 2.0) * pitch for i in range(c["cols"])]
+    return pitch, height, xs
+
+
+def build_connect4(t, gs, sc, discs_per_arm=6, rack_y=0.0, **_):
+    c = C4
+    pitch, height, xs = c4_geometry()
+    width = c["cols"] * pitch + c["sep"]
+    col = (0.30, 0.45, 0.85)
+    # two walls (rack plane = x-z at y = rack_y), the separators, the base
+    for s in (-1, 1):
+        y = rack_y + s * (c["gap"] / 2 + c["wall_t"] / 2)
+        sc.add_entity(gs.morphs.Box(size=(width, c["wall_t"], height), pos=(0, y, height / 2), fixed=True),
+                      surface=gs.surfaces.Default(color=col + (0.45,)))
+    for i in range(c["cols"] + 1):
+        x = (i - c["cols"] / 2.0) * pitch
+        sc.add_entity(gs.morphs.Box(size=(c["sep"], c["gap"], height), pos=(x, rack_y, height / 2), fixed=True),
+                      surface=gs.surfaces.Default(color=col))
+    sc.add_entity(gs.morphs.Box(size=(width, c["gap"] + 2 * c["wall_t"], c["base_h"]), pos=(0, rack_y, c["base_h"] / 2),
+                                fixed=True), surface=gs.surfaces.Default(color=col))
+    # feet so it stands
+    for s in (-1, 1):
+        sc.add_entity(gs.morphs.Box(size=(0.02, 0.10, 0.006), pos=(s * (width / 2 - 0.01), rack_y, 0.003), fixed=True),
+                      surface=gs.surfaces.Default(color=col))
+    for i, x in enumerate(xs):
+        cid = f"c{i + 1}"
+        t.places[cid] = so101_place(cid, "column", (x, rack_y), z=height, extra={"rows": c["rows"], "index": i})
+    t.config["c4"] = dict(c, pitch=pitch, height=height, xs=xs, rack_y=rack_y)
+    # supply: discs standing on edge in chocked slots, their axis along y (the rack's normal)
+    team = {a: k for k, v in t.teams.items() for a in v}
+    slots = L.corner_slots()
+    for a, sl in slots.items():
+        for k, xy in enumerate(sl):
+            sid = f"s{a}_{k + 1}"
+            t.places[sid] = so101_place(sid, "slot", xy, owner=a, extra={"disc": True})
+            for s in (-1, 1):   # chocks in the disc's plane, outside the fingers
+                sc.add_entity(gs.morphs.Box(size=(0.006, 0.026, 0.007),
+                                            pos=(xy[0] + s * (c["disc_d"] / 2 + 0.003), xy[1], 0.0035), fixed=True),
+                              surface=gs.surfaces.Default(color=(0.4, 0.4, 0.4)))
+        for k in range(min(discs_per_arm, len(sl))):
+            xy = sl[k]
+            pref = "X" if team[a] == "A" else "O"
+            pid = f"{pref}{_count(t, pref) + 1}"
+            t.add_piece(gs, sc, pid, "disc", L.TEAM_COLORS[team[a]], (c["disc_d"], c["disc_t"]),
+                        (xy[0], xy[1], c["disc_d"] / 2 + 3e-4), euler=(90.0, 0.0, 0.0), owner=a, team=team[a],
+                        rho=700.0, friction=0.7)
+
+
+def column_count(t, cid):
+    g = t.config["c4"]
+    x = t.places[cid].xy[0]
+    n = 0
+    for p in t.pieces.values():
+        if p.kind != "disc":
+            continue
+        pos, _ = p.pose()
+        if abs(pos[0] - x) < g["pitch"] / 2 and abs(pos[1] - g["rack_y"]) < g["gap"] and pos[2] < g["height"] + 0.01:
+            n += 1
+    return n
+
+
+def disc_in_rack(t, pid):
+    g = t.config["c4"]
+    pos, _ = t.pieces[pid].pose()
+    if abs(pos[1] - g["rack_y"]) < g["gap"] and pos[2] < g["height"] + 0.01 and abs(pos[0]) < 0.13:
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------- Jenga
+JENGA = {"l": 0.066, "w": 0.022, "h": 0.013, "layers": 12, "gap": 0.0005}
+
+
+def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), **_):
+    j = JENGA
+    n = layers or j["layers"]
+    leaning = (t.name == "jenga_leaning") if leaning is None else leaning
+    t.config["jenga"] = dict(j, layers=n, center=center, leaning=leaning)
+    base_z = 0.0
+    removed = set()
+    if leaning:
+        # the 'leaning' variant: one side's blocks already taken from 4 layers in a row, the tower tilted
+        removed = {(k, 0) for k in (3, 4, 5, 6)}
+    w, h, l = j["w"], j["h"], j["l"]
+    for k in range(n):
+        along_x = (k % 2 == 0)
+        for s in range(3):
+            if (k, s) in removed:
+                continue
+            off = (s - 1) * (w + j["gap"])
+            z = base_z + h / 2 + k * (h + 2e-4)
+            if along_x:
+                pos, size = (center[0], center[1] + off, z), (l, w, h)
+            else:
+                pos, size = (center[0] + off, center[1], z), (w, l, h)
+            pid = f"L{k + 1}{'abc'[s]}"
+            t.add_piece(gs, sc, pid, "block", "wood", size, pos, rho=600.0, friction=0.45)
+            t.pieces[pid].layer, t.pieces[pid].slot = k, s
+    # top slots of the next layer (for "top:<slot>")
+    for s in range(3):
+        t.places[f"top:{s}"] = so101_place(f"top:{s}", "top", center, extra={"slot": s})
+    t.places["out"] = so101_place("out", "out", center)
+
+
+def after_build(t):
+    return None
+
+
+# ====================================================================== the move call's checks
+def target_kind(t, pid, target):
+    if target in t.places:
+        return t.places[target].kind
+    return None
+
+
+def piece_free(t, pid):
+    """Why the piece can't be picked, or ''."""
+    p = t.pieces[pid]
+    pos, _ = p.pose()
+    if p.kind == "disc" and disc_in_rack(t, pid):
+        return f"{pid} is in the rack: discs in the rack stay"
+    if p.kind == "block":
+        return ""   # Jenga's own checks
+    for q in t.pieces.values():
+        if q.id == pid or not q.movable:
+            continue
+        qp, _ = q.pose()
+        if np.linalg.norm(qp[:2] - pos[:2]) < 0.02 and qp[2] > pos[2] + 0.01:
+            return f"{pid} has {q.id} on top of it"
+    if pos[2] > 0.10:
+        return f"{pid} is not resting on the table"
+    return ""
+
+
+def refuse(t, arm, pid, target):
+    p = t.pieces[pid]
+    pl = t.places[target]
+    if p.kind == "block":
+        return jenga_refuse(t, arm, pid, target)
+    if pl.kind == "column" and p.kind != "disc":
+        return f"only discs go in a column; {pid} is a {p.kind}"
+    if p.kind == "disc" and pl.kind not in ("column", "slot"):
+        return f"a disc goes in a column or a slot, not {target}"
+    if pl.kind in ("top", "out"):
+        return f"{target} is a Jenga place"
+    if pl.blocked:
+        return f"{target} is blocked"
+    why = piece_free(t, pid)
+    if why:
+        return why
+    if pl.kind == "column":
+        n = column_count(t, target)
+        if n >= pl.extra.get("rows", 6):
+            return f"column {target} is full"
+    else:
+        occ = t.occupant(target)
+        if occ is not None:
+            return f"{target} is occupied by {occ}"
+    src = t.piece_place(pid)
+    if src is None:
+        return f"{pid} is not on a known place"
+    if not t.can_reach(arm, src):
+        return f"arm {arm} can't reach {pid} at {src}"
+    if not t.can_reach(arm, target):
+        return f"arm {arm} can't reach {target}"
+    return ""
+
+
+# ====================================================================== scripted motions
+def _yaw_options(base, step=math.pi / 2):
+    return [so101.wrap(base + k * step) for k in range(int(round(2 * math.pi / step)))]
+
+
+def plan_grasp(arm, center, yaws, lp, approach=None, extra_up=0.0):
+    """First yaw (in order) whose safe-height and grasp poses both solve.
+
+    Returns (yaw, q_above, q_grasp, z_above) or None. ``approach``: height above ``center`` (default: up to SAFE_Z).
+    """
+    heights = [approach] if approach is not None else [SAFE_Z - center[2], SAFE_Z_LOW - center[2]]
+    for dz in heights:
+        for yaw in yaws:
+            above = center + np.array([0, 0, dz + extra_up])
+            qa, oka, _, _ = arm.ik(above, yaw, lp, init_q=arm.ready_q(0.0))
+            if not oka:
+                continue
+            qs, why = arm.plan_line(above, center, yaw, lp, step=0.02, q_start=qa)
+            if qs is not None:
+                return yaw, qa, qs[-1], float(above[2])
+    return None
+
+
+def _prefer(arm_obj, yaws, center):
+    """Order yaws: closing axis across the arm's reach direction first (the natural top-down grasp)."""
+    pax = arm_obj.pan_axis()
+    rad = math.atan2(center[1] - pax[1], center[0] - pax[0])
+    return sorted(yaws, key=lambda y: abs(abs(so101.wrap(y - rad)) - math.pi / 2))
+
+
+def run_move(t, arm_id, pid, target):
+    p = t.pieces[pid]
+    if p.kind == "cube":
+        return move_cube(t, arm_id, pid, target)
+    if p.kind == "disc":
+        return move_disc(t, arm_id, pid, target)
+    if p.kind == "block":
+        return move_block(t, arm_id, pid, target)
+    return {"ok": False, "reason": f"no move for a {p.kind}", "moved": False}
+
+
+def _finish(t, arm, before, others0, pid):
+    """Go home and collect what went wrong on the way. Returns a list of problems."""
+    arm.go_home()
+    t.world.step(30)
+    probs = []
+    kn = t.knocked(others0)
+    if kn:
+        probs.append("knocked " + ", ".join(f"{k} ({d*1000:.0f} mm)" for k, d in kn))
+    hit = t.arms_still(arm.id, before)
+    if hit:
+        probs.append("bumped arm " + ", ".join(str(h) for h in hit))
+    return probs
+
+
+# ---------------------------------------------------------------------- the grasp, then a weld while carrying
+# The grasp itself is physical: the jaws close on the piece and must both touch it, the gripper stopped at the
+# piece's width. Then a weld holds the piece to the gripper until release: in Genesis' soft contacts a held
+# 10 g cube creeps down the angled jaws about 1 mm every 0.1 s (measured) and drops out after about 1.3 s of
+# carrying, which a real servo grip does not do. The weld is a sim assist; it is said in the report.
+def grasp_ok(t, arm, p):
+    ct = p.ent.get_contacts(with_entity=arm.ent)
+    sc = t.world.scene
+    names = set()
+    for a, b in zip(ct["link_a"].cpu().numpy(), ct["link_b"].cpu().numpy()):
+        for li in (int(a), int(b)):
+            lk = sc.rigid_solver.links[li]
+            if lk.entity.idx == arm.ent.idx:
+                names.add(lk.name)
+    g = float(arm.q()[so101.GRIP_DOF])
+    if g < so101.GRIP_Q_LO + 0.03:
+        return False, f"the jaws closed on nothing (gripper at {g:.2f} rad)"
+    if "moving_jaw_so101_v1" not in names or "gripper" not in names:
+        return False, f"only {sorted(names) or 'no part'} of the gripper touches the piece"
+    return True, ""
+
+
+def weld(t, arm, p):
+    rs = t.world.scene.sim.rigid_solver
+    a = int(p.ent.links[0].idx)
+    b = int(arm.grip_link.idx)
+    rs.add_weld_constraint(a, b)
+    t._weld = (a, b)
+
+
+def unweld(t):
+    w = getattr(t, "_weld", None)
+    if w is not None:
+        t.world.scene.sim.rigid_solver.delete_weld_constraint(*w)
+        t._weld = None
+
+
+def _abort(t, arm, why, before, others0, pid):
+    unweld(t)
+    arm.set_gripper(arm.target[so101.GRIP_DOF] + 0.2, 0.2, 0.1)
+    # back up before going home
+    probs = _finish(t, arm, before, others0, pid)
+    return {"ok": False, "reason": why + ("; " + "; ".join(probs) if probs else ""), "moved": True}
+
+
+def move_cube(t, arm_id, pid, target, verbose=False):
+    arm = t.arms[arm_id]
+    p = t.pieces[pid]
+    w, _, h = p.size
+    pos0, q0 = p.pose()
+    cube_yaw = so101.yaw_of_quat(q0)
+    tgt = t.places[target]
+    center_pick = pos0.copy()
+    center_place = np.array([tgt.xy[0], tgt.xy[1], tgt.z + h / 2 + DROP_Z])
+    lp = so101.grasp_local_point(w, h)
+    gopen = so101.q_for_gap(w + so101.FIXED_SIDE_GAP + 0.005)
+    before = {a: x.q() for a, x in t.arms.items()}
+    others0 = t.others_snapshot(pid)
+    # plan both ends before moving
+    pick = plan_grasp(arm, center_pick, _prefer(arm, _yaw_options(cube_yaw), center_pick), lp)
+    if pick is None:
+        return {"ok": False, "reason": f"arm {arm_id}: no top-down grasp of {pid} solves (IK)", "moved": False}
+    yaw_p, qa, qg, za_p = pick
+    rel = so101.wrap(cube_yaw - yaw_p)            # cube yaw in the gripper's frame
+    place_yaws = [so101.wrap(k * math.pi / 2 - rel) for k in range(4)]   # cube ends grid-aligned
+    place = plan_grasp(arm, center_place, _prefer(arm, place_yaws, center_place), lp)
+    if place is None:
+        return {"ok": False, "reason": f"arm {arm_id}: no top-down release over {target} solves (IK)", "moved": False}
+    yaw_t, za_t = place[0], place[3]
+    za = min(za_p, za_t)
+    # ---- pick
+    arm.set_gripper(gopen, 0.3, 0.05)
+    arm.leave_home(qa)
+    ok, why = arm.move_line(np.r_[center_pick[:2], za_p], center_pick, yaw_p, lp, step=0.02)
+    if not ok:
+        return _abort(t, arm, "descending to the piece: " + why, before, others0, pid)
+    arm.set_gripper(so101.GRIP_Q_LO, 0.45, 0.25)
+    ok, why = grasp_ok(t, arm, p)
+    if not ok:
+        return _abort(t, arm, f"grasp of {pid} missed: " + why, before, others0, pid)
+    weld(t, arm, p)
+    ok, why = arm.move_line(center_pick, np.r_[center_pick[:2], za], yaw_p, lp, step=0.02)
+    if not ok:
+        return _abort(t, arm, "lifting: " + why, before, others0, pid)
+    # where the piece sits in the hand
+    gp, gq = arm.grip_pose()
+    pp, _ = p.pose()
+    if pp[2] < center_pick[2] + (za - center_pick[2]) * 0.6:
+        return _abort(t, arm, f"{pid} not held after the grasp (it stayed {pp[2]*1000:.0f} mm high)", before, others0, pid)
+    off = so101.quat_to_mat(gq).T @ (pp - gp)     # piece centre in the gripper frame
+    # ---- carry at the safe height, turning to the release yaw
+    a0 = arm.local_to_world(off)
+    a1 = np.r_[center_place[:2], za]
+    ok, why = arm.move_line(a0, a1, yaw_p, off, step=0.015, speed=0.15, yaw_to=yaw_t)
+    if not ok:
+        return _abort(t, arm, "carrying: " + why, before, others0, pid)
+    pp, _ = p.pose()
+    if np.linalg.norm(pp - arm.local_to_world(off)) > 0.01:
+        return _abort(t, arm, f"{pid} slipped in the jaws while carrying", before, others0, pid)
+    ok, why = arm.move_line(a1, center_place, yaw_t, off, step=0.02)
+    if not ok:
+        return _abort(t, arm, "descending to the target: " + why, before, others0, pid)
+    unweld(t)
+    arm.set_gripper(gopen, 0.35, 0.2)
+    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, off, step=0.02)
+    if not ok:
+        return _abort(t, arm, "leaving the target: " + why, before, others0, pid)
+    probs = _finish(t, arm, before, others0, pid)
+    pf, qf = p.pose()
+    err = float(np.linalg.norm(pf[:2] - tgt.xy))
+    tilt = math.degrees(math.acos(np.clip(so101.quat_to_mat(qf)[2, 2], -1, 1)))
+    reasons = []
+    if err > PLACE_TOL_M:
+        reasons.append(f"{pid} ended {err*1000:.1f} mm off {target}")
+    if tilt > 10:
+        reasons.append(f"{pid} tipped ({tilt:.0f} deg)")
+    if abs(pf[2] - (tgt.z + h / 2)) > 0.006:
+        reasons.append(f"{pid} not resting on {target} (z {pf[2]*1000:.0f} mm)")
+    reasons += probs
+    return {"ok": not reasons, "reason": "; ".join(reasons) if reasons else "done", "moved": True,
+            "error_m": round(err, 4), "yaw_pick": round(yaw_p, 3), "yaw_place": round(yaw_t, 3)}
+
+
+APPROACH_Z = 0.045
+DROP_Z = 0.0015
+PLACE_TOL_M = 0.005
+# The grasp point travels at this height between pick and place: the fingertips clear the 0.13 m risers.
+SAFE_Z = 0.165
+SAFE_Z_LOW = 0.11     # fallback when a far place has no top-down IK that high
+
+
+# ---------------------------------------------------------------------- discs (Connect Four)
+def disc_grasp_lp(t):
+    """Grasp point for a disc held across its thickness, its lower half below the fingertips."""
+    g = t.config["c4"]
+    # the jaws' lowest point at the disc's centre height: 12 mm of the disc hang below the fingers
+    x = so101.FIXED_TIP_FACE_X + so101.FIXED_SIDE_GAP + g["disc_t"] / 2.0
+    z = so101.LOW_Z + 0.002
+    return np.array([x, 0.0, z])
+
+
+def move_disc(t, arm_id, pid, target):
+    arm = t.arms[arm_id]
+    p = t.pieces[pid]
+    g = t.config["c4"]
+    pos0, q0 = p.pose()
+    m = so101.quat_to_mat(q0)
+    axis = m[:, 2]                                # cylinder axis (Genesis cylinders: local z)
+    axis_yaw = math.atan2(axis[1], axis[0])
+    lp = disc_grasp_lp(t)
+    gopen = so101.q_for_gap(g["disc_t"] + so101.FIXED_SIDE_GAP + 0.005)
+    before = {a: x.q() for a, x in t.arms.items()}
+    others0 = t.others_snapshot(pid)
+    yaws = _prefer(arm, [axis_yaw, so101.wrap(axis_yaw + math.pi)], pos0)
+    pick = plan_grasp(arm, pos0, yaws, lp)
+    if pick is None:
+        return {"ok": False, "reason": f"arm {arm_id}: no grasp of {pid} solves (IK)", "moved": False}
+    yaw_p, qa, qg, _ = pick
+    tgt = t.places[target]
+    if tgt.kind == "column":
+        # release: disc in the rack plane (axis along the rack normal y), its bottom 14 mm into the column
+        rel_center = np.array([tgt.xy[0], g["rack_y"], g["height"] - 0.014 + g["disc_d"] / 2])
+        yaws_t = [math.pi / 2, -math.pi / 2]
+        approach = 0.025
+    else:
+        rel_center = np.array([tgt.xy[0], tgt.xy[1], g["disc_d"] / 2 + DROP_Z])
+        yaws_t = [math.pi / 2, -math.pi / 2]
+        approach = APPROACH_Z
+    place = plan_grasp(arm, rel_center, _prefer(arm, yaws_t, rel_center), lp, approach=approach)
+    if place is None:
+        return {"ok": False, "reason": f"arm {arm_id}: no release over {target} solves (IK)", "moved": False}
+    yaw_t = place[0]
+    arm.set_gripper(gopen, 0.3, 0.05)
+    arm.leave_home(qa)
+    ok, why = arm.move_line(pos0 + [0, 0, APPROACH_Z], pos0, yaw_p, lp)
+    if not ok:
+        return _abort(t, arm, "descending to the disc: " + why, before, others0, pid)
+    arm.set_gripper(so101.GRIP_Q_LO, 0.45, 0.25)
+    ok, why = grasp_ok(t, arm, p)
+    if not ok:
+        return _abort(t, arm, f"grasp of {pid} missed: " + why, before, others0, pid)
+    weld(t, arm, p)
+    ok, why = arm.move_line(pos0, pos0 + [0, 0, APPROACH_Z], yaw_p, lp)
+    if not ok:
+        return _abort(t, arm, "lifting: " + why, before, others0, pid)
+    gp, gq = arm.grip_pose()
+    pp, _ = p.pose()
+    if pp[2] < pos0[2] + APPROACH_Z * 0.6:
+        return _abort(t, arm, f"{pid} not held after the grasp", before, others0, pid)
+    off = so101.quat_to_mat(gq).T @ (pp - gp)
+    a0 = arm.local_to_world(off)
+    # carry high enough to clear the rack: up first, then across, then down
+    carry_z = max(a0[2], rel_center[2] + approach)
+    a0h = np.array([a0[0], a0[1], carry_z])
+    if carry_z > a0[2] + 1e-3:
+        ok, why = arm.move_line(a0, a0h, yaw_p, off)
+        if not ok:
+            return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
+    a1 = np.array([rel_center[0], rel_center[1], carry_z])
+    ok, why = arm.move_line(a0h, a1, yaw_p, off, step=0.015, speed=0.15, yaw_to=yaw_t)
+    if not ok:
+        return _abort(t, arm, "carrying: " + why, before, others0, pid)
+    ok, why = arm.move_line(a1, rel_center, yaw_t, off)
+    if not ok:
+        return _abort(t, arm, "lowering into the column: " + why, before, others0, pid)
+    n_before = column_count(t, target) if tgt.kind == "column" else 0
+    unweld(t)
+    arm.set_gripper(gopen, 0.3, 0.2)
+    t.world.step(40)
+    ok, why = arm.move_line(rel_center, rel_center + [0, 0, approach], yaw_t, off)
+    probs = _finish(t, arm, before, others0, pid)
+    pf, qf = p.pose()
+    reasons = []
+    if tgt.kind == "column":
+        x_ok = abs(pf[0] - tgt.xy[0]) < 0.006
+        n_after = column_count(t, target)
+        expect_z = g["base_h"] + (n_after - 0.5) * g["disc_d"]
+        if not x_ok or not disc_in_rack(t, pid):
+            reasons.append(f"{pid} did not go down {target} (x {pf[0]*1000:.0f} mm, z {pf[2]*1000:.0f} mm)")
+        elif abs(pf[2] - expect_z) > 0.006:
+            reasons.append(f"{pid} stuck in {target} at z {pf[2]*1000:.0f} mm (lowest free slot {expect_z*1000:.0f} mm)")
+        err = abs(pf[0] - tgt.xy[0])
+    else:
+        err = float(np.linalg.norm(pf[:2] - tgt.xy))
+        if err > PLACE_TOL_M:
+            reasons.append(f"{pid} ended {err*1000:.1f} mm off {target}")
+    reasons += probs
+    return {"ok": not reasons, "reason": "; ".join(reasons) if reasons else "done", "moved": True,
+            "error_m": round(float(err), 4)}
+
+
+# ---------------------------------------------------------------------- Jenga
+def jenga_refuse(t, arm, pid, target):
+    if target == "out":
+        p = t.pieces[pid]
+        if getattr(p, "out", False):
+            return f"{pid} is already out of the tower"
+        top = max(getattr(q, "layer", -1) for q in t.pieces.values() if q.kind == "block" and not getattr(q, "out", False))
+        if p.layer >= top:
+            return f"{pid} is in the top layer: take blocks from below it"
+        return ""
+    if target.startswith("top:"):
+        p = t.pieces[pid]
+        if not getattr(p, "out", False):
+            return f"{pid} has not been taken out yet"
+        return ""
+    return f"{target} is not a Jenga place (use 'out' or 'top:0..2')"
+
+
+def move_block(t, arm_id, pid, target):
+    from edwin_sim import jenga
+
+    if target == "out":
+        return jenga.take_out(t, arm_id, pid)
+    return jenga.put_on_top(t, arm_id, pid, int(target.split(":")[1]))

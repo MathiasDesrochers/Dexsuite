@@ -13,6 +13,7 @@ Subpackages:
     lite6: UFactory Lite 6 manipulator model.
     sawyer: Rethink Robotics Sawyer manipulator model.
     so_100: SO-100 manipulator model.
+    so_101: SO-101 manipulator model.
     trossen_vx250s: Trossen WX250S manipulator model.
     trossen_vx300s: Trossen VX300S manipulator model.
     ur10: Universal Robots UR10e manipulator model.

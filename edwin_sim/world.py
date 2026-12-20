@@ -1,0 +1,81 @@
+"""Genesis set-up shared by every edwin_sim script: init on the CPU backend, a scene, stepping, rendering."""
+
+from __future__ import annotations
+
+import os
+
+import numpy as np
+
+_INIT = {"done": False}
+
+DT = 0.01          # s, one step (Genesis rigid solver, Newton)
+SUBSTEPS = 4       # 2.5 ms substeps: contacts stay stiff when a jaw squeezes a light piece
+TIMECONST = 0.005  # s, contact resolve time (MuJoCo's timeconst): 2 substeps, the stiffest Genesis allows
+NOSLIP = 0         # Genesis' experimental no-slip pass (0 = off)
+
+
+def init_genesis(backend: str = "cpu", seed: int = 0):
+    import genesis as gs
+
+    if not _INIT["done"]:
+        os.environ.pop("DISPLAY", None)
+        gs.init(backend=gs.cpu if backend == "cpu" else gs.gpu, logging_level="warning", seed=seed,
+                precision="32", theme="dark")
+        _INIT["done"] = True
+    return gs
+
+
+class World:
+    """A Genesis scene plus a step counter and the recording hooks."""
+
+    def __init__(self, dt: float | None = None, substeps: int | None = None, backend: str = "cpu", seed: int = 0,
+                 timeconst: float | None = None, noslip: int | None = None):
+        import edwin_sim.world as _w
+
+        dt = _w.DT if dt is None else dt
+        substeps = _w.SUBSTEPS if substeps is None else substeps
+        timeconst = _w.TIMECONST if timeconst is None else timeconst
+        noslip = _w.NOSLIP if noslip is None else noslip
+        gs = init_genesis(backend, seed)
+        self.gs = gs
+        self.dt = dt
+        self.scene = gs.Scene(
+            sim_options=gs.options.SimOptions(dt=dt, substeps=substeps),
+            rigid_options=gs.options.RigidOptions(
+                # An arm's links don't collide with each other: Genesis wraps each link in its convex hull, and the
+                # hulls overlap in folded poses the real arm reaches (and jam it). Arms still collide with each
+                # other, the risers, the table and the pieces.
+                enable_self_collision=False,
+                enable_adjacent_collision=False,
+                max_collision_pairs=400,
+                constraint_timeconst=timeconst,
+                noslip_iterations=noslip,
+            ),
+            vis_options=gs.options.VisOptions(
+                show_world_frame=False,
+                ambient_light=(0.35, 0.35, 0.35),
+                lights=[
+                    {"type": "directional", "dir": (-0.4, -0.3, -1.0), "color": (1.0, 1.0, 1.0), "intensity": 4.0},
+                ],
+                shadow=True,
+                plane_reflection=False,
+            ),
+            show_viewer=False,
+            renderer=gs.renderers.Rasterizer(),
+        )
+        self.t = 0
+        self.recorders: list = []   # callables run every step (clip recording)
+        self.watchers: list = []    # callables run every step (failure watch)
+
+    def step(self, n: int = 1):
+        for _ in range(n):
+            self.scene.step()
+            self.t += 1
+            for f in self.recorders:
+                f(self.t)
+            for f in self.watchers:
+                f(self.t)
+
+    @staticmethod
+    def to_np(x) -> np.ndarray:
+        return x.cpu().numpy().astype(np.float64).reshape(-1) if hasattr(x, "cpu") else np.asarray(x, float)

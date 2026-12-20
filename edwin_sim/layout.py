@@ -1,0 +1,121 @@
+"""The shared table: where the 4 SO-101 stand, the centre zone, the supply slots, the colours.
+
+Every number here is chosen from what model_check measured on the SO-101 in sim (shots/model/model_check.json):
+- top-down grasp reach about 0.26 m from the shoulder_pan axis at the boards' height, nothing above
+  0.09 m over the arm's own base, so each arm stands on a riser and the boards sit in its best zone;
+- useful grasp width 20 to 35 mm: pieces are 25 mm;
+- jaws need about 15 mm (fixed side) and 17 mm (moving side) beside a piece: spots 45 mm apart.
+
+World frame: the table top is z = 0, its centre the origin. The scene camera sits on the -y side, so arm 1 is
+at the image's bottom edge and the ids go clockwise as seen from above: 1 at -y, 2 at -x, 3 at +y, 4 at +x.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+TABLE_SIZE = 0.62          # m, square table
+TABLE_THICK = 0.03
+RISER_H = 0.13             # m, each arm's base stands on a riser this high
+RISER_SIZE = (0.13, 0.11)  # m, along the arm, across
+D_ARM = 0.15               # m, table centre to each arm's shoulder_pan axis
+PAN_OFFSET = 0.0388        # m, base origin to the shoulder_pan axis (so101.xml, measured in model_check)
+
+PITCH = 0.045              # m, spot pitch on the boards
+CUBE = 0.025               # m, cube side
+
+ARM_DIRS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}
+TEAMS_DEFAULT = {"A": [1, 3], "B": [2, 4]}
+
+# Home: upright over the riser, gripper up and back; nothing more than 0.042 m in front of the pan axis and
+# no self-contact (searched on the collision shapes: tighter folds make the shoulder, upper arm and wrist hulls
+# overlap in Genesis, and the arm jams).
+HOME_Q = np.array([0.0, -1.50, 0.90, -1.55, 0.0, 0.0])
+
+COLORS = {
+    "red": (0.85, 0.15, 0.12), "blue": (0.15, 0.35, 0.85), "green": (0.15, 0.65, 0.25),
+    "yellow": (0.95, 0.80, 0.10), "orange": (0.95, 0.50, 0.10), "purple": (0.55, 0.25, 0.70),
+    "white": (0.92, 0.92, 0.90), "black": (0.12, 0.12, 0.12), "wood": (0.78, 0.62, 0.40),
+}
+ARM_COLORS = {1: "red", 2: "blue", 3: "green", 4: "yellow"}
+TEAM_COLORS = {"A": "red", "B": "blue"}
+
+
+def arm_pan_xy(arm: int) -> np.ndarray:
+    d = np.array(ARM_DIRS[arm])
+    return d * D_ARM
+
+
+def arm_base_pose(arm: int):
+    """(pos (3,), yaw rad) of the arm's base origin; the arm faces the table centre."""
+    d = np.array(ARM_DIRS[arm])
+    pos = np.r_[d * (D_ARM + PAN_OFFSET), RISER_H]
+    yaw = math.atan2(-d[1], -d[0])
+    return pos, yaw
+
+
+def riser_pose(arm: int):
+    d = np.array(ARM_DIRS[arm])
+    c = d * (D_ARM + PAN_OFFSET - 0.005)
+    size = (RISER_SIZE[0], RISER_SIZE[1], RISER_H) if abs(d[0]) > 0.5 else (RISER_SIZE[1], RISER_SIZE[0], RISER_H)
+    return np.r_[c, RISER_H / 2.0], size
+
+
+def arm_frame(arm: int, forward: float, lateral: float) -> np.ndarray:
+    """World (x, y) of a point ``forward`` toward the centre and ``lateral`` to the arm's left of its pan axis."""
+    d = np.array(ARM_DIRS[arm])
+    f = -d                      # toward the centre
+    left = np.array([-f[1], f[0]])
+    return arm_pan_xy(arm) + forward * f + lateral * left
+
+
+def grid(n: int, pitch: float = PITCH, center=(0.0, 0.0)):
+    """Spots of an n x n grid: dict id -> (x, y). Rows A.. from -y to +y, columns 1.. from -x to +x."""
+    out = {}
+    off = (n - 1) / 2.0
+    for r in range(n):
+        for c in range(n):
+            x = center[0] + (c - off) * pitch
+            y = center[1] + (r - off) * pitch
+            out[f"{chr(ord('A') + r)}{c + 1}"] = (x, y)
+    return out
+
+
+def corner_slots(pitch: float = PITCH, inner: float = 0.125):
+    """Supply slots: a 3 x 3 block in each table corner, split between the corner's two arms.
+
+    A slot belongs to the arm for which it lies to the side and in front (the shoulder_pan reaches +-110 deg, so
+    slots behind an arm's pan line are out of its reach); the diagonal ones are shared out so each arm has 9.
+    Returns dict arm -> list of (x, y).
+    """
+    out = {a: [] for a in ARM_DIRS}
+    vals = [inner, inner + pitch, inner + 2 * pitch]
+    # corners and the two arms that share each: (sx, sy), arm on the y axis, arm on the x axis
+    corners = [((-1, -1), 1, 2), ((-1, 1), 3, 2), ((1, 1), 3, 4), ((1, -1), 1, 4)]
+    for k, ((sx, sy), ay, ax) in enumerate(corners):
+        diag = []
+        for i, u in enumerate(vals):
+            for j, v in enumerate(vals):
+                x, y = sx * u, sy * v
+                if u > v:          # farther along x: lateral-front for the arm on the y axis
+                    out[ay].append((x, y))
+                elif v > u:
+                    out[ax].append((x, y))
+                else:
+                    diag.append((x, y))
+        # 3 diagonal slots per corner: alternate which arm gets two
+        first, second = (ay, ax) if k % 2 == 0 else (ax, ay)
+        out[first] += [diag[0], diag[2]]
+        out[second] += [diag[1]]
+    return out
+
+
+def place_reach_ok(arm: int, xy) -> bool:
+    """Cheap pre-filter: inside the pan's +-110 deg and the measured top-down radius (0.04 to 0.26 m)."""
+    p = np.asarray(xy) - arm_pan_xy(arm)
+    f = -np.array(ARM_DIRS[arm])
+    r = float(np.linalg.norm(p))
+    ang = math.degrees(math.acos(np.clip(np.dot(p, f) / max(r, 1e-9), -1, 1)))
+    return 0.04 <= r <= 0.262 and ang <= 110.0

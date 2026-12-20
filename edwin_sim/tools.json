@@ -1,0 +1,20 @@
+[
+  {
+    "name": "get_state",
+    "description": "Read the table: the scene name, the arms (id 1-4, team, whether at home), the pieces (id, kind, colour, team, position in metres, the place it rests on) and the places (id, kind, position, blocked or not, occupied by which piece; for a Connect Four column, how many discs it holds). Positions come from the simulator, not from cameras.",
+    "input_schema": {"type": "object", "properties": {}, "required": []}
+  },
+  {
+    "name": "do_move",
+    "description": "Ask one arm to take one piece and put it on one place. The arm runs the whole scripted motion (home, above the piece, down, close, up, above the target, down, open, up, home); the other three arms wait at home. It refuses before moving, and says why, if the arm can't reach the piece or the target, if the piece isn't free (something on it, or a disc already in the rack), or if the target is occupied or blocked. Returns ok (true if the piece ended within 5 mm of the target), a reason, and the state after. For Connect Four, 'to' is a column id (c1..c7): the disc drops to the lowest free slot. For Jenga, take a block out with to='out', then put it on top with to='top:0', 'top:1' or 'top:2'.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {"type": "integer", "enum": [1, 2, 3, 4], "description": "Arm id, 1 to 4 clockwise from the scene camera's bottom edge."},
+        "piece": {"type": "string", "description": "Piece id from get_state, e.g. 'X3'."},
+        "to": {"type": "string", "description": "Place id from get_state, e.g. 'B2' (a board cell), 's2_4' (a supply slot), 'c4' (a Connect Four column), 'out' or 'top:1' (Jenga)."}
+      },
+      "required": ["arm", "piece", "to"]
+    }
+  }
+]
