@@ -6,7 +6,7 @@ yes = IK at the approach and grasp poses AND a scripted pick-and-place there wor
 |---|---|---|---|---|---|
 | A1 | spot | yes | yes | yes | yes |
 | A2 | spot | yes | yes | yes | yes |
-| A3 | spot | yes | yes | yes | no: there: carrying: the arm would hit wrist_d435i - arm 3 at [0.106, 0.19, 0.15] |
+| A3 | spot | yes | yes | yes | no: there: arm 4: no top-down release over A3 solves (IK) |
 | A4 | spot | yes | yes | yes | yes |
 | A5 | spot | yes | yes | yes | yes |
 | B1 | spot | yes | yes | yes | yes |
@@ -14,11 +14,11 @@ yes = IK at the approach and grasp poses AND a scripted pick-and-place there wor
 | B3 | spot | yes | yes | yes | yes |
 | B4 | spot | yes | yes | yes | yes |
 | B5 | spot | yes | yes | yes | yes |
-| C1 | spot | no: there: carrying: IK failed at [-0.225, -0.229, 0.15] (pos err 0.2 mm, rot err 0.084 rad) | yes | yes | yes |
+| C1 | spot | no: there: arm 1: no top-down release over C1 solves (IK) | yes | yes | yes |
 | C2 | spot | yes | yes | yes | yes |
 | C3 | spot | yes | yes | yes | yes |
 | C4 | spot | yes | yes | yes | yes |
-| C5 | spot | yes | yes | no: there: carrying: the arm would hit wrist_d435i - arm 2 at [-0.19, 0.106, 0.15] | yes |
+| C5 | spot | yes | yes | no: there: arm 3: no top-down release over C5 solves (IK) | yes |
 | D1 | spot | yes | yes | yes | yes |
 | D2 | spot | yes | yes | yes | yes |
 | D3 | spot | yes | yes | yes | yes |
@@ -26,7 +26,7 @@ yes = IK at the approach and grasp poses AND a scripted pick-and-place there wor
 | D5 | spot | yes | yes | yes | yes |
 | E1 | spot | yes | yes | yes | yes |
 | E2 | spot | yes | yes | yes | yes |
-| E3 | spot | yes | no: there: carrying: IK failed at [-0.126, 0.174, 0.15] (pos err 0.2 mm, rot err 0.047 rad) | yes | yes |
+| E3 | spot | yes | no: there: arm 2: no top-down release over E3 solves (IK) | yes | yes |
 | E4 | spot | yes | yes | yes | yes |
 | E5 | spot | yes | yes | yes | yes |
 | s1_1 | slot | yes | yes (IK) | no: no top-down IK (35.0 cm from the pan axis) | no: no top-down IK (37.0 cm from the pan axis) |
