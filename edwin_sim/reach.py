@@ -51,7 +51,7 @@ def ik_check(t, arm_id, place_id):
     else:
         lp = so101.grasp_local_point(L.CUBE, L.CUBE)
         c = np.array([pl.xy[0], pl.xy[1], pl.z + L.CUBE / 2])
-        r = scenes.plan_grasp(arm, c, scenes._yaw_options(0.0), lp)
+        r = scenes.plan_grasp(arm, c, scenes._yaw_options(0.0), lp, approach=scenes.LOW_CARRY_Z - c[2])
     if r is not None:
         return True, ""
     pax = arm.pan_axis()

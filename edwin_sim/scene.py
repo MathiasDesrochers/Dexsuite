@@ -153,7 +153,7 @@ class Table:
         pos, _ = p.pose()
         best, bd = None, 1e9
         for pl in self.places.values():
-            if pl.kind in ("column",):
+            if pl.kind in ("column", "top", "out"):
                 continue
             d = float(np.linalg.norm(pos[:2] - pl.xy))
             rest_z = pl.z + p.size[-1] / 2.0 if p.kind != "disc" else pl.z + p.size[0] / 2.0
