@@ -381,6 +381,15 @@ class Arm:
             self.follow(qs, float(np.linalg.norm(np.asarray(point) - p0)), 0.12)
         return True, ""
 
+    def to_ready(self, pan: float, speed: float = 1.3):
+        """From home (or anywhere near ready) to the ready pose turned to ``pan``."""
+        if self.at_home():
+            self.move_q(self.unfold_q(), speed=speed)
+            self.move_q(self.ready_q(0.0), speed=speed)
+        else:
+            self.move_q(self.ready_q(self.target[0]), speed=speed)
+        self.move_q(self.ready_q(pan), speed=speed)
+
     def come_back(self, local_point, speed: float = 1.3):
         """From wherever the gripper is (fingers down) straight back to ready, then home."""
         qr = self.ready_q(self.target[0])

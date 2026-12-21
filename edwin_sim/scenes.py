@@ -337,12 +337,30 @@ def plan_grasp(arm, center, yaws, lp, approach=None, extra_up=0.0, all_=False):
 
 
 def go_to_first(arm, picks, xy, lp):
-    """go_to the approach point of the first pick candidate whose way there plans; (candidate or None, why)."""
+    """go_to the approach point of the first pick candidate whose way there plans; (candidate or None, why).
+
+    First the straight line from the ready pose (``Arm.go_to``) for every candidate; if none plans, the arm goes to
+    ready and the carry planner (other paths, other turns of the gripper, all checked against the scene) takes the
+    empty gripper from there to the approach point."""
     why = "no candidate"
     for c in picks:
         ok, why = arm.go_to(np.r_[xy[:2], c[3]], c[0], lp)
         if ok:
             return c, ""
+    for c in picks:
+        point = np.r_[xy[:2], c[3]]
+        q_t, ok, _, _ = arm.ik(point, c[0], lp, init_q=arm.ready_q(0.0))
+        if not ok:
+            continue
+        arm.to_ready(q_t[0])
+        p0, R0 = arm.fk_world(arm.target, lp)
+        y0 = math.atan2(R0[1, 0], R0[0, 0])
+        ok, w = carry(arm, p0, point, y0, c[0], lp, speed=0.15)
+        if ok:
+            return c, ""
+        why = why + "; through the carry planner: " + w
+        if w.startswith("blocked"):
+            break
     return None, why
 
 

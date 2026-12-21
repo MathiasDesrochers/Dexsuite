@@ -39,10 +39,13 @@ def ik_check(t, arm_id, place_id):
     if pl.kind in ("top", "out"):
         return None, "Jenga place: see the Jenga test"
     if pl.kind == "column":
+        # the disc's release over the column's top, as move_disc does it
         g = t.config["c4"]
         lp = scenes.disc_grasp_lp(t)
-        c = np.array([pl.xy[0], g["rack_y"], g["height"] - 0.014 + g["disc_d"] / 2])
-        r = scenes.plan_grasp(arm, c, [math.pi / 2, -math.pi / 2], lp, approach=0.025)
+        _, n = scenes.c4_frame(t)
+        ny = math.atan2(n[1], n[0])
+        c = np.r_[pl.xy, g["height"] - so101.LOW_Z + lp[2] + 0.003]
+        r = scenes.plan_grasp(arm, c, [ny, so101.wrap(ny + math.pi)], lp, approach=0.025)
     elif pl.extra.get("disc"):
         g = t.config["c4"]
         lp = scenes.disc_grasp_lp(t)
@@ -116,6 +119,21 @@ def sim_check_arm(t, arm_id, log=None, places=None):
         r2 = t.do_move(arm_id, piece, back) if r1["ok"] else {"ok": False, "reason": "not run"}
         ok = bool(r1["ok"] and r2["ok"])
         why = "" if ok else ("there: " + r1["reason"] if not r1["ok"] else "back: " + r2["reason"])
+        if not ok:
+            # a second try with the piece on the arm's slot nearest the place, back to the same slot: tells a place
+            # the arm can't work from an awkward slot-to-place pair (the first failure stays in the row)
+            t.reset()
+            near = min(mine, key=lambda m: float(np.linalg.norm(t.places[t.piece_place(m)].xy - pl.xy)))
+            src2 = t.piece_place(near)
+            q1 = t.do_move(arm_id, near, plid)
+            q2 = t.do_move(arm_id, near, src2) if q1["ok"] else {"ok": False, "reason": "not run"}
+            if q1["ok"] and q2["ok"]:
+                log(f"arm {arm_id} {near} {src2} -> {plid} -> {src2}: second try ok (first: {why})")
+                rows[plid] = {"sim": True, "why": f"ok from {src2}; from {src} to {back}: {why}",
+                              "error_m": q1.get("error_m"), "back_error_m": q2.get("error_m"), "pair_failed": [src, back]}
+                if r1["ok"]:
+                    _slot_result(rows, back, r2["ok"], "put into: " + r2["reason"], r2.get("error_m"))
+                continue
         rows[plid] = {"sim": ok, "why": why, "error_m": r1.get("error_m"),
                       "back_error_m": r2.get("error_m")}
         if r1["ok"]:

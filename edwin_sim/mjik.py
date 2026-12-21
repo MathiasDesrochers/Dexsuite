@@ -122,10 +122,13 @@ class SceneCheck:
     Pieces, the Connect Four rack and the Jenga tower are not in it.
 
     ``hits(q6)`` -> list of 'link - obstacle' for every contact between this arm and an obstacle closer than the
-    obstacle's margin (risers and the other arms 3 mm; the table only when a geom goes 0.5 mm into it).
+    obstacle's margin (risers 8 mm: the arm lags its commanded path by a few mm while moving, and with 3 mm a low
+    carry that planned clear still grazed a riser; the other arms 4 mm: 8 mm refused reaches toward the centre that
+    clear a neighbour's home pose in sim; the table only when a geom goes 0.5 mm into it).
     """
 
-    MARGIN = 0.003
+    MARGIN = 0.008       # risers
+    ARM_MARGIN = 0.004   # the other arms at home
 
     def __init__(self, model_path, joint_names, base_pos, base_yaw, risers, table, other_arms, home_q):
         import mujoco
@@ -175,7 +178,7 @@ class SceneCheck:
                 self.label[gi] = nm
             elif body.startswith("o") and "_" in body and body[1:body.index("_")].isdigit():
                 self.label[gi] = f"arm {body[1:body.index('_')]}"
-                self.m.geom_margin[gi] = self.MARGIN
+                self.m.geom_margin[gi] = self.ARM_MARGIN
             else:
                 self.label[gi] = None
 
