@@ -304,8 +304,11 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--pairs", default=None, help="only these pairs: 'arm:src:dst,...'")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--noreach", action="store_true", help="ignore the reach table (the layout's radius filter only)")
     a = ap.parse_args()
     t = PlanTable(a.scene)
+    if a.noreach:
+        t.reach = None
     rng = random.Random(a.seed)
     res = []
     t0 = time.time()

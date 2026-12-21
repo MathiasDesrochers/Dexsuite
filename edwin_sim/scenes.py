@@ -801,6 +801,32 @@ def _abort(t, arm, why, before, others0, pid):
     return {"ok": False, "reason": why + ("; " + "; ".join(probs) if probs else ""), "moved": True}
 
 
+OFF_CENTRE = (0.003, 0.005)   # m: how far off its centre a cube may be gripped, along the jaws
+
+
+def _off_centre_grasp(arm, center, cube_yaw, lp):
+    """Grasp candidates for a cube a few mm too near the arm's own pan axis (a spot next to the arm's riser, the
+    cube left there by another arm with its 1-2 mm placement error): the gripper's centre goes up to 5 mm further
+    out than the cube's, along the jaws (closing axis across the reach direction); the jaws still close over 17 mm
+    of the cube's faces. Without it, near spots (shape A3 / C1 / E3 / C5) refused cubes 2 mm closer than the spot
+    (the wrist's D435i box within the risers' 8 mm margin). Returns (picks, the gripper's grasp centre) or
+    ([], center)."""
+    rad = np.asarray(center[:2], float) - arm.pan_axis()
+    rad = rad / max(float(np.linalg.norm(rad)), 1e-9)
+    for y in _prefer(arm, _yaw_options(cube_yaw), center):
+        gy = np.array([-math.sin(y), math.cos(y)])      # the gripper's y axis (along the jaws) in the world
+        c = float(gy @ rad)
+        if abs(c) < 0.9:
+            continue
+        for sh in OFF_CENTRE:
+            c2 = np.asarray(center, float).copy()
+            c2[:2] += gy * math.copysign(sh, c)
+            pk = plan_grasp(arm, c2, [y], lp, approach=LOW_CARRY_Z - c2[2], all_=True)
+            if pk:
+                return pk, c2
+    return [], center
+
+
 def _carry_first(arm, picks, pre):
     """Pick candidates from the first one whose lift and carry plan (``pre(c)`` -> (ok, why), from that
     candidate's grasp pose), before the arm moves; (that list, or [] and the first candidate's why)."""
@@ -850,6 +876,8 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     # plan both ends before moving
     picks = plan_grasp(arm, center_pick, _prefer(arm, _yaw_options(cube_yaw), center_pick), lp,
                        approach=LOW_CARRY_Z - center_pick[2], all_=True)
+    if not picks:
+        picks, center_pick = _off_centre_grasp(arm, center_pick, cube_yaw, lp)
     if not picks:
         return {"ok": False, "reason": f"arm {arm_id}: no top-down grasp of {pid} solves (IK)", "moved": False}
     yaw_p, qa, qg, za_p = picks[0]
