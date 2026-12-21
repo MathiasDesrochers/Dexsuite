@@ -3,8 +3,8 @@
     python -m edwin_sim.checks --scene shape --n 200 --seed 0 --out ~/edwin-coord/runs/checks/shape
 
 Writes ``calls.jsonl`` (the moves, replayable with ``python -m edwin_sim.run``), ``results.jsonl`` (one line per
-move: ok, reason, placement error, sim time) and ``summary.json`` (success rate per arm, every failure with its
-cause). A move is drawn as: a random arm, a random free piece on a place that arm reaches, a random free place
+move: ok, reason, placement error, whether the arm moved, sim time) and ``summary.json`` (success rate per arm,
+how many failures were refused before the arm moved, every failure with its cause). A move is drawn as: a random arm, a random free piece on a place that arm reaches, a random free place
 that arm reaches (the board, or its own empty supply slots).
 
 After a failed move the scene goes back to as built (``Table.reset``), so one failure is counted once and never
@@ -104,12 +104,13 @@ def main():
         r = t.do_move(arm, pid, to)
         done += 1
         rec = {"i": done, **call, "ok": r["ok"], "reason": r["reason"], "error_m": r.get("error_m"),
-               "sim_s": r["sim_s"], "wall_s": round(time.time() - t0, 1)}
+               "moved": bool(r.get("moved", True)), "sim_s": r["sim_s"], "wall_s": round(time.time() - t0, 1)}
         fr.write(json.dumps(rec) + "\n")
         fr.flush()
-        s = stats.setdefault(arm, {"n": 0, "ok": 0})
+        s = stats.setdefault(arm, {"n": 0, "ok": 0, "refused": 0})
         s["n"] += 1
         s["ok"] += int(r["ok"])
+        s["refused"] += int(not r["ok"] and not r.get("moved", True))
         if not r["ok"]:
             fails.append(rec)
         print(json.dumps(rec), flush=True)
@@ -119,7 +120,9 @@ def main():
             fr.write(json.dumps({"reset": "after a failure", "after": done}) + "\n")
     errs = [x["error_m"] for x in t.log if x.get("error_m") is not None and x["ok"]]
     summary = {"scene": a.scene, "seed": a.seed, "config": json.loads(a.config), "n": done,
-               "ok": sum(s["ok"] for s in stats.values()), "per_arm": stats,
+               "ok": sum(s["ok"] for s in stats.values()),
+               # failures refused before the arm moved (the move's plan found no way): counted in n, not in ok
+               "refused_before_moving": sum(s["refused"] for s in stats.values()), "per_arm": stats,
                "placement_error_mm": {"mean": round(1000 * sum(errs) / len(errs), 2) if errs else None,
                                       "max": round(1000 * max(errs), 2) if errs else None},
                "rounds": rounds, "resets_after_failure": resets,
