@@ -847,7 +847,8 @@ def _carry_first(arm, picks, pre):
 
 def plan_cube_carry(arm, a0, a1, y0, places, off):
     """Plan a held cube's carry from a0 to a1 for the first release yaw in ``places`` that works: the straight
-    candidates for every yaw first (as before S1c), then the arcs about the pan axis. Returns (legs, yaw_t, why)."""
+    candidates for every yaw first (as before S1c), then the arcs about the pan axis, then up through the ready
+    pose (``plan_via_ready``). Returns (legs, yaw_t, why)."""
     q0 = arm.target.copy()
     why = None
     for straight, arcs in ((True, False), (False, True)):
@@ -858,7 +859,65 @@ def plan_cube_carry(arm, a0, a1, y0, places, off):
             if legs is not None:
                 return legs, pl_[0], ""
             why = why or w
+    for pl_ in places:
+        arm.target = q0.copy()
+        legs, w = plan_via_ready(arm, a0, a1, y0, pl_[0], off)
+        arm.target = q0.copy()
+        if legs is not None:
+            return legs, pl_[0], ""
     return None, None, why or "no carry path"
+
+
+def plan_via_ready(arm, a0, a1, y0, y1, off, zreq=None):
+    """The last way (S1c): from a0 straight up and back to the ready pose (gripper down 8 cm in front of the pan
+    axis, 0.18 m up: the whole arm within 0.14 m of its axis, over its own riser), turn the pan there, then the
+    straight line out to a1, as ``Arm.go_to`` reaches every approach point. Every point checked against the fixed
+    scene (``Arm.hits``) and, with ``zreq``, held over the heights it asks. Returns (legs or None, why)."""
+    q_start = arm.target.copy()
+    q_t, ok, pe, _ = arm.ik(a1, y1, off, init_q=arm.ready_q(0.0))
+    if not ok:
+        return None, f"via ready: no IK at the end ({pe*1000:.1f} mm)"
+    qr0, qr1 = arm.ready_q(q_start[0]), arm.ready_q(q_t[0])
+    p_r0, R0 = arm.fk_world(qr0, off)
+    p_r1, R1 = arm.fk_world(qr1, off)
+    yr0, yr1 = math.atan2(R0[1, 0], R0[0, 0]), math.atan2(R1[1, 0], R1[0, 0])
+    def joint_leg(qa, qb, z_lo):
+        # a joint move: the fingers stay down (the pitch is linear in the lift, elbow and wrist joints), the held
+        # piece never lower than z_lo
+        n = max(2, int(math.ceil(float(np.max(np.abs(qb[:5] - qa[:5]))) / 0.05)))
+        out = []
+        for k in range(1, n + 1):
+            q = qa + (qb - qa) * (k / n)
+            hit = arm.hits(q)
+            if hit:
+                return None, f"the arm would hit {', '.join(hit)}"
+            if arm.fk_world(q, off)[0][2] < z_lo - 0.002:
+                return None, "the piece would dip"
+            out.append(q)
+        return out, ""
+
+    qs1, w = arm.plan_line(a0, p_r0, y0, off, step=0.012, yaw_to=yr0, q_start=q_start)
+    if qs1 is None:
+        qs1, w = joint_leg(q_start, qr0, a0[2])
+        if qs1 is None:
+            return None, "via ready, going back: " + w
+    sweep, w = joint_leg(qs1[-1], qr1, min(a0[2], a1[2]))
+    if sweep is None:
+        return None, "via ready, turning: " + w
+    qs3, w = arm.plan_line(p_r1, a1, yr1, off, step=0.012, yaw_to=y1, q_start=qr1)
+    if qs3 is None:
+        qs3, w = joint_leg(qr1, q_t, a1[2])
+        if qs3 is None:
+            return None, "via ready, going out: " + w
+    if zreq is not None:
+        for q in qs1 + sweep + qs3:
+            p = arm.fk_world(q, off)[0]
+            if p[2] < zreq(p[0], p[1]) - 1e-3:
+                return None, "via ready: too low near the rack"
+    d1 = float(np.linalg.norm(p_r0 - a0))
+    d2 = max(0.05, 0.10 * abs(float(qr1[0] - qs1[-1][0])))
+    d3 = float(np.linalg.norm(a1 - p_r1))
+    return [(qs1, d1), (sweep, d2), (qs3, d3)], ""
 
 
 def move_cube(t, arm_id, pid, target, verbose=False):
@@ -1049,6 +1108,13 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off):
         arm.target = q0.copy()
         a1 = np.r_[rel[:2], pl_[3]]
         legs, w = plan_carry(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq, straight=False)
+        if legs is not None:
+            arm.target = q0
+            return legs, a1, pl_[0], []
+    for pl_ in places:
+        arm.target = q0.copy()
+        a1 = np.r_[rel[:2], pl_[3]]
+        legs, w = plan_via_ready(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq)
         if legs is not None:
             arm.target = q0
             return legs, a1, pl_[0], []
