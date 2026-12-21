@@ -355,7 +355,7 @@ def go_to_first(arm, picks, xy, lp):
         arm.to_ready(q_t[0])
         p0, R0 = arm.fk_world(arm.target, lp)
         y0 = math.atan2(R0[1, 0], R0[0, 0])
-        ok, w = carry(arm, p0, point, y0, c[0], lp, speed=0.15)
+        ok, w = carry(arm, p0, point, y0, c[0], lp, speed=0.15, arcs=True)
         if ok:
             return c, ""
         why = why + "; through the carry planner: " + w
@@ -513,10 +513,11 @@ def _follow_legs(arm, legs, speed):
     return True, ""
 
 
-def carry(arm, a0, a1, y0, y1, off, speed=0.15):
+def carry(arm, a0, a1, y0, y1, off, speed=0.15, arcs=False):
     """Carry the held piece from a0 to a1 (fingers down, yaw y0 -> y1): plan it (``plan_carry``), then drive it.
-    Returns (ok, why)."""
-    legs, why = plan_carry(arm, a0, a1, y0, y1, off)
+    ``arcs``: also try the arcs about the pan axis after the straight paths (off by default: Jenga's carries over
+    the tower keep the straight paths only). Returns (ok, why)."""
+    legs, why = plan_carry(arm, a0, a1, y0, y1, off, arcs=arcs)
     if legs is None:
         return False, why
     return _follow_legs(arm, legs, speed)
