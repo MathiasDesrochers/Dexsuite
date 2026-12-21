@@ -617,8 +617,14 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
                 perp = np.array([-d[1], d[0]])
                 qs_low, wl = None, ""
                 for k_, m_ in ((0.0, 0.0), (0.0, 0.025), (0.0, -0.025), (0.02, 0.0), (-0.015, 0.0),
-                               (0.02, 0.03), (0.02, -0.03)):
+                               (0.02, 0.03), (0.02, -0.03), (0.0, 0.045), (0.0, -0.045), (-0.015, 0.03),
+                               (-0.015, -0.03)):
                     spot = np.r_[pull_to[:2] + d * k_ + perp * m_, pull_to[2]]
+                    # leave the block where a gripper can take it again: 2 cm from every riser
+                    cb = spot[:2] - d * (l / 2 - out + e)          # the block's centre (gripped e from its end)
+                    corners = [cb + d * sa * l / 2 + perp * sb * w / 2 for sa in (-1, 1) for sb in (-1, 1)]
+                    if min(L.rect_dist(c_, rc, rh) for c_ in corners for rc, rh in L.riser_rects()) < 0.02:
+                        continue
                     down = np.r_[spot[:2], h / 2 + 0.0015]
                     qs_a = [] if (k_ == 0.0 and m_ == 0.0) else None
                     if qs_a is None:
@@ -883,7 +889,7 @@ def put_on_top(t, arm_id, pid, slot):
     chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), margin=0.003)
     plan, why = None, "no grip of the block solves"
     yaws_t = [so101.wrap(psi + math.pi / 2), so101.wrap(psi - math.pi / 2)]
-    for shift in (0.015, 0.0, 0.025):
+    for shift in (0.015, 0.0, 0.025, 0.03, -0.015):       # 0.03: about where the puller held it
         if plan:
             break
         gp = np.r_[pos0[:2] + o * shift, pos0[2]]
