@@ -968,7 +968,8 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     yaw_p, qa, qg, za_p = picks[0]
     rel = so101.wrap(cube_yaw - yaw_p)            # cube yaw in the gripper's frame
     place_yaws = [so101.wrap(k * math.pi / 2 - rel) for k in range(4)]   # cube ends grid-aligned
-    places = [plan_grasp(arm, center_place, [y], lp, approach=LOW_CARRY_Z - center_place[2])
+    # the release planned with the cube where it will sit in the hand (S1c: ``held_point``)
+    places = [plan_grasp(arm, center_place, [y], held_point(lp), approach=LOW_CARRY_Z - center_place[2])
               for y in _prefer(arm, place_yaws, center_place)]
     places = [x for x in places if x is not None]
     if not places:
@@ -977,14 +978,19 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     yaw_t, za_t = place[0], place[3]
     za = min(za_p, za_t)
 
-    # the carry too, before moving (S1c): a move with no carry path is refused here, not after the pick
+    # the carry too, before moving (S1c): a move with no carry path is refused here, not after the pick. Planned
+    # with the piece where it will sit in the hand (``held_point``), as the carry after the pick will be.
+    lp_h = held_point(lp)
+
     def pre(c):
         top = np.r_[center_pick[:2], min(c[3], za_t)]
         qs, w = arm.plan_line(center_pick, top, c[0], lp, step=0.02, q_start=c[2])
         if qs is None:
             return False, "lifting: " + w
         arm.target = qs[-1].copy()
-        legs, _, w = plan_cube_carry(arm, top, np.r_[center_place[:2], top[2]], c[0], places, lp, down=center_place)
+        a0p = arm.fk_world(arm.target, lp_h)[0]
+        legs, _, w = plan_cube_carry(arm, a0p, np.r_[center_place[:2], top[2]], c[0], places, lp_h,
+                                     down=center_place)
         return legs is not None, "carrying: " + w
 
     picks, why = _carry_first(arm, picks, pre)
@@ -1020,24 +1026,32 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     a1 = np.r_[center_place[:2], za]
     legs, yaw_t, why = plan_cube_carry(arm, a0, a1, yaw_p, places, off, down=center_place)
     if legs is None:
-        # as it was planned before moving: the piece at the grasp point, from the commanded lift pose (the piece's
-        # few mm in the hand can tip a marginal path)
-        legs, yaw_t, _ = plan_cube_carry(arm, arm.fk_world(arm.target, lp)[0], a1, yaw_p, places, lp,
+        # as it was planned before moving: the piece at its expected place in the hand, from the commanded lift
+        # pose (the piece's mm in the hand, and the arm's sag, can tip a marginal path)
+        legs, yaw_t, _ = plan_cube_carry(arm, arm.fk_world(arm.target, lp_h)[0], a1, yaw_p, places, lp_h,
                                          down=center_place, down_off=off)
+    d_off = off
+    if legs is None and float(np.linalg.norm(off - lp_h)) < HAND_SLACK:
+        # and the release too, as planned: the piece lands its mm off (within the placing tolerance)
+        legs, yaw_t, _ = plan_cube_carry(arm, arm.fk_world(arm.target, lp_h)[0], a1, yaw_p, places, lp_h,
+                                         down=center_place)
+        d_off = lp_h
     if legs is None:
-        return _abort(t, arm, "carrying: " + why, before, others0, pid)
+        dv = np.round(1000 * (off - lp_h), 1).tolist()
+        return _abort(t, arm, f"carrying: {why} (the piece {dv} mm off its expected place in the hand; the plan "
+                      "before moving had a path)", before, others0, pid)
     ok, why = _follow_legs(arm, legs, 0.15)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     pp, _ = p.pose()
     if np.linalg.norm(pp - arm.local_to_world(off)) > 0.01:
         return _abort(t, arm, f"{pid} slipped in the jaws while carrying", before, others0, pid)
-    ok, why = arm.move_line(a1, center_place, yaw_t, off, step=0.02)
+    ok, why = arm.move_line(a1, center_place, yaw_t, d_off, step=0.02)
     if not ok:
         return _abort(t, arm, "descending to the target: " + why, before, others0, pid)
     unweld(t)
     arm.set_gripper(gopen, 0.35, 0.2)
-    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, off, step=0.01)
+    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, d_off, step=0.01)
     if not ok:
         return _abort(t, arm, "leaving the target: " + why, before, others0, pid)
     arm.come_back(off)
@@ -1060,6 +1074,15 @@ def move_cube(t, arm_id, pid, target, verbose=False):
 APPROACH_Z = 0.045
 DROP_Z = 0.0015
 PLACE_TOL_M = 0.005
+HAND_SLACK = 0.003    # m: a cube this near its expected place in the hand may be released as planned (S1c)
+# Where a gripped piece sits in the hand, from the grasp point: the moving jaw pushes it onto the fixed jaw (the
+# grasp point leaves FIXED_SIDE_GAP there) and a little up (measured on a cube: [-4.2, 0.1, 1.0] mm).
+HELD_SHIFT = np.array([-0.0042, 0.0, 0.001])
+
+
+def held_point(lp):
+    """Expected place of a gripped piece's centre in the gripper frame, for a grasp aimed at ``lp``."""
+    return np.asarray(lp, float) + HELD_SHIFT
 # Cubes travel low: the grasp point this high keeps a held 22 mm cube's bottom 5 mm over the other cubes and the
 # D435i box under the risers' 0.13 m tops, where the other arms' shoulders are (measured: carrying higher, the
 # camera hit a neighbour's shoulder at the grid's corners).
@@ -1193,13 +1216,15 @@ def move_disc(t, arm_id, pid, target):
     za = max(za_t, min(za_p, SAFE_Z))
 
     # the carry too, before moving (S1c): a move with no carry path is refused here, not after the pick
+    lp_h = held_point(lp)
+
     def pre(c):
         top = np.r_[pos0[:2], c[3]]
         qs, w = arm.plan_line(pos0, top, c[0], lp, step=0.02, q_start=c[2])
         if qs is None:
             return False, "lifting: " + w
         arm.target = qs[-1].copy()
-        r = plan_disc_carry(t, arm, top, rel, c[0], places, lp)
+        r = plan_disc_carry(t, arm, arm.fk_world(arm.target, lp_h)[0], rel, c[0], places, lp_h)
         return r[0] is not None, "carrying: " + str(r[1])
 
     picks, why = _carry_first(arm, picks, pre)
@@ -1230,8 +1255,8 @@ def move_disc(t, arm_id, pid, target):
     a0 = arm.local_to_world(off)
     legs, a1, yaw_t, pre = plan_disc_carry(t, arm, a0, rel, yaw_p, places, off)
     if legs is None:
-        # as it was planned before moving (the disc at the grasp point, from the commanded lift pose)
-        r = plan_disc_carry(t, arm, arm.fk_world(arm.target, lp)[0], rel, yaw_p, places, lp, down_off=off)
+        # as it was planned before moving (the disc at its expected place in the hand, from the commanded lift pose)
+        r = plan_disc_carry(t, arm, arm.fk_world(arm.target, lp_h)[0], rel, yaw_p, places, lp_h, down_off=off)
         if r[0] is not None:
             legs, a1, yaw_t, pre = r
     if legs is None:

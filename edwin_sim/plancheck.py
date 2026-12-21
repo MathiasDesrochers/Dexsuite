@@ -149,7 +149,7 @@ def plan_cube(t, arm, src, dst, cube_yaw=0.0):
         return "pick", "no top-down grasp solves"
     rel = so101.wrap(cube_yaw - picks[0][0])
     place_yaws = [so101.wrap(k * math.pi / 2 - rel) for k in range(4)]
-    places = [scenes.plan_grasp(arm, cpl, [y], lp, approach=scenes.LOW_CARRY_Z - cpl[2])
+    places = [scenes.plan_grasp(arm, cpl, [y], scenes.held_point(lp), approach=scenes.LOW_CARRY_Z - cpl[2])
               for y in scenes._prefer(arm, place_yaws, cpl)]
     places = [x for x in places if x is not None]
     if not places:
@@ -168,11 +168,12 @@ def plan_cube(t, arm, src, dst, cube_yaw=0.0):
     if qs is None:
         return "lift", why
     _set(arm, qs)
-    a0, a1 = np.r_[cp[:2], za], np.r_[cpl[:2], za]
+    lph = scenes.held_point(lp) if hasattr(scenes, "held_point") else lp
+    a0, a1 = arm.fk_world(arm.target, lph)[0], np.r_[cpl[:2], za]
     q_lift = arm.target.copy()
     legs, why, yaw_t = None, "", None
     if hasattr(scenes, "plan_cube_carry"):
-        legs, yaw_t, why = scenes.plan_cube_carry(arm, a0, a1, yaw_p, places, lp, down=cpl)
+        legs, yaw_t, why = scenes.plan_cube_carry(arm, a0, a1, yaw_p, places, lph, down=cpl)
     else:
         for pl in places:
             arm.target = q_lift.copy()
@@ -183,11 +184,11 @@ def plan_cube(t, arm, src, dst, cube_yaw=0.0):
     if legs is None:
         return "carry", why
     _set(arm, legs[-1][0])
-    qs, why = arm.plan_line(a1, cpl, yaw_t, lp, step=0.02)
+    qs, why = arm.plan_line(a1, cpl, yaw_t, lph, step=0.02)
     if qs is None:
         return "lower", why
     _set(arm, qs)
-    qs, why = arm.plan_line(cpl, a1, yaw_t, lp, step=0.01)
+    qs, why = arm.plan_line(cpl, a1, yaw_t, lph, step=0.01)
     if qs is None:
         return "leave", why
     return "", ""
@@ -236,11 +237,13 @@ def plan_disc(t, arm, src, dst, axis_yaw=None):
     _set(arm, qs)
     plan = getattr(scenes, "plan_disc_carry", None)
     if plan is not None:
-        r = plan(t, arm, np.r_[pos0[:2], za_p], rel, yaw_p, places, lp)
+        lph = scenes.held_point(lp) if hasattr(scenes, "held_point") else lp
+        r = plan(t, arm, arm.fk_world(arm.target, lph)[0], rel, yaw_p, places, lph)
         if r[0] is None:
             return "carry", r[1]
         legs, a1, yaw_t, pre = r
         _set(arm, legs[-1][0])
+        lp = lph
     else:
         a0 = np.r_[pos0[:2], za_p]
         a1 = np.r_[rel[:2], za_t]
