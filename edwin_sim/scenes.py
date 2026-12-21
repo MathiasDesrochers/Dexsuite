@@ -501,9 +501,16 @@ def _plan_path(arm, pts, prof, off):
     return legs, ""
 
 
-def _follow_legs(arm, legs, speed):
+def _follow_legs(arm, legs, speed, max_qd=None):
+    """Drive the legs [(qs, length)] at ``speed`` m/s along the path; with ``max_qd`` (rad/s), slower if a joint
+    would go faster than that at its peak (S1c: a 4 cm carry turning the gripper by pi asked the wrist roll for
+    about 6 rad/s; it lagged 0.18 rad behind and the move was called blocked)."""
     total = sum(L_ for _, L_ in legs)
     qs_all = [q for qs, _ in legs for q in qs]
+    if max_qd and qs_all:
+        path = np.vstack([arm.target] + [np.asarray(q, float) for q in qs_all])[:, :5]
+        joint_len = float(np.max(np.sum(np.abs(np.diff(path, axis=0)), axis=0)))
+        total = max(total, joint_len / max_qd * speed)
     arm.follow(qs_all, total, speed)
     err = float(np.max(np.abs(arm.q()[:5] - arm.target[:5])))
     if err > 0.08:
@@ -1040,7 +1047,7 @@ def move_cube(t, arm_id, pid, target, verbose=False):
         dv = np.round(1000 * (off - lp_h), 1).tolist()
         return _abort(t, arm, f"carrying: {why} (the piece {dv} mm off its expected place in the hand; the plan "
                       "before moving had a path)", before, others0, pid)
-    ok, why = _follow_legs(arm, legs, 0.15)
+    ok, why = _follow_legs(arm, legs, 0.15, max_qd=CARRY_QD)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     pp, _ = p.pose()
@@ -1074,6 +1081,7 @@ def move_cube(t, arm_id, pid, target, verbose=False):
 APPROACH_Z = 0.045
 DROP_Z = 0.0015
 PLACE_TOL_M = 0.005
+CARRY_QD = 1.3       # rad/s: peak joint speed of a carry (as Arm.move_q's default; S1c)
 HAND_SLACK = 0.003    # m: a cube this near its expected place in the hand may be released as planned (S1c)
 # Where a gripped piece sits in the hand, from the grasp point: the moving jaw pushes it onto the fixed jaw (the
 # grasp point leaves FIXED_SIDE_GAP there) and a little up (measured on a cube: [-4.2, 0.1, 1.0] mm).
@@ -1262,10 +1270,10 @@ def move_disc(t, arm_id, pid, target):
     if legs is None:
         return _abort(t, arm, "carrying: " + a1, before, others0, pid)
     for qs, dist in pre:
-        ok, why = _follow_legs(arm, [(qs, dist)], 0.10)
+        ok, why = _follow_legs(arm, [(qs, dist)], 0.10, max_qd=CARRY_QD)
         if not ok:
             return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
-    ok, why = _follow_legs(arm, legs, 0.15)
+    ok, why = _follow_legs(arm, legs, 0.15, max_qd=CARRY_QD)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     ok, why = arm.move_line(a1, rel, yaw_t, off, step=0.01, speed=0.05)
