@@ -210,35 +210,49 @@ def disc_in_rack(t, pid):
 
 
 # ---------------------------------------------------------------------- Jenga
-JENGA = {"l": 0.066, "w": 0.022, "h": 0.013, "layers": 12, "gap": 0.0005}
+# The SO-101 takes a block with its moving jaw opened flat (a 13-17 mm thick 'hook' that slides into a 20 mm slot,
+# edwin_sim/jenga.py): blocks 76 x 25 x 20 mm, 6 layers on a 65 mm stand (the hooked gripper's fixed jaw hangs about
+# 70 mm below the slot), the tower turned 45 deg so the blocks point at the table's corners (the hooked gripper's body
+# sits 0.10-0.17 m behind the block's end, where no riser is). Top layer at 0.19 m: still in top-down reach.
+# The middle block of each layer is 0.4 mm thinner than its neighbours (real Jenga blocks differ by about that): it
+# carries none of the layer above, so it slides out; the side blocks carry it and are tight (pushing one drags the
+# tower: the push feels that and stops). With every block the same height, the sim's pull dragged the layer above
+# 13-73 mm (measured, S1b).
+JENGA = {"l": 0.076, "w": 0.025, "h": 0.020, "layers": 6, "gap": 0.0005, "yaw_deg": 45.0, "stand": 0.065,
+         "lean": 0.004, "loose": 0.0004}
 
 
 def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), **_):
     j = JENGA
     n = layers or j["layers"]
     leaning = (t.name == "jenga_leaning") if leaning is None else leaning
-    t.config["jenga"] = dict(j, layers=n, center=center, leaning=leaning)
-    base_z = 0.0
-    removed = set()
-    if leaning:
-        # the 'leaning' variant: one side's blocks already taken from 4 layers in a row, the tower tilted
-        removed = {(k, 0) for k in (3, 4, 5, 6)}
+    yaw0 = math.radians(j["yaw_deg"])
+    # the leaning variant: each layer shifted 4 mm toward +x (the right of the scene camera): the top layer stands
+    # 20 mm off the bottom one, a 9 deg lean that reads in a picture; it stands on its own (measured in sim)
+    lean_xy = (j["lean"], 0.0) if leaning else (0.0, 0.0)
+    stand_size = j["l"] + 0.004
+    t.config["jenga"] = dict(j, layers=n, center=tuple(center), leaning=leaning, yaw=yaw0, lean_xy=lean_xy,
+                             stand_size=stand_size)
     w, h, l = j["w"], j["h"], j["l"]
+    base_z = j["stand"]
+    if base_z > 0:
+        sc.add_entity(gs.morphs.Box(size=(stand_size, stand_size, base_z), pos=(center[0], center[1], base_z / 2),
+                                    euler=(0.0, 0.0, j["yaw_deg"]), fixed=True),
+                      surface=gs.surfaces.Default(color=(0.45, 0.33, 0.22)))
     for k in range(n):
-        along_x = (k % 2 == 0)
+        psi = yaw0 + (k % 2) * math.pi / 2
+        ax = np.array([math.cos(psi), math.sin(psi)])
+        perp = np.array([-ax[1], ax[0]])
         for s in range(3):
-            if (k, s) in removed:
-                continue
             off = (s - 1) * (w + j["gap"])
+            xy = np.asarray(center) + perp * off + np.asarray(lean_xy) * k
             z = base_z + h / 2 + k * (h + 2e-4)
-            if along_x:
-                pos, size = (center[0], center[1] + off, z), (l, w, h)
-            else:
-                pos, size = (center[0] + off, center[1], z), (w, l, h)
             pid = f"L{k + 1}{'abc'[s]}"
-            t.add_piece(gs, sc, pid, "block", "wood", size, pos, rho=600.0, friction=0.45)
+            hh = h - (j["loose"] if s == 1 else 0.0)
+            t.add_piece(gs, sc, pid, "block", "wood", (l, w, hh), (xy[0], xy[1], z - (h - hh) / 2), euler=(0.0, 0.0, math.degrees(psi)),
+                        rho=600.0, friction=0.45)
             t.pieces[pid].layer, t.pieces[pid].slot = k, s
-    # top slots of the next layer (for "top:<slot>")
+    # top slots of the top layer (for "top:<slot>"), and the 'out' place
     for s in range(3):
         t.places[f"top:{s}"] = so101_place(f"top:{s}", "top", center, extra={"slot": s})
     t.places["out"] = so101_place("out", "out", center)
