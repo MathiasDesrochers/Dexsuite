@@ -43,12 +43,13 @@ from edwin_sim import scenes, so101
 
 TOWER_MOVE_TOL = 0.004   # m: another block moving more than this = the tower was disturbed
 FALL_TOL = 0.02          # m: a block moving more than this = the tower fell (partly)
-PUSH_WANT = 0.050        # m: how far the hook pushes a block through (as far as it goes, up to this: the puller grips
-                         # what sticks out, 30-46 mm)
+PUSH_WANT = 0.036        # m: how far the hook pushes a block through: just short of the block's middle passing the
+                         # far face (past that a loose block tips, its inner end lifts the layer above and the pull
+                         # drags the tower: measured with 50-58 mm pushes)
 FEEL_JUMP = 0.0012       # m: the tower moving more than this during one 3-4 mm step of a push or pull = tight block
 FEEL_TOL = 0.006         # m: ... or more than this in all (a loose block's push moves it 2-3 mm, measured)
 FEEL_STEP = 1            # planned points (3-4 mm) between two looks at the tower
-PUSH_ENOUGH = 0.036      # m: a push stopped by the feel after this much travel still leaves enough sticking out
+PUSH_ENOUGH = 0.030      # m: a push stopped by the feel after this much travel still leaves enough sticking out
 BACK_OFF = 0.025         # m: the hook's tip waits this far in front of the end face before and after the push
 
 
@@ -581,12 +582,14 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
     yaws = (math.atan2(d[0], -d[1]), math.atan2(-d[0], d[1]))
     why = f"{pid} sticks out {out*1000:.0f} mm: no grip of that end solves"
     stage = 0
-    for e in (out - 0.010, out - 0.013, out - 0.017, out / 2 + 0.002):
+    # the jaws are 14-18 mm wide along the block and the palm 48 mm: gripped 8-9 mm from its end, a block sticking
+    # out 36 mm keeps the palm 1.5 mm off the tower face with the gripper upright (measured on the collision model)
+    for e in (out - 0.0085, out - 0.0095, out - 0.012, out - 0.016):
         if e < 0.010:
             continue
         gp = np.r_[pos[:2] + d * (l / 2 - out + e), pos[2]]
         paz = math.atan2(gp[1] - pan[1], gp[0] - pan[0])
-        for tilt in (0, -10, 10, -20, 20):
+        for tilt in (0, 5, -5, 10, -10, 20, -20):
             for yaw in yaws:
                 quat = so101.quat_tilted(yaw, math.radians(tilt), paz)
                 ok, qg_, _, _ = chk.solve(gp, quat, lp, SEEDS_FEW, qo)
@@ -604,7 +607,7 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
                     continue
                 dist = (l - out) + 0.012 + extra
                 pull_to = gp + np.r_[d * dist, 0.0]
-                qs_pull, wp = chk.line(gp, pull_to, quat, lp, so101.GRIP_Q_LO, qg_, step=0.005)
+                qs_pull, wp = chk.line(gp, pull_to, quat, lp, so101.q_for_gap(w + PULL_SIDE_GAP), qg_, step=0.005)
                 if qs_pull is None:
                     if stage <= 1:
                         why, stage = f"pulling (grip e {e*1000:.0f} mm, tilt {tilt}): {wp}", 1
@@ -617,10 +620,10 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
                     down = np.r_[spot[:2], h / 2 + 0.0015]
                     qs_a = [] if (k_ == 0.0 and m_ == 0.0) else None
                     if qs_a is None:
-                        qs_a, wl = chk.line(pull_to, spot, quat, lp, so101.GRIP_Q_LO, qs_pull[-1], step=0.006)
+                        qs_a, wl = chk.line(pull_to, spot, quat, lp, so101.q_for_gap(w + PULL_SIDE_GAP), qs_pull[-1], step=0.006)
                         if qs_a is None:
                             continue
-                    qs_b, wl = chk.line(spot, down, quat, lp, so101.GRIP_Q_LO, (qs_a or qs_pull)[-1], step=0.008)
+                    qs_b, wl = chk.line(spot, down, quat, lp, so101.q_for_gap(w + PULL_SIDE_GAP), (qs_a or qs_pull)[-1], step=0.008)
                     if qs_b is not None:
                         qs_low = qs_a + qs_b
                         break
@@ -633,7 +636,7 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
     return None, why
 
 
-PULL_MARGIN = float(os.environ.get("JENGA_PULL_MARGIN", 0.003))   # m: the puller keeps this far from the tower
+PULL_MARGIN = float(os.environ.get("JENGA_PULL_MARGIN", 0.0015))   # m: the puller keeps this far from the tower
 PULL_GRIP_FORCE = float(os.environ.get("JENGA_PULL_GRIP", 0.25))   # Nm cap on the gripper while it closes on a block
 PULL_SIDE_GAP = 0.001   # m: the fixed jaw comes down this close to the block's side (3 mm, as for loose pieces,
                         # makes the closing jaw shove the half-pulled block sideways and twist the layers above)
@@ -848,7 +851,8 @@ def put_on_top(t, arm_id, pid, slot):
         return {"ok": False, "reason": why, "moved": False}
     lp = so101.grasp_local_point(w, h)
     gopen = so101.q_for_gap(w + so101.FIXED_SIDE_GAP + 0.004)
-    gq = so101.GRIP_Q_LO
+    gq = so101.q_for_gap(w)          # the jaws as they hold the block (planning with them shut would put the moving
+                                     # jaw's tip through the block and below it)
     before = {a: x.q() for a, x in t.arms.items()}
     others0 = t.others_snapshot(pid)
     pos0, _ = p.pose()
@@ -857,7 +861,8 @@ def put_on_top(t, arm_id, pid, slot):
 
     def stage(name):
         m_, per = tower_motion(t, snap0)
-        stages[name] = [round(m_ * 1000, 1), max(per, key=per.get) if per else None]
+        stages[name] = [round(m_ * 1000, 1), max(per, key=per.get) if per else None,
+                        [round(float(x) * 1000) for x in p.pose()[0]], round(float(arm.q()[so101.GRIP_DOF]), 2)]
 
     ax = block_axis(t, pid)
     c = np.asarray(j["center"])
@@ -924,7 +929,7 @@ def put_on_top(t, arm_id, pid, slot):
         arm.go_home()
         return {"ok": False, "reason": f"arm {arm_id}: {why}", "moved": False}
     ok, why = _follow(arm, plan["qs_dn"], 0.04, 0.05)
-    arm.set_gripper(gq, 0.45, 0.25)
+    arm.set_gripper(so101.GRIP_Q_LO, 0.45, 0.25)
     okg, whyg = scenes.grasp_ok(t, arm, p)
     if not okg:
         return scenes._abort(t, arm, f"grasp of {pid} missed: " + whyg, before, others0, pid)
@@ -943,9 +948,14 @@ def put_on_top(t, arm_id, pid, slot):
     scenes.unweld(t)
     arm.set_gripper(gopen, 0.35, 0.2)
     stage("released")
-    # back away: the open jaws slide off the block along its length (moving across it would drag it), then to ready
+    # back away: the jaws open wide, the fixed jaw steps 2 mm off the block's side, then the jaws slide off the block
+    # along its length (moving across it, or with the jaws just ajar, dragged it 34 mm: measured), then to ready
+    g_wide = 0.9
+    if not _grip_sweep_hits(chk, arm.target, arm.target[so101.GRIP_DOF], g_wide):
+        arm.set_gripper(g_wide, 0.3, 0.1)
     g = arm.target[so101.GRIP_DOF]
     ax2 = np.array([math.cos(psi), math.sin(psi)])
+    xg = np.array([math.cos(plan["yt"]), math.sin(plan["yt"])])     # the gripper's closing axis: fixed jaw on -x
     pan = L.arm_pan_xy(arm_id)
     sg0 = 1.0 if np.dot(pan - tgt[:2], ax2) > 0 else -1.0
     cur = np.r_[tgt[:2], place_z]
@@ -956,7 +966,13 @@ def put_on_top(t, arm_id, pid, slot):
         if qs1 is None:
             qs1 = []
         c1 = cur + np.array([0, 0, 0.005 if qs1 else 0.0])
-        qs2, _ = chk.line(c1, c1 + np.r_[ax2 * sg * (l / 2 + 0.02), 0.0], so101.quat_down(plan["yt"]), plan["lpc"], g,
+        c1b = c1 + np.r_[-xg * 0.002, 0.0]
+        qs1b, _ = chk.line(c1, c1b, so101.quat_down(plan["yt"]), plan["lpc"], g, qs1[-1] if qs1 else arm.target,
+                           step=0.002)
+        if qs1b is None:
+            qs1b, c1b = [], c1
+        qs1 = qs1 + qs1b
+        qs2, _ = chk.line(c1b, c1b + np.r_[ax2 * sg * (l / 2 + 0.02), 0.0], so101.quat_down(plan["yt"]), plan["lpc"], g,
                           qs1[-1] if qs1 else arm.target, step=0.006)
         if qs2 is None:
             continue
@@ -1010,7 +1026,11 @@ def put_on_top(t, arm_id, pid, slot):
 
 # ---------------------------------------------------------------------- scripted takes
 def reset_tower(t):
+    """The tower as built (Table.reset), each block back in its own layer and slot."""
     t.reset(80)
+    for pid, p in t.pieces.items():
+        if p.kind == "block":
+            p.layer, p.slot = int(pid[1:-1]) - 1, "abc".index(pid[-1])
 
 
 def run_takes(scene="jenga", out=None, layers=None, slots="abc", arms=None, seed=0, with_top=True, config=None):
