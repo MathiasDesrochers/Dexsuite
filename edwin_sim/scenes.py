@@ -223,8 +223,8 @@ JENGA = {"l": 0.076, "w": 0.025, "h": 0.020, "layers": 6, "gap": 0.0005, "yaw_de
 
 
 def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), lean=None, lean_dir_deg=None,
-                loose_slots=None, **_):
-    j = JENGA
+                loose_slots=None, gap=None, **_):
+    j = JENGA if gap is None else dict(JENGA, gap=gap)
     n = layers or j["layers"]
     leaning = (t.name == "jenga_leaning") if leaning is None else leaning
     yaw0 = math.radians(j["yaw_deg"])

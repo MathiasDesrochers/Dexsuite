@@ -13,7 +13,8 @@ Why this shape (S1b, measured in MuJoCo on the collision model, ``~/edwin-coord/
   about 70 mm below the slot. So the tower stands on a 65 mm stand (a fixed wooden block) and is turned 45 deg: the
   blocks point at the table's corners, where no riser is, and every arm can push from its side of the tower.
 - The pull: an arm on the far side grips the 40-57 mm that stick out (top-down, across the block, the palm and the
-  D435i clear of the tower), with the gripper's torque capped low so the closing jaw doesn't roll the block, and
+  D435i clear of the tower), gripping its upper part with the gripper's torque capped low so the closing jaws don't
+  pitch or roll the block, and
   draws the block out along its axis, then sets it down on the table beside the stand. The weld that holds a gripped
   piece while carrying (scenes.weld) is used after the real grasp (both jaws touching), as in the other scenes.
 - Feel: the push and the pull go in steps of 3-4 mm and watch the other blocks; if they move more than 1.2 mm in one
@@ -48,6 +49,7 @@ PUSH_WANT = 0.036        # m: how far the hook pushes a block through: just shor
                          # drags the tower: measured with 50-58 mm pushes)
 FEEL_JUMP = 0.0012       # m: the tower moving more than this during one 3-4 mm step of a push or pull = tight block
 FEEL_TOL = 0.006         # m: ... or more than this in all (a loose block's push moves it 2-3 mm, measured)
+PULL_JUMP = float(os.environ.get("JENGA_PULL_JUMP", FEEL_JUMP))   # m: the same for one 4-5 mm step of the pull
 FEEL_STEP = 1            # planned points (3-4 mm) between two looks at the tower
 PUSH_ENOUGH = 0.030      # m: a push stopped by the feel after this much travel still leaves enough sticking out
 BACK_OFF = 0.025         # m: the hook's tip waits this far in front of the end face before and after the push
@@ -642,9 +644,16 @@ PULL_SIDE_GAP = 0.001   # m: the fixed jaw comes down this close to the block's 
                         # makes the closing jaw shove the half-pulled block sideways and twist the layers above)
 
 
+# m: the jaw tips this far over the block's bottom when gripping a half-pushed block: with 4 mm (as for loose pieces)
+# the closing jaws pitch it 0.6 deg, its inner end touches the layer above and the pull drags the tower 1.5-2.5 mm a
+# step (the leaning tower: 0 of 4 pulls); with 8 mm, 3 of 3 (measured)
+PULL_TIP = float(os.environ.get("JENGA_PULL_TIP", 0.008))
+
+
 def pull_lp(w, h):
     lp = so101.grasp_local_point(w, h)
     lp[0] += PULL_SIDE_GAP - so101.FIXED_SIDE_GAP
+    lp[2] += PULL_TIP - so101.TIP_CLEARANCE
     return lp
 
 
@@ -731,8 +740,8 @@ def pull(t, arm_id, pid, d):
         ok, why = _follow(arm, chunk, dist * len(chunk) / max(n_, 1), 0.02)
         m_now = tower_motion(t, snap)[0]
         jump, m_prev = m_now - m_prev, m_now
-        if not ok or jump > FEEL_JUMP or m_now > FEEL_TOL:
-            if jump > FEEL_JUMP or m_now > FEEL_TOL:
+        if not ok or jump > PULL_JUMP or m_now > FEEL_TOL:
+            if jump > PULL_JUMP or m_now > FEEL_TOL:
                 tight, ok = True, False
                 why = f"{pid} drags the tower ({m_now*1000:.1f} mm): let go"
             break
