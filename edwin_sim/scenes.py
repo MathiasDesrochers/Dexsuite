@@ -568,8 +568,8 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True):
         for h, zc in enumerate((None, 0.10, 0.15)):
             if zc is not None and zc <= max(a0[2], a1[2]) + 0.01:
                 continue
-            for k, (bump, keep) in enumerate(ARC_VARIANTS):
-                pts = _arc_points(arm, a0, a1, bump, keep)
+            for k, (bump, keep, r_in) in enumerate(ARC_VARIANTS):
+                pts = _arc_points(arm, a0, a1, bump, keep, r_in)
                 if zc is not None:
                     pts = _lift_to(pts, lambda x, y, zc=zc: zc)
                 if zreq is not None:
@@ -591,10 +591,12 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True):
 
 
 # ---------------------------------------------------------------------- carries around the arm's own pan axis
-# (bump, keep) of the arcs tried: the distance from the pan axis bulged out (or in) at mid-carry by ``bump``, and
-# kept ``keep`` from the other arms' pan axes (None: not kept)
-ARC_VARIANTS = ((0.0, CARRY_CLEAR), (0.0, 0.115), (0.0, 0.125), (-0.03, CARRY_CLEAR), (0.03, CARRY_CLEAR),
-                (0.0, None), (0.03, None), (-0.03, None))
+# (bump, keep, r_in) of the arcs tried: the distance from the pan axis bulged out (or in) at mid-carry by ``bump``,
+# kept ``keep`` from the other arms' pan axes (None: not kept); ``r_in``: retract to this distance from the axis
+# first, swing there, then reach out (None: radius and angle change together)
+ARC_VARIANTS = ((0.0, CARRY_CLEAR, None), (0.0, 0.115, None), (0.0, 0.125, None), (-0.03, CARRY_CLEAR, None),
+                (0.03, CARRY_CLEAR, None), (0.0, None, None), (0.03, None, None), (-0.03, None, None),
+                (0.0, CARRY_CLEAR, 0.15), (0.0, CARRY_CLEAR, 0.12), (0.0, CARRY_CLEAR, 0.18))
 ARC_STEP = 0.02                         # m between the arc's waypoints
 
 
@@ -605,23 +607,38 @@ def _polar(arm, p):
     return float(np.linalg.norm(v)), math.atan2(f[0] * v[1] - f[1] * v[0], float(f @ v))
 
 
-def _arc_points(arm, a0, a1, bump=0.0, keep=None):
+def _arc_points(arm, a0, a1, bump=0.0, keep=None, r_in=None):
     """Waypoints from a0 to a1 swinging about the arm's own pan axis: the angle (measured from the arm's forward
     direction, so the swing never goes behind the arm) and the distance from the axis (plus ``bump`` sin(pi s))
-    go linearly, the height too; with ``keep``, pulled in toward the axis where they would come nearer than
-    ``keep`` to another arm's pan axis."""
+    go linearly, the height too; with ``r_in``, the distance goes to ``r_in`` first (angle held), the swing
+    happens there, then it goes to the end's; with ``keep``, pulled in toward the axis where they would come
+    nearer than ``keep`` to another arm's pan axis."""
     pax = arm.pan_axis()
     f = -np.asarray(L.ARM_DIRS[arm.id], float)
     fa = math.atan2(f[1], f[0])
     r0, t0 = _polar(arm, a0)
     r1, t1 = _polar(arm, a1)
-    length = abs(t1 - t0) * max(r0, r1) + abs(r1 - r0) + abs(a1[2] - a0[2]) + abs(bump)
+    if r_in is None:
+        length = abs(t1 - t0) * max(r0, r1) + abs(r1 - r0) + abs(a1[2] - a0[2]) + abs(bump)
+        e1 = e2 = None
+    else:
+        l1, l2, l3 = abs(r0 - r_in), abs(t1 - t0) * r_in, abs(r1 - r_in)
+        length = l1 + l2 + l3 + abs(a1[2] - a0[2])
+        tot = max(l1 + l2 + l3, 1e-9)
+        e1, e2 = l1 / tot, (l1 + l2) / tot
     n = max(2, int(math.ceil(length / ARC_STEP)))
     axes = L.other_axes(arm.id)
     pts = []
     for s in np.linspace(0.0, 1.0, n + 1):
-        rr = r0 + s * (r1 - r0) + bump * math.sin(math.pi * s)
-        th = fa + t0 + s * (t1 - t0)
+        if r_in is None:
+            rr = r0 + s * (r1 - r0) + bump * math.sin(math.pi * s)
+            th = fa + t0 + s * (t1 - t0)
+        elif s <= e1:
+            rr, th = r0 + (r_in - r0) * (s / max(e1, 1e-9)), fa + t0
+        elif s <= e2:
+            rr, th = r_in, fa + t0 + (t1 - t0) * ((s - e1) / max(e2 - e1, 1e-9))
+        else:
+            rr, th = r_in + (r1 - r_in) * ((s - e2) / max(1.0 - e2, 1e-9)), fa + t1
         u = np.array([math.cos(th), math.sin(th)])
         if keep:
             # inside a neighbour's keep-out circle: come in along the radius to its edge (the neighbours stand
