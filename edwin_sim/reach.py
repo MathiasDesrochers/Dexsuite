@@ -6,8 +6,8 @@
 Reachable means (1) IK converges at the approach (safe height) and grasp poses within joint limits, for some
 allowed gripper yaw, AND (2) a scripted pick-and-place there actually succeeds in sim. Part (2) runs for the
 places an arm must reach: every board place (the arm brings one of its own pieces there and takes it back) and
-the arm's own supply slots (the pieces go back to the next free slot, so each slot is used). Another arm's
-supply slots get the IK part only, marked so.
+the arm's own supply slots (each a source and a destination). Every test starts from the scene as built
+(``Table.reset``), so one failure never spoils the next. Another arm's supply slots get the IK part only, marked so.
 
 Outputs per scene (``--merge``): ``reach/<scene>.json`` (read by Table to refuse unreachable moves),
 ``reach/<scene>.csv``, ``reach/<scene>.md`` and a top-down image ``shots/<scene>/reach_top.png`` where each
@@ -63,14 +63,32 @@ def ik_check(t, arm_id, place_id):
     return False, f"no top-down IK ({d*100:.1f} cm from the pan axis)"
 
 
-def sim_check_arm(t, arm_id, log=print):
-    """Pick-and-place tests for one arm: each board place there and back, using the arm's own pieces and slots."""
+def _slot_result(rows, slot, ok, why, err=None):
+    """A slot is reachable once any test picked from it or put into it; its failures are kept until then."""
+    r = rows.get(slot)
+    if r is not None and r["sim"]:
+        return
+    if ok:
+        rows[slot] = {"sim": True, "why": "", "error_m": err}
+    elif r is None:
+        rows[slot] = {"sim": False, "why": why, "error_m": err}
+
+
+def sim_check_arm(t, arm_id, log=None, places=None):
+    """Pick-and-place tests for one arm, each from the scene as built (``Table.reset``), so a failure never
+    spoils the next test: each board place there (from one of the arm's slots) and back (to another of its slots,
+    turning through them so every slot is a source and a destination). Connect Four: a disc into the column."""
+    log = log or (lambda *a: print(*a, flush=True))
     rows = {}
     own_slots = [pid for pid, pl in t.places.items() if pl.kind == "slot" and pl.owner == arm_id]
     board = [pid for pid, pl in t.places.items() if pl.kind in BOARD_KINDS]
-    mine = [pid for pid, p in t.pieces.items() if p.owner == arm_id and p.movable]
+    if places:
+        board = [b for b in board if b in places]
+    t.reset()
+    mine = [pid for pid, p in t.pieces.items() if p.owner == arm_id and p.movable and t.piece_place(pid) in own_slots]
     if not mine:
         return rows
+    empty0 = [s for s in own_slots if t.occupant(s) is None]
     k = 0
     for plid in board:
         pl = t.places[plid]
@@ -81,52 +99,51 @@ def sim_check_arm(t, arm_id, log=print):
         if not ok_ik:
             rows[plid] = {"sim": False, "why": "IK: " + why}
             continue
-        # a piece of ours that is on one of our slots
-        piece = next((pid for pid in mine if t.piece_place(pid) in own_slots), None)
-        if piece is None:
-            rows[plid] = {"sim": None, "why": "no piece of this arm left on its slots"}
-            continue
+        t.reset()
+        piece = mine[k % len(mine)]
         src = t.piece_place(piece)
+        # back to: an empty slot at the start if any (turning through them), else the slot it came from
+        back = empty0[k % len(empty0)] if empty0 else src
+        k += 1
         t0 = time.time()
         r1 = t.do_move(arm_id, piece, plid)
+        _slot_result(rows, src, r1["ok"], "picked from: " + r1["reason"])
         if pl.kind == "column":
             ok = r1["ok"]
             rows[plid] = {"sim": ok, "why": "" if ok else r1["reason"], "error_m": r1.get("error_m")}
-            log(f"arm {arm_id} {piece} -> {plid}: {r1['ok']} {r1['reason']} ({time.time()-t0:.0f} s)")
-            # the disc stays in the rack; use the next piece next time
-            mine = [m for m in mine if m != piece]
+            log(f"arm {arm_id} {piece} {src} -> {plid}: {r1['ok']} {r1['reason']} ({time.time()-t0:.0f} s)")
             continue
-        # back to the next free slot of ours (so every slot gets used)
-        free = [s for s in own_slots[k:] + own_slots[:k] if t.occupant(s) is None]
-        k = (k + 1) % len(own_slots)
-        back = free[0] if free else src
         r2 = t.do_move(arm_id, piece, back) if r1["ok"] else {"ok": False, "reason": "not run"}
         ok = bool(r1["ok"] and r2["ok"])
         why = "" if ok else ("there: " + r1["reason"] if not r1["ok"] else "back: " + r2["reason"])
-        rows[plid] = {"sim": ok, "why": why, "error_m": r1.get("error_m")}
-        rows.setdefault(back, {"sim": r2["ok"], "why": "" if r2["ok"] else r2["reason"], "error_m": r2.get("error_m")})
-        if r2["ok"]:
-            rows[back] = {"sim": True, "why": "", "error_m": r2.get("error_m")}
+        rows[plid] = {"sim": ok, "why": why, "error_m": r1.get("error_m"),
+                      "back_error_m": r2.get("error_m")}
+        if r1["ok"]:
+            _slot_result(rows, back, r2["ok"], "put into: " + r2["reason"], r2.get("error_m"))
         log(f"arm {arm_id} {piece} {src} -> {plid} -> {back}: {r1['ok']} {r2['ok']} {why} ({time.time()-t0:.0f} s)")
-        if not r1["ok"] or not r2["ok"]:
-            # put things straight for the next test: a piece left off its slot stays where it fell
-            mine = [m for m in mine if t.piece_place(m) in own_slots] or mine
-    # own slots never used as a destination: test by moving a piece into each from wherever it sits
-    for s in own_slots:
-        if s in rows:
-            continue
-        piece = next((pid for pid in mine if t.piece_place(pid) in own_slots and t.piece_place(pid) != s), None)
-        if piece is None or t.occupant(s) is not None:
-            rows[s] = {"sim": None, "why": "slot holds a piece at the start; picking from it is tested"
-                       if t.occupant(s) is not None else "no piece to test with"}
-            continue
-        r = t.do_move(arm_id, piece, s)
-        rows[s] = {"sim": r["ok"], "why": "" if r["ok"] else r["reason"], "error_m": r.get("error_m")}
-        log(f"arm {arm_id} {piece} -> slot {s}: {r['ok']} {r['reason']}")
+    # own slots no test has used yet: move a piece into each (empty at the start) or out of it
+    if places is None:
+        for s in own_slots:
+            if s in rows and rows[s]["sim"]:
+                continue
+            t.reset()
+            if t.occupant(s) is None:
+                piece = mine[k % len(mine)]
+                k += 1
+                r = t.do_move(arm_id, piece, s)
+                _slot_result(rows, s, r["ok"], "put into: " + r["reason"], r.get("error_m"))
+            else:
+                piece = t.occupant(s)
+                tgt = empty0[0] if empty0 else None
+                if tgt is None:
+                    continue
+                r = t.do_move(arm_id, piece, tgt)
+                _slot_result(rows, s, r["ok"], "picked from: " + r["reason"])
+            log(f"arm {arm_id} {piece} slot test {s}: {r['ok']} {r['reason']}")
     return rows
 
 
-def run_arm(scene, arm_id, out, seed=0, config=None):
+def run_arm(scene, arm_id, out, seed=0, config=None, places=None):
     from edwin_sim.scene import Table
 
     t = Table.build(scene, seed=seed, cameras=False, **(config or {}))
@@ -137,7 +154,7 @@ def run_arm(scene, arm_id, out, seed=0, config=None):
             continue
         ok, why = ik_check(t, arm_id, plid)
         res["ik"][plid] = {"ok": ok, "why": why}
-    res["sim"] = sim_check_arm(t, arm_id)
+    res["sim"] = sim_check_arm(t, arm_id, places=places)
     res["log"] = t.log
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     json.dump(res, open(out, "w"), indent=1)
@@ -256,6 +273,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--config", default="{}")
     ap.add_argument("--merge", nargs="*")
+    ap.add_argument("--places", default=None, help="comma list: test only these board places (a quick re-test)")
     ap.add_argument("--shots", default=os.path.expanduser("~/edwin-coord/shots"))
     a = ap.parse_args()
     if a.merge:
@@ -264,7 +282,8 @@ def main():
         n = sum(1 for r in rows if r["reachable"])
         print(json.dumps({"scene": a.scene, "rows": len(rows), "reachable": n}))
     else:
-        run_arm(a.scene, a.arm, a.out, config=json.loads(a.config))
+        run_arm(a.scene, a.arm, a.out, config=json.loads(a.config),
+                places=a.places.split(",") if a.places else None)
 
 
 if __name__ == "__main__":

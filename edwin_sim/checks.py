@@ -6,6 +6,10 @@ Writes ``calls.jsonl`` (the moves, replayable with ``python -m edwin_sim.run``),
 move: ok, reason, placement error, sim time) and ``summary.json`` (success rate per arm, every failure with its
 cause). A move is drawn as: a random arm, a random free piece on a place that arm reaches, a random free place
 that arm reaches (the board, or its own empty supply slots).
+
+After a failed move the scene goes back to as built (``Table.reset``), so one failure is counted once and never
+spoils the moves after it; the reset is written in the results. When no arm has a move left (Connect Four: every
+disc in the rack), the round ends and the scene is reset too.
 """
 
 from __future__ import annotations
@@ -77,12 +81,23 @@ def main():
     t0 = time.time()
     done = 0
     tries = 0
+    idle = 0
+    rounds = 1
+    resets = 0
     while done < a.n and tries < a.n * 5:
         tries += 1
         arm = rng.choice(sorted(t.arms))
         c = candidates(t, arm, rng)
         if c is None:
+            idle += 1
+            if idle >= 12:      # no arm found a move 12 times running: the round is over
+                t.reset()
+                rounds += 1
+                idle = 0
+                fr.write(json.dumps({"reset": "end of round", "after": done}) + "
+")
             continue
+        idle = 0
         pid, to = c
         call = {"arm": arm, "piece": pid, "to": to}
         fc.write(json.dumps(call) + "\n")
@@ -99,11 +114,17 @@ def main():
         if not r["ok"]:
             fails.append(rec)
         print(json.dumps(rec), flush=True)
+        if not r["ok"] and r.get("moved", True):
+            t.reset()
+            resets += 1
+            fr.write(json.dumps({"reset": "after a failure", "after": done}) + "
+")
     errs = [x["error_m"] for x in t.log if x.get("error_m") is not None and x["ok"]]
     summary = {"scene": a.scene, "seed": a.seed, "config": json.loads(a.config), "n": done,
                "ok": sum(s["ok"] for s in stats.values()), "per_arm": stats,
                "placement_error_mm": {"mean": round(1000 * sum(errs) / len(errs), 2) if errs else None,
                                       "max": round(1000 * max(errs), 2) if errs else None},
+               "rounds": rounds, "resets_after_failure": resets,
                "failures": fails, "wall_s": round(time.time() - t0, 1)}
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     print(json.dumps({k: v for k, v in summary.items() if k != "failures"}))

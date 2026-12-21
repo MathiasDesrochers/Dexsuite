@@ -66,6 +66,21 @@ class World:
         self.t = 0
         self.recorders: list = []   # callables run every step (clip recording)
         self.watchers: list = []    # callables run every step (failure watch)
+        self.names: dict = {}       # entity idx -> name ("table", "riser 2", "arm 3", a piece id), for contact reports
+
+    def touching(self, ent) -> list:
+        """What ``ent`` touches after the last step, as 'its link - the other thing (its link)' lines."""
+        ct = ent.get_contacts()
+        links = self.scene.rigid_solver.links
+        out = set()
+        for la, lb in zip(ct["link_a"].cpu().numpy().reshape(-1), ct["link_b"].cpu().numpy().reshape(-1)):
+            A, B = links[int(la)], links[int(lb)]
+            mine, other = (A, B) if A.entity.idx == ent.idx else (B, A)
+            oname = self.names.get(other.entity.idx, f"entity {other.entity.idx}")
+            if oname.startswith("arm "):
+                oname += f" ({other.name})"
+            out.add(f"{mine.name} - {oname}")
+        return sorted(out)
 
     def step(self, n: int = 1):
         for _ in range(n):

@@ -63,7 +63,7 @@ def tower_motion(t, snap):
 POKE_OPEN = 1.0     # rad: the moving jaw swung up and aside, out of the tower's way
 
 
-def poke(t, arm_id, pid, depth=0.040, tilts=(60, 50, 40, 30, 20)):
+def poke(t, arm_id, pid, depth=0.040, tilts=(30, 20, 40, 50, 60)):
     """Push block ``pid`` along its axis from arm ``arm_id``'s side. Returns dict with the block's travel."""
     arm = t.arms[arm_id]
     p = t.pieces[pid]
@@ -76,12 +76,13 @@ def poke(t, arm_id, pid, depth=0.040, tilts=(60, 50, 40, 30, 20)):
     az = math.atan2(d[1], d[0])
     before = {a: x.q() for a, x in t.arms.items()}
     plan = None
+    # Two ways to hold the gripper: the closing axis along the push, the fixed jaw on the tower's side (the only one
+    # with IK solutions: 20-30 deg of tilt, every layer; scratch/jprobe.py), then across the push (none found).
+    variants = [(az + math.pi, np.array([-0.014, 0.0, so101.TIP_Z + 0.004]))]
+    variants += [(az + sgn * math.pi / 2, np.array([-0.014, -0.0075 * sgn, so101.TIP_Z + 0.004])) for sgn in (1, -1)]
     for tilt in tilts:
-        for sgn in (1, -1):
-            yaw = az + sgn * math.pi / 2                     # closing axis across the push
+        for yaw, lp in variants:
             quat = so101.quat_tilted(yaw, math.radians(tilt), az)
-            # the fixed jaw's tip, its face toward the push (gripper -y faces +d when sgn = 1)
-            lp = np.array([-0.014, -0.0075 * sgn, so101.TIP_Z + 0.004])
             start = np.r_[face - d * 0.012, pos0[2]]
             end = np.r_[face + d * depth, pos0[2]]
             q0, ok, pe, re = arm.ik(start, yaw, lp, init_q=arm.ready_q(0.0), quat=quat)
@@ -274,24 +275,13 @@ def take_out(t, arm_id, pid):
 
 # ---------------------------------------------------------------------- scripted takes
 def reset_tower(t):
-    for pid, (pos, quat) in t._initial.items():
-        p = t.pieces[pid]
-        p.ent.set_pos(np.asarray(pos))
-        p.ent.set_quat(np.asarray(quat))
-        p.out = False
-    for a, arm in t.arms.items():
-        arm.ent.set_dofs_position(arm.home)
-        arm.ent.control_dofs_position(arm.home)
-        arm.target = arm.home.copy()
-    scenes.unweld(t)
-    t.world.step(80)
+    t.reset(80)
 
 
 def run_takes(scene="jenga", out=None, layers=None):
     from edwin_sim.scene import Table
 
     t = Table.build(scene, cameras=False)
-    t._initial = {pid: p.pose() for pid, p in t.pieces.items()}
     n = t.config["jenga"]["layers"]
     layers = layers or list(range(1, n - 1))   # every layer but the bottom and the top
     rows = []
@@ -332,15 +322,54 @@ def run_takes(scene="jenga", out=None, layers=None):
     return summ
 
 
+def run_tops(scene="jenga", out=None, block="L6b"):
+    """The second half on its own: a block lying on the table in front of each arm (moved there by hand, a test
+    set-up: the middle block of layer 6, whose removal leaves the tower standing) put on top by that arm, in each
+    of the 3 top slots. Says whether an arm could finish a take if the take-out worked."""
+    from edwin_sim.scene import Table
+
+    t = Table.build(scene, cameras=False)
+    p = t.pieces[block]
+    rows = []
+    t0 = time.time()
+    for arm_id in sorted(t.arms):
+        for slot in range(3):
+            t.reset(60)
+            xy = L.arm_frame(arm_id, 0.085, 0.0)
+            f = -np.array(L.ARM_DIRS[arm_id])
+            yaw = math.atan2(f[1], f[0]) + math.pi / 2      # the block's long axis across the arm's reach
+            p.ent.set_pos(np.r_[xy, p.size[2] / 2 + 5e-4])
+            p.ent.set_quat(np.array([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)]))
+            t.world.step(40)
+            snap = tower_snapshot(t, exclude=block)
+            p.out = True
+            r = put_on_top(t, arm_id, block, slot)
+            moved, _ = tower_motion(t, snap)
+            row = {"arm": arm_id, "slot": slot, "ok": bool(r["ok"]), "reason": r["reason"],
+                   "error_m": r.get("error_m"), "tower_moved_m": round(moved, 4)}
+            print(json.dumps(row), flush=True)
+            rows.append(row)
+    summ = {"scene": scene, "tries": len(rows), "ok": sum(r["ok"] for r in rows), "rows": rows,
+            "wall_s": round(time.time() - t0, 1)}
+    if out:
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        json.dump(summ, open(out, "w"), indent=1)
+    print(json.dumps({k: v for k, v in summ.items() if k != "rows"}))
+    return summ
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--takes", action="store_true")
+    ap.add_argument("--tops", action="store_true")
     ap.add_argument("--scene", default="jenga")
     ap.add_argument("--layers", default=None, help="comma list of 0-based layers")
     ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/jenga/takes.json"))
     a = ap.parse_args()
     if a.takes:
         run_takes(a.scene, a.out, [int(x) for x in a.layers.split(",")] if a.layers else None)
+    if a.tops:
+        run_tops(a.scene, a.out.replace("takes", "tops"))
 
 
 if __name__ == "__main__":

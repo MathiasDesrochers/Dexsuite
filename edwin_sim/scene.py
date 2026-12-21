@@ -73,22 +73,30 @@ class Table:
         gs = t.world.gs
         sc = t.world.scene
         # table and risers
-        sc.add_entity(gs.morphs.Plane(), surface=gs.surfaces.Default(color=(0.32, 0.33, 0.35)))
-        sc.add_entity(gs.morphs.Box(size=(L.TABLE_SIZE, L.TABLE_SIZE, L.TABLE_THICK), pos=(0, 0, -L.TABLE_THICK / 2),
-                                    fixed=True), surface=gs.surfaces.Default(color=(0.86, 0.84, 0.80)))
+        names = t.world.names
+        e = sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=(0.32, 0.33, 0.35)))
+        names[e.idx] = "floor"
+        e = sc.add_entity(gs.morphs.Box(size=(L.TABLE_SIZE, L.TABLE_SIZE, L.TABLE_THICK), pos=(0, 0, -L.TABLE_THICK / 2),
+                                        fixed=True), surface=gs.surfaces.Default(color=(0.86, 0.84, 0.80)))
+        names[e.idx] = "table"
         # the floor plane sits under the table's underside
         for a in L.ARM_DIRS:
             rp, rs = L.riser_pose(a)
-            sc.add_entity(gs.morphs.Box(size=rs, pos=tuple(rp), fixed=True),
-                          surface=gs.surfaces.Default(color=(0.35, 0.36, 0.40)))
+            e = sc.add_entity(gs.morphs.Box(size=rs, pos=tuple(rp), fixed=True),
+                              surface=gs.surfaces.Default(color=(0.35, 0.36, 0.40)))
+            names[e.idx] = f"riser {a}"
         ents = {}
         for a in L.ARM_DIRS:
             bp, by = L.arm_base_pose(a)
             ents[a] = sc.add_entity(gs.morphs.MJCF(file=so101.model_path(), pos=tuple(bp),
                                                    euler=(0.0, 0.0, math.degrees(by))))
+            names[ents[a].idx] = f"arm {a}"
+        n_before = len(sc.entities)
         # the game: places and pieces
         builder = getattr(scenes, "build_" + scenes.BUILDERS[name])
         builder(t, gs, sc, **config)
+        for e in sc.entities[n_before:]:     # the game's fixed parts (rack, chocks, tiles' markers): one name
+            names.setdefault(e.idx, "the " + t.name + " fixture")
         # cameras
         if cameras:
             # high and steep so arm 1's upright home body doesn't hide the board; arm 1 at the image's bottom edge
@@ -119,8 +127,30 @@ class Table:
                 t.cams[f"wrist{a}"].attach(e.get_link("wrist_d435i"), T)
         scenes.after_build(t)
         t.world.step(60)
+        t._initial = {pid: p.pose() for pid, p in t.pieces.items()}
         t._load_reach()
         return t
+
+    def reset(self, settle: int = 40):
+        """Every piece back where the build left it and every arm at home, velocities zero: the scene as built,
+        without rebuilding it (used between reach tests, check rounds and Jenga takes)."""
+        from edwin_sim import scenes
+
+        scenes.unweld(self)
+        for a, arm in self.arms.items():
+            arm.ent.set_dofs_position(arm.home)
+            arm.ent.zero_all_dofs_velocity()
+            arm.ent.control_dofs_position(arm.home)
+            arm.target = arm.home.copy()
+        for pid, (pos, quat) in self._initial.items():
+            p = self.pieces[pid]
+            if not p.movable:
+                continue
+            p.ent.set_pos(np.asarray(pos))
+            p.ent.set_quat(np.asarray(quat))
+            p.ent.zero_all_dofs_velocity()
+            p.out = False
+        self.world.step(settle)
 
     def _load_reach(self):
         path = os.path.join(os.path.dirname(__file__), "reach", f"{self.name}.json")
@@ -140,6 +170,7 @@ class Table:
         ent = sc.add_entity(morph, material=gs.materials.Rigid(rho=rho, friction=friction),
                             surface=gs.surfaces.Default(color=col))
         p = Piece(pid, kind, color, size, ent, owner, team, movable)
+        self.world.names[ent.idx] = pid
         self.pieces[pid] = p
         return p
 

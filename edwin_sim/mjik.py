@@ -113,3 +113,86 @@ class SO101IK:
             if pe < tol_pos * 5 and re < tol_rot * 5:
                 break
         return best
+
+
+class SceneCheck:
+    """Collision check of one arm's joint pose against the fixed scene, in MuJoCo on the same collision shapes
+    Genesis uses (meshes as convex hulls, the jaw and D435i boxes): the four risers, the table top and the other
+    three arms standing at home (whole SO-101 models attached at their base poses). Built in this arm's base frame.
+    Pieces, the Connect Four rack and the Jenga tower are not in it.
+
+    ``hits(q6)`` -> list of 'link - obstacle' for every contact between this arm and an obstacle closer than the
+    obstacle's margin (risers and the other arms 3 mm; the table only when a geom goes 0.5 mm into it).
+    """
+
+    MARGIN = 0.003
+
+    def __init__(self, model_path, joint_names, base_pos, base_yaw, risers, table, other_arms, home_q):
+        import mujoco
+
+        self.mj = mujoco
+        base_pos = np.asarray(base_pos, float)
+        c, s = math.cos(-base_yaw), math.sin(-base_yaw)
+        Rinv = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        qyaw = [math.cos(-base_yaw / 2), 0.0, 0.0, math.sin(-base_yaw / 2)]
+        spec = mujoco.MjSpec.from_file(model_path)
+        wb = spec.worldbody
+
+        def add(name, pos_w, half, margin):
+            g = wb.add_geom()
+            g.name = name
+            g.type = mujoco.mjtGeom.mjGEOM_BOX
+            g.size = list(half)
+            g.pos = list(Rinv @ (np.asarray(pos_w, float) - base_pos))
+            g.quat = list(qyaw)
+            g.margin = margin
+            g.contype = 1
+            g.conaffinity = 1
+            g.group = 4
+
+        for k, (center, half) in risers.items():
+            add(f"riser {k}", center, half, self.MARGIN)
+        add("table", table[0], table[1], 0.0)
+        for a, (bp, by) in other_arms.items():
+            child = mujoco.MjSpec.from_file(model_path)
+            rel = by - base_yaw
+            fr = wb.add_frame(pos=list(Rinv @ (np.asarray(bp, float) - base_pos)),
+                              quat=[math.cos(rel / 2), 0.0, 0.0, math.sin(rel / 2)])
+            fr.attach_body(child.worldbody.first_body(), f"o{a}_", "")
+        self.m = spec.compile()
+        self.d = mujoco.MjData(self.m)
+        jn = [self.m.joint(i).name for i in range(self.m.njnt)]
+        self.qadr = [self.m.jnt_qposadr[jn.index(n)] for n in joint_names[:6]]
+        for a in other_arms:
+            for k, n in enumerate(joint_names[:6]):
+                self.d.qpos[self.m.jnt_qposadr[jn.index(f"o{a}_{n}")]] = home_q[k]
+        self.m.geom_margin[:] = np.where(self.m.geom_margin > 0, self.m.geom_margin, 0.0)
+        self.label = {}      # geom -> obstacle label, or None for this arm's own geoms
+        for gi in range(self.m.ngeom):
+            nm = self.m.geom(gi).name
+            body = self.m.body(self.m.geom_bodyid[gi]).name
+            if nm.startswith(("riser ", "table")):
+                self.label[gi] = nm
+            elif body.startswith("o") and "_" in body and body[1:body.index("_")].isdigit():
+                self.label[gi] = f"arm {body[1:body.index('_')]}"
+                self.m.geom_margin[gi] = self.MARGIN
+            else:
+                self.label[gi] = None
+
+    def hits(self, q6):
+        m, d = self.m, self.d
+        for k, a in enumerate(self.qadr):
+            d.qpos[a] = q6[k]
+        self.mj.mj_fwdPosition(m, d)
+        out = set()
+        for i in range(d.ncon):
+            c = d.contact[i]
+            g1, g2 = int(c.geom1), int(c.geom2)
+            l1, l2 = self.label[g1], self.label[g2]
+            if (l1 is None) == (l2 is None):
+                continue
+            go, gr = (g1, g2) if l1 is not None else (g2, g1)
+            if self.label[go] == "table" and c.dist > -0.0005:
+                continue
+            out.add(f"{m.body(m.geom_bodyid[gr]).name} - {self.label[go]}")
+        return sorted(out)

@@ -193,6 +193,23 @@ class Arm:
         ok = pe < tol_pos and re < tol_rot and inside
         return qs, ok, pe, re
 
+    def hits(self, q):
+        """What the arm at joint pose ``q`` (6,) would hit in the fixed scene (mjik.SceneCheck): [] if nothing."""
+        if getattr(self, "_scene_check", None) is None:
+            from edwin_sim import layout as L
+            from edwin_sim.mjik import SceneCheck
+
+            risers = {}
+            for a in L.ARM_DIRS:
+                c, size = L.riser_pose(a)
+                risers[a] = (np.asarray(c), np.asarray(size) / 2.0)
+            table = (np.array([0.0, 0.0, -L.TABLE_THICK / 2]), np.array([L.TABLE_SIZE / 2, L.TABLE_SIZE / 2,
+                                                                         L.TABLE_THICK / 2]))
+            others = {a: L.arm_base_pose(a) for a in L.ARM_DIRS if a != self.id}
+            self._scene_check = SceneCheck(model_path(), JOINTS, self.base_pos, self.base_yaw, risers, table, others,
+                                           self.home)
+        return self._scene_check.hits(np.asarray(q, float))
+
     def _seeds(self, init_q):
         yield np.asarray(init_q, dtype=np.float64)
         h = self.home.copy()
@@ -223,9 +240,11 @@ class Arm:
         duration = max(min_time, 1.875 * d / speed)
         self._drive(q_from, q_to, duration, settle)
 
-    def plan_line(self, p_from, p_to, yaw, local_point, step=0.01, yaw_to=None, q_start=None, quat=None):
+    def plan_line(self, p_from, p_to, yaw, local_point, step=0.01, yaw_to=None, q_start=None, quat=None,
+                  check=True):
         """IK points of a straight line of ``local_point`` (fingers down; yaw turning from ``yaw`` to ``yaw_to``).
 
+        Every point is checked against the fixed scene (``hits``) unless ``check`` is false.
         Returns (qs list or None, reason).
         """
         p_from, p_to = np.asarray(p_from, float), np.asarray(p_to, float)
@@ -241,6 +260,10 @@ class Arm:
                 return None, f"IK failed at {np.round(p, 3).tolist()} (pos err {pe*1000:.1f} mm, rot err {re:.3f} rad)"
             if np.max(np.abs(q[:5] - q_prev[:5])) > 0.6:
                 return None, "IK jumped branches on the line"
+            if check:
+                hit = self.hits(q)
+                if hit:
+                    return None, f"the arm would hit {', '.join(hit)} at {np.round(p, 3).tolist()}"
             qs.append(q)
             q_prev = q
         return qs, ""
@@ -276,8 +299,15 @@ class Arm:
         self.follow(qs, max(dist, dyaw * 0.05), speed)
         err = float(np.max(np.abs(self.q()[:5] - self.target[:5])))
         if err > 0.08:
-            return False, f"blocked on the way ({err:.2f} rad off the commanded joints)"
+            hit = self.touching()
+            return False, (f"blocked on the way ({err:.2f} rad off the commanded joints"
+                           + (f"; touching {', '.join(hit)}" if hit else "") + ")")
         return True, ""
+
+    def touching(self) -> list:
+        """What this arm touches now (World.touching): one line per link and the thing it touches."""
+        f = getattr(self.world, "touching", None)
+        return f(self.ent) if f is not None else []
 
     def set_gripper(self, g: float, duration: float = 0.4, settle: float = 0.2):
         q_to = self.target.copy()
@@ -323,26 +353,32 @@ class Arm:
 
     def go_to(self, point, yaw, local_point, speed: float = 1.3):
         """From home (or ready) to ``local_point`` at ``point`` (fingers down, closing axis ``yaw``): unfold to
-        ready, turn the pan toward the point, then a straight line in the arm's own vertical plane.
+        ready, turn the pan toward the point, then a straight line in the arm's own vertical plane. The line (or, if
+        it has no IK, a joint move) is planned and checked against the fixed scene before anything moves.
 
-        Returns (ok, reason)."""
+        Returns (ok, reason); not ok means the arm did not move."""
         q_t, ok, pe, re = self.ik(point, yaw, local_point, init_q=self.ready_q(0.0))
         if not ok:
             return False, f"IK at {np.round(point, 3).tolist()} ({pe*1000:.1f} mm)"
+        qr = self.ready_q(q_t[0])
+        p0, R0 = self.fk_world(qr, local_point)
+        y0 = math.atan2(R0[1, 0], R0[0, 0])
+        qs, why = self.plan_line(p0, point, y0, local_point, step=0.012, yaw_to=yaw, q_start=qr)
+        if qs is None:
+            for f in np.linspace(0.0, 1.0, 25)[1:]:
+                hit = self.hits(qr + (q_t - qr) * f)
+                if hit:
+                    return False, f"{why}; a joint move there would hit {', '.join(hit)}"
         if self.at_home():
             self.move_q(self.unfold_q(), speed=speed)
             self.move_q(self.ready_q(0.0), speed=speed)
         else:
             self.move_q(self.ready_q(self.target[0]), speed=speed)
-        qr = self.ready_q(q_t[0])
         self.move_q(qr, speed=speed)
-        p0, R0 = self.fk_world(qr, local_point)
-        y0 = math.atan2(R0[1, 0], R0[0, 0])
-        qs, why = self.plan_line(p0, point, y0, local_point, step=0.012, yaw_to=yaw, q_start=qr)
         if qs is None:
-            self.move_q(q_t, speed=speed)       # fall back to a joint move
-            return True, ""
-        self.follow(qs, float(np.linalg.norm(np.asarray(point) - p0)), 0.12)
+            self.move_q(q_t, speed=speed)
+        else:
+            self.follow(qs, float(np.linalg.norm(np.asarray(point) - p0)), 0.12)
         return True, ""
 
     def come_back(self, local_point, speed: float = 1.3):
