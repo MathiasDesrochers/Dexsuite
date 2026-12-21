@@ -5,7 +5,8 @@
 
 Writes in ``--out``: ``still.png`` (the scene as built, 1280 x 720), ``frames/still_###.png`` (candidate stills
 every ``--still-every`` s of sim time, to pick a mid-move picture), ``top.png`` (straight down, after the moves),
-``detail_start.png`` and ``detail.png`` (a close-up before and after the moves, with ``--detail``),
+``detail_start.png`` and ``detail.png`` (a close-up before and after the moves, with ``--detail``), ``action_<k>.png``
+(move k's frame with the gripper lowest over its target),
 ``clip.mp4`` (1280 x 720, H.264), ``clip.gif`` (small) and ``result.json`` (each call's ok, reason, placement
 error, sim time). The moves are the same scripted ``do_move`` the LLMs will call: no LLM here.
 
@@ -153,10 +154,16 @@ def main():
                 gw = a.gif_width
                 gif_frames.append(cv2.resize(frame, (gw, int(gw * H / W)), interpolation=cv2.INTER_AREA))
 
+    act = {"arm": None, "xy": None, "best": None}    # per move: the frame where the gripper is lowest over the target
+
     def rec(k):
         if k % a.every:
             return
         img = tab.render("scene")
+        if act["arm"] is not None and act["xy"] is not None:
+            g = np.asarray(tab.arms[act["arm"]].grip_pose()[0], float)
+            if np.linalg.norm(g[:2] - act["xy"]) < 0.02 and (act["best"] is None or g[2] < act["best"][0]):
+                act["best"] = (float(g[2]), img)
         simt = tab.world.t * tab.world.dt
         if simt >= next_still[0]:
             imageio.imwrite(os.path.join(a.out, "frames", f"still_{still_k[0]:03d}.png"), img)
@@ -172,7 +179,12 @@ def main():
         team = next((k for k, v in tab.teams.items() if c["arm"] in v), None)
         who = f"arm {c['arm']}" + (f" (team {team})" if team and a.scene.startswith(("tictactoe", "connect4")) else "")
         st["line"] = (f"move {i + 1}/{len(calls)}: {who} takes {c['piece']}, puts it on {c['to']}", (255, 255, 255))
+        pl = tab.places.get(c["to"])
+        act.update(arm=c["arm"], xy=None if pl is None else np.asarray(pl.xy, float)[:2], best=None)
         r = api.do_move(c["arm"], c["piece"], c["to"])
+        if act["best"] is not None:
+            imageio.imwrite(os.path.join(a.out, f"action_{i + 1}.png"), act["best"][1])
+        act["arm"] = None
         err = tab.log[-1].get("error_m")
         res = {"call": c, "ok": r["ok"], "reason": r["reason"], "error_mm": None if err is None else round(err * 1000, 1),
                "sim_s": tab.log[-1].get("sim_s")}
