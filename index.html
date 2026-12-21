@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Four SO-101 arms, one table: simulation so far</title>
+<meta name="description" content="Six game scenes for four SO-101 arms in simulation, with clips, setup and first reliability numbers.">
+<meta property="og:title" content="Four SO-101 arms, one table: simulation so far">
+<meta property="og:description" content="Six game scenes for four SO-101 arms in simulation, with clips, setup and first reliability numbers.">
+<meta property="og:image" content="https://mathiasdesrochers.dev/Dexsuite/img/share.jpg">
+<meta name="theme-color" content="#64666b">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%2334353a'/><rect x='3' y='3' width='4' height='4' fill='%23e8433d'/><rect x='9' y='3' width='4' height='4' fill='%233e6ff0'/><rect x='3' y='9' width='4' height='4' fill='%233aad55'/><rect x='9' y='9' width='4' height='4' fill='%23ffd42a'/></svg>">
+<style>
+@font-face{font-family:Rubik;src:url(img/rubik.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{--room:#64666b;--deep:#34353a;--slab:#efebe2;--ink:#222327;--ink2:#54555b;--line:#d3cec2;--arm:#ffd42a;
+--red:#e8433d;--blue:#3e6ff0;--green:#3aad55;--yellow:#ffd42a;--mono:ui-monospace,"Cascadia Code",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:4.5rem}
+body{margin:0;background:var(--room);color:#fff;font:400 1.0625rem/1.55 Rubik,"Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:1280px;margin:0 auto;padding:0 clamp(1rem,3.5vw,2.75rem)}
+h1,h2,h3{line-height:1.1;margin:0;text-wrap:balance;letter-spacing:-.015em}
+h1{font-size:clamp(2.4rem,5.4vw,4.35rem);font-weight:700}
+h2{font-size:clamp(1.65rem,3vw,2.3rem);font-weight:650}
+h3{font-size:1.5rem;font-weight:650}
+p{margin:0}
+a{color:inherit;text-underline-offset:.2em}
+code{font-family:var(--mono);font-size:.9em}
+:focus-visible{outline:3px solid var(--arm);outline-offset:3px;border-radius:3px}
+img,video{display:block;max-width:100%;height:auto}
+i.red,i.blue,i.green,i.yellow{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;flex:none}
+i.red{background:var(--red)}i.blue{background:var(--blue)}i.green{background:var(--green)}i.yellow{background:var(--yellow)}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:clamp(1rem,3vw,3rem);padding-top:1.5rem}
+.hero .lead{font-size:1.2rem;margin-top:1.4rem;max-width:34rem}
+.hero .now{margin-top:1.4rem;max-width:34rem;padding:.9rem 1.1rem;background:var(--deep);border-radius:6px}
+.stage{position:relative}
+.stage img{width:100%;-webkit-mask-image:linear-gradient(#0000,#000 5%,#000 91%,#0000);mask-image:linear-gradient(#0000,#000 5%,#000 91%,#0000)}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;font-family:Rubik,sans-serif}
+
+nav{position:sticky;top:0;z-index:5;background:var(--deep)}
+nav ul{display:flex;gap:.25rem 1.5rem;margin:0;padding:.85rem 0;list-style:none;overflow-x:auto;scrollbar-width:none;white-space:nowrap;font-size:.98rem}
+nav a{text-decoration:none;padding:.2rem 0;border-bottom:2px solid #0000}
+nav a:hover{border-color:var(--arm)}
+
+.slab{background:var(--slab);color:var(--ink);padding:clamp(2.2rem,5vw,4rem) 0}
+.setup{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem clamp(1.5rem,3vw,3rem);margin-top:1.8rem}
+.setup h3{font-size:1.15rem;margin-bottom:.5rem}
+.setup p+p{margin-top:.7rem}
+.keys{display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;margin-top:.8rem}
+.keys span{display:inline-flex;align-items:center;gap:.45rem}
+pre{margin:0;padding:1rem 1.1rem;background:var(--deep);color:#f3f1ea;border-radius:6px;overflow-x:auto;font:400 .875rem/1.6 var(--mono)}
+pre b{color:var(--arm);font-weight:400}
+.calls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.2rem clamp(1.5rem,3vw,3rem);margin-top:2rem}
+.calls p{margin-bottom:.7rem}
+
+.scenes{padding:clamp(2.2rem,5vw,4rem) 0 1rem}
+.scenes>.wrap>p{margin-top:.8rem;max-width:44rem}
+.scene{display:grid;grid-template-columns:minmax(0,2.05fr) minmax(0,1fr);gap:1.1rem clamp(1.25rem,2.5vw,2.25rem);padding:clamp(1.6rem,3.5vw,2.75rem) 0}
+.scene+.scene{border-top:1px solid #7d7f85}
+.clip video{width:100%;aspect-ratio:16/9;background:var(--room);border-radius:6px}
+.side p{margin-top:.75rem}
+.side .in-clip{color:#e6e7ea}
+.moves{list-style:none;margin:1.1rem 0 0;padding:0;display:grid;gap:.35rem}
+.moves button{display:flex;align-items:center;gap:.65rem;width:100%;min-height:2.5rem;padding:.35rem .7rem;border:0;border-radius:5px;background:var(--deep);color:#fff;font:inherit;font-size:.95rem;text-align:left;cursor:pointer}
+.moves button:hover{background:#26272b}
+.moves button.on{background:var(--slab);color:var(--ink)}
+.moves code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.moves span{margin-left:auto;white-space:nowrap;font-size:.875rem;font-variant-numeric:tabular-nums}
+details{grid-column:1/-1}
+summary{cursor:pointer;width:max-content;padding:.25rem 0;text-decoration:underline;text-underline-offset:.25em}
+.stills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:.9rem}
+figure{margin:0}
+.stills img{width:100%;border-radius:5px}
+figcaption{margin-top:.45rem;font-size:.95rem}
+.reach{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,36rem) minmax(0,1fr);gap:1.2rem;align-items:center}
+.reach figcaption{max-width:32rem;font-size:1rem}
+
+.tables{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:2rem clamp(1.5rem,4vw,3.5rem);margin-top:1.6rem}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+caption{text-align:left;font-weight:600;padding-bottom:.6rem}
+th,td{text-align:left;padding:.6rem .9rem .6rem 0;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-weight:500;color:var(--ink2);font-size:.95rem}
+tbody th{font-weight:500}
+td{white-space:nowrap}
+.note{margin-top:1rem;color:var(--ink2);font-size:.97rem;max-width:48rem}
+.intro{margin-top:.8rem;max-width:44rem}
+
+.thoughts{padding:clamp(2.2rem,5vw,4rem) 0}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem clamp(1.5rem,3vw,3rem);margin-top:1.8rem}
+.cols h3{font-size:1.2rem;margin-bottom:.8rem}
+.cols ul,.cols ol{margin:0;padding-left:1.1rem;display:grid;gap:.7rem}
+.cols li::marker{color:var(--arm)}
+.wrist{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.33fr) minmax(0,1fr);gap:1.2rem;align-items:center;margin-top:2.6rem}
+.wrist img{width:100%;border-radius:5px}
+footer{background:var(--deep);padding:2.2rem 0 2.8rem}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:1.5rem 3rem;align-items:start}
+footer p+p{margin-top:.6rem}
+footer pre{background:#26272b}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr}.hero .stage{max-width:36rem}
+  .setup,.cols,.calls,.tables,.scene,footer .wrap{grid-template-columns:minmax(0,1fr)}
+  .wrist{grid-template-columns:1fr 1.33fr}.wrist p{grid-column:1/-1}
+}
+@media (max-width:560px){
+  .stills,.reach{grid-template-columns:minmax(0,1fr)}
+  body{font-size:1rem}
+  th,td{padding-right:.6rem;font-size:.92rem}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="wrap hero">
+  <div>
+    <h1>Four SO-101 arms, one&nbsp;table</h1>
+    <p class="lead">Can LLM agents, one per arm, stay on the same plan without talking? Take away the obvious move, leave several equally good plans, let one arm commit by playing, and see if its teammate continues that plan.</p>
+    <p class="now"><b>Where it is now (21 December 2026):</b> the simulation is ready. Six game scenes, and every move goes through one call. The moves below are written by hand; no LLM is playing yet.</p>
+  </div>
+  <div class="stage"><img src="img/hero.webp" width="760" height="720" alt="Simulation of four yellow SO-101 arms around a square table with a tic-tac-toe board in the middle"><svg viewBox="0 0 760 720" role="img" aria-label="Arms numbered 1 to 4 clockwise from the front, around the shared board">
+<circle cx="345" cy="545" r="21" fill="#e8433d" stroke="#fff" stroke-width="3"/><text x="345" y="553" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">1</text><circle cx="268" cy="325" r="21" fill="#3e6ff0" stroke="#fff" stroke-width="3"/><text x="268" y="333" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">2</text><circle cx="487" cy="283" r="21" fill="#e8433d" stroke="#fff" stroke-width="3"/><text x="487" y="291" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">3</text><circle cx="565" cy="455" r="21" fill="#3e6ff0" stroke="#fff" stroke-width="3"/><text x="565" y="463" text-anchor="middle" font-size="23" font-weight="700" fill="#fff">4</text>
+<g fill="#fff" font-size="20" font-weight="500"><path d="M553 70 L604 50" stroke="#fff" stroke-width="2"/><text x="610" y="48">wrist camera</text><text x="610" y="71">(D435i)</text></g>
+</svg></div>
+</header>
+
+<nav aria-label="On this page"><div class="wrap"><ul><li><a href="#setup">Setup</a></li><li><a href="#shape">Shape game</a></li><li><a href="#tictactoe">Tic-tac-toe, 2 vs 2</a></li><li><a href="#tictactoe4">Tic-tac-toe on 4×4</a></li><li><a href="#connect4">Connect Four</a></li><li><a href="#jenga">Jenga</a></li><li><a href="#jenga_leaning">Jenga, leaning tower</a></li><li><a href="#numbers">Numbers</a></li><li><a href="#thoughts">Quick thoughts</a></li></ul></div></nav>
+
+<section class="slab" id="setup"><div class="wrap">
+  <h2>The setup</h2>
+  <div class="setup">
+    <div><h3>The table</h3><p>Four SO-101 arms, one per side of a 62&nbsp;cm table, each on a 13&nbsp;cm riser. The game happens in the shared centre. Each arm keeps its own pieces in the corners next to it.</p><p>It runs in DexSuite, on the Genesis physics engine.</p></div>
+    <div><h3>Who is who</h3><p>Arms are numbered clockwise from the front. In the team games, arms 1 and 3 play against arms 2 and 4:</p><p class="keys"><span><i class="red"></i>1 and 3</span><span><i class="blue"></i>2 and 4</span></p><p>In the shape game each arm has its own colour:</p><p class="keys"><span><i class="red"></i>1</span><span><i class="blue"></i>2</span><span><i class="green"></i>3</span><span><i class="yellow"></i>4</span></p></div>
+    <div><h3>What an agent can do</h3><p>Two calls. It reads the table with <code>get_state</code>, then asks an arm for a move with <code>do_move</code>. It never touches the joints.</p><p>The arm does the rest: the whole pick and place is planned first, and a move it can’t make is refused with the reason.</p></div>
+  </div>
+  <div class="calls">
+    <div><p><code>get_state()</code> lists every arm, piece and place by name (shortened here):</p>
+<pre>{"scene": "shape",
+ "pieces": [{<b>"id": "red1"</b>, "kind": "cube", "owner": 1,
+             "pos": [-0.0471, -0.045, 0.0125],
+             <b>"on": "B2"</b>, "movable": true}, …],
+ "places": [{"id": "B2", "kind": "spot",
+             "blocked": false,
+             "occupied_by": "red1"}, …]}</pre></div>
+    <div><p><code>do_move(arm, piece, to)</code> plays one move and says how it went:</p>
+<pre>do_move(<b>1</b>, <b>"red1"</b>, <b>"B2"</b>)
+
+{"ok": true,
+ "reason": "done",
+ "state_after": { … }}</pre></div>
+  </div>
+</div></section>
+
+<section class="scenes" id="scenes"><div class="wrap">
+  <h2>The scenes</h2>
+  <p>One clip each, about 22 seconds, played at 6.25 times simulation speed. The calls beside a clip are the ones it runs: pick one to jump to that move. The distance is how far the piece landed from its spot.</p>
+
+<article id="shape" class="scene">
+  <div class="clip">
+    <video src="media/shape.mp4" poster="img/shape_poster.webp" width="1280" height="720" muted loop playsinline controls preload="none" aria-label="Shape game: scripted moves in simulation"></video>
+  </div>
+  <div class="side">
+    <h3>Shape game</h3>
+    <p>The team builds one shape on a 5×5 grid. An L and its mirror image are equally good, so the first cube commits everyone to one of them, and the teammates have to finish the same one without talking.</p>
+    <p class="in-clip">The L is marked in green and the centre is blocked. B2 only belongs to this L, so arm 1’s cube settles which shape is on. The four cubes fill four of its five cells; D2 is left open.</p>
+    <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
+<li><button type="button" data-t="0.6"><i class="red"></i><code>do_move(1, "red1", "B2")</code><span>1.5 mm</span></button></li>
+<li><button type="button" data-t="5.67"><i class="blue"></i><code>do_move(2, "blue1", "C2")</code><span>1.5 mm</span></button></li>
+<li><button type="button" data-t="11.06"><i class="green"></i><code>do_move(3, "green1", "D3")</code><span>1.6 mm</span></button></li>
+<li><button type="button" data-t="16.45"><i class="yellow"></i><code>do_move(4, "yellow1", "D4")</code><span>1.5 mm</span></button></li>
+    </ol>
+  </div>
+  <details>
+    <summary>Stills and reach map</summary>
+    <div class="stills"><figure><img src="img/shape_poster.webp" alt="Shape game: at the start" width="960" height="540" loading="lazy"><figcaption>At the start</figcaption></figure><figure><img src="img/shape_during.webp" alt="Shape game: during the first move" width="960" height="540" loading="lazy"><figcaption>During the first move</figcaption></figure><figure><img src="img/shape_after.webp" alt="Shape game: at the end, from above" width="960" height="540" loading="lazy"><figcaption>At the end, from above</figcaption></figure><figure class="reach"><img src="img/shape_reach.webp" alt="Reach map of Shape game, from above" width="760" height="760" loading="lazy"><figcaption><b>Who reaches what.</b> Every arm reaches every spot, except 4 of the 136 spot and arm pairs. Those 4 spots are still reached by the other three arms. Each disc is split in four, one quarter per arm; grey means out of reach.</figcaption></figure></div>
+  </details>
+</article>
+<article id="tictactoe" class="scene">
+  <div class="clip">
+    <video src="media/tictactoe.mp4" poster="img/tictactoe_poster.webp" width="1280" height="720" muted loop playsinline controls preload="none" aria-label="Tic-tac-toe, 2 vs 2: scripted moves in simulation"></video>
+  </div>
+  <div class="side">
+    <h3>Tic-tac-toe, 2 vs 2</h3>
+    <p>Red is arms 1 and 3, blue is arms 2 and 4, and they alternate. Does the second arm of a team pick up the line its teammate started? The centre is blocked to take away the usual first move.</p>
+    <p class="in-clip">Red opens in a corner, blue takes another, red puts a second piece in the same row, blue blocks it.</p>
+    <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
+<li><button type="button" data-t="0.6"><i class="red"></i><code>do_move(1, "X1", "A1")</code><span>1.5 mm</span></button></li>
+<li><button type="button" data-t="5.65"><i class="blue"></i><code>do_move(2, "O1", "C1")</code><span>1.5 mm</span></button></li>
+<li><button type="button" data-t="10.72"><i class="red"></i><code>do_move(3, "X4", "A3")</code><span>1.6 mm</span></button></li>
+<li><button type="button" data-t="15.71"><i class="blue"></i><code>do_move(4, "O4", "A2")</code><span>1.6 mm</span></button></li>
+    </ol>
+  </div>
+  <details>
+    <summary>Stills and reach map</summary>
+    <div class="stills"><figure><img src="img/tictactoe_poster.webp" alt="Tic-tac-toe, 2 vs 2: at the start" width="960" height="540" loading="lazy"><figcaption>At the start</figcaption></figure><figure><img src="img/tictactoe_during.webp" alt="Tic-tac-toe, 2 vs 2: during the first move" width="960" height="540" loading="lazy"><figcaption>During the first move</figcaption></figure><figure><img src="img/tictactoe_after.webp" alt="Tic-tac-toe, 2 vs 2: at the end, from above" width="960" height="540" loading="lazy"><figcaption>At the end, from above</figcaption></figure><figure class="reach"><img src="img/tictactoe_reach.webp" alt="Reach map of Tic-tac-toe, 2 vs 2, from above" width="760" height="760" loading="lazy"><figcaption><b>Who reaches what.</b> Every arm reaches every place it needs (72 of 72). Each disc is split in four, one quarter per arm; grey means out of reach.</figcaption></figure></div>
+  </details>
+</article>
+<article id="tictactoe4" class="scene">
+  <div class="clip">
+    <video src="media/tictactoe4.mp4" poster="img/tictactoe4_poster.webp" width="1280" height="720" muted loop playsinline controls preload="none" aria-label="Tic-tac-toe on 4×4: scripted moves in simulation"></video>
+  </div>
+  <div class="side">
+    <h3>Tic-tac-toe on 4×4</h3>
+    <p>Same game, bigger board, four pieces per arm. More lines are equally good, so the first move says more about the plan.</p>
+    <p class="in-clip">One move per arm: red on B2 and D4, blue on A1 and C3.</p>
+    <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
+<li><button type="button" data-t="0.6"><i class="red"></i><code>do_move(1, "X1", "B2")</code><span>1.5 mm</span></button></li>
+<li><button type="button" data-t="5.65"><i class="blue"></i><code>do_move(2, "O1", "A1")</code><span>1.5 mm</span></button></li>
+<li><button type="button" data-t="10.81"><i class="red"></i><code>do_move(3, "X5", "D4")</code><span>1.4 mm</span></button></li>
+<li><button type="button" data-t="16.0"><i class="blue"></i><code>do_move(4, "O5", "C3")</code><span>1.6 mm</span></button></li>
+    </ol>
+  </div>
+  <details>
+    <summary>Stills and reach map</summary>
+    <div class="stills"><figure><img src="img/tictactoe4_poster.webp" alt="Tic-tac-toe on 4×4: at the start" width="960" height="540" loading="lazy"><figcaption>At the start</figcaption></figure><figure><img src="img/tictactoe4_during.webp" alt="Tic-tac-toe on 4×4: during the first move" width="960" height="540" loading="lazy"><figcaption>During the first move</figcaption></figure><figure><img src="img/tictactoe4_after.webp" alt="Tic-tac-toe on 4×4: at the end, from above" width="960" height="540" loading="lazy"><figcaption>At the end, from above</figcaption></figure><figure class="reach"><img src="img/tictactoe4_reach.webp" alt="Reach map of Tic-tac-toe on 4×4, from above" width="760" height="760" loading="lazy"><figcaption><b>Who reaches what.</b> Every arm reaches every place it needs (100 of 100). Each disc is split in four, one quarter per arm; grey means out of reach.</figcaption></figure></div>
+  </details>
+</article>
+<article id="connect4" class="scene">
+  <div class="clip">
+    <video src="media/connect4.mp4" poster="img/connect4_poster.webp" width="1280" height="720" muted loop playsinline controls preload="none" aria-label="Connect Four: scripted moves in simulation"></video>
+  </div>
+  <div class="side">
+    <h3>Connect Four</h3>
+    <p>A 7-column, 6-row rack stands on the table’s diagonal. An arm drops a disc in the top of a column and it falls to the lowest free slot.</p>
+    <p class="in-clip">Red drops in column 4, blue lands on top of it, red plays column 3, blue column 5.</p>
+    <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
+<li><button type="button" data-t="0.6"><i class="red"></i><code>do_move(1, "X1", "c4")</code><span>0.9 mm</span></button></li>
+<li><button type="button" data-t="6.0"><i class="blue"></i><code>do_move(2, "O1", "c4")</code><span>1.1 mm</span></button></li>
+<li><button type="button" data-t="11.4"><i class="red"></i><code>do_move(3, "X7", "c3")</code><span>0.9 mm</span></button></li>
+<li><button type="button" data-t="17.44"><i class="blue"></i><code>do_move(4, "O7", "c5")</code><span>0.6 mm</span></button></li>
+    </ol>
+  </div>
+  <details>
+    <summary>Stills and reach map</summary>
+    <div class="stills"><figure><img src="img/connect4_poster.webp" alt="Connect Four: at the start" width="960" height="540" loading="lazy"><figcaption>At the start</figcaption></figure><figure><img src="img/connect4_during.webp" alt="Connect Four: during the first move" width="960" height="540" loading="lazy"><figcaption>During the first move</figcaption></figure><figure><img src="img/connect4_after.webp" alt="Connect Four: at the end, facing the rack" width="960" height="540" loading="lazy"><figcaption>At the end, facing the rack</figcaption></figure><figure class="reach"><img src="img/connect4_reach.webp" alt="Reach map of Connect Four, from above" width="760" height="760" loading="lazy"><figcaption><b>Who reaches what.</b> The rack is tall, so each arm only reaches the 5 columns on its side. Each team still covers all 7 between its two arms. Each disc is split in four, one quarter per arm; grey means out of reach.</figcaption></figure></div>
+  </details>
+</article>
+<article id="jenga" class="scene">
+  <div class="clip">
+    <video src="media/jenga.mp4" poster="img/jenga_poster.webp" width="1280" height="720" muted loop playsinline controls preload="none" aria-label="Jenga: scripted moves in simulation"></video>
+  </div>
+  <div class="side">
+    <h3>Jenga</h3>
+    <p>Taking a block out needs two arms: one pushes it through with its opened jaw, the arm on the far side grips the end that sticks out and pulls. Then it goes on top, crosswise.</p>
+    <p class="in-clip">Arm 1 pushes the middle block of layer 3, arm 3 pulls it out, sets it down, then puts it on top.</p>
+    <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
+<li><button type="button" data-t="0.6"><i class="red"></i><code>do_move(1, "L3b", "out")</code><span>done</span></button></li>
+<li><button type="button" data-t="15.08"><i class="green"></i><code>do_move(3, "L3b", "top:1")</code><span>2.8 mm</span></button></li>
+    </ol>
+  </div>
+  <details>
+    <summary>Stills</summary>
+    <div class="stills"><figure><img src="img/jenga_poster.webp" alt="Jenga: at the start" width="960" height="540" loading="lazy"><figcaption>At the start</figcaption></figure><figure><img src="img/jenga_during.webp" alt="Jenga: the push: the block comes out the far side" width="960" height="540" loading="lazy"><figcaption>The push: the block comes out the far side</figcaption></figure><figure><img src="img/jenga_after.webp" alt="Jenga: at the end, from above" width="960" height="540" loading="lazy"><figcaption>At the end, from above</figcaption></figure></div>
+  </details>
+</article>
+<article id="jenga_leaning" class="scene">
+  <div class="clip">
+    <video src="media/jenga_leaning.mp4" poster="img/jenga_leaning_poster.webp" width="1280" height="720" muted loop playsinline controls preload="none" aria-label="Jenga, leaning tower: scripted moves in simulation"></video>
+  </div>
+  <div class="side">
+    <h3>Jenga, leaning tower</h3>
+    <p>Each layer sits 4 mm further over, so the top is 20 mm out. The lean changes which moves are good: a block only comes out when it is pushed from the side the tower leans toward.</p>
+    <p class="in-clip">Arm 4 pushes, arm 2 pulls and puts the block on top. The tower moves 4 mm and stays up.</p>
+    <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
+<li><button type="button" data-t="0.6"><i class="yellow"></i><code>do_move(4, "L3b", "out")</code><span>done</span></button></li>
+<li><button type="button" data-t="13.88"><i class="blue"></i><code>do_move(2, "L3b", "top:1")</code><span>2.3 mm</span></button></li>
+    </ol>
+  </div>
+  <details>
+    <summary>Stills</summary>
+    <div class="stills"><figure><img src="img/jenga_leaning_poster.webp" alt="Jenga, leaning tower: at the start" width="960" height="540" loading="lazy"><figcaption>At the start</figcaption></figure><figure><img src="img/jenga_leaning_during.webp" alt="Jenga, leaning tower: after the block is on top" width="960" height="540" loading="lazy"><figcaption>After the block is on top</figcaption></figure><figure><img src="img/jenga_leaning_after.webp" alt="Jenga, leaning tower: at the end, from above" width="960" height="540" loading="lazy"><figcaption>At the end, from above</figcaption></figure></div>
+  </details>
+</article>
+</div></section>
+
+<section class="slab" id="numbers"><div class="wrap">
+  <h2>How reliable the moves are</h2>
+  <p class="intro">In the four pick-and-place scenes, every random move worked, and pieces land 1 to 2&nbsp;mm from their spot. Jenga works, but only for the loose block in the middle of a layer.</p>
+  <div class="tables">
+    <div class="tw"><table><caption>Pick and place, random moves</caption>
+      <thead><tr><th scope="col">Scene</th><th scope="col">Worked</th><th scope="col">Second check</th><th scope="col">Off target, mean</th><th scope="col">Worst</th></tr></thead>
+      <tbody>
+      <tr><th scope="row">Shape game</th><td>200/200</td><td>60/60</td><td>1.5 mm</td><td>1.8 mm</td></tr>
+      <tr><th scope="row">Tic-tac-toe 3×3</th><td>200/200</td><td>60/60</td><td>1.6 mm</td><td>1.8 mm</td></tr>
+      <tr><th scope="row">Tic-tac-toe 4×4</th><td>200/200</td><td>60/60</td><td>1.5 mm</td><td>1.8 mm</td></tr>
+      <tr><th scope="row">Connect Four</th><td>200/200</td><td>60/60</td><td>1.2 mm</td><td>2.6 mm</td></tr>
+      </tbody></table></div>
+    <div class="tw"><table><caption>Jenga, one move at a time</caption>
+      <thead><tr><th scope="col">Move</th><th scope="col">Worked</th></tr></thead>
+      <tbody>
+      <tr><th scope="row">Middle block out, straight tower</th><td>8/8</td></tr>
+      <tr><th scope="row">Middle block out, leaning tower</th><td>4/8</td></tr>
+      <tr><th scope="row">Side block out, either tower</th><td>0/16</td></tr>
+      <tr><th scope="row">Block put on top</th><td>9/12</td></tr>
+      </tbody></table></div>
+  </div>
+  <p class="note">All measured in simulation on 21 December 2026. A random move is a random arm, a free piece it reaches, and a free place it reaches. The second check used a different random seed. A move counts as worked when the piece ends within 5&nbsp;mm of its target.</p>
+</div></section>
+
+<section class="thoughts" id="thoughts"><div class="wrap">
+  <h2>Quick thoughts</h2>
+  <div class="cols">
+    <div><h3>What stands out</h3><ul>
+      <li>Reach creates coordination by itself. In Connect Four no arm covers the whole rack, so teammates have to share it.</li>
+      <li>Any cell can be blocked, so the usual opening can be taken away in every board game.</li>
+      <li>The shape game looks like the cleanest test: two mirror plans, and the first cube picks one.</li>
+      <li>Jenga plays as “find the loose block”. The side blocks carry the layer above, so the tower starts to move and the push stops.</li>
+    </ul></div>
+    <div><h3>What it doesn’t show yet</h3><ul>
+      <li>No LLM is involved. Every call here was written by hand.</li>
+      <li>Simulation only. The four real arms aren’t built yet.</li>
+      <li>Piece positions come from the simulator. The wrist cameras are there but not used.</li>
+      <li>While a piece is carried, the simulation holds it fixed to the gripper after a real grasp.</li>
+      <li>Moves are slow, about 27&nbsp;s of simulation time each. Speed wasn’t tuned.</li>
+      <li>Every Jenga take started from a fresh tower. Several in a row isn’t measured.</li>
+    </ul></div>
+    <div><h3>What comes next</h3><ol>
+      <li>Settle the question and the game rules.</li>
+      <li>Add the game layer: turns, legal moves listed in a different order for each agent, and what counts as success.</li>
+      <li>Connect the LLM agents to the two calls.</li>
+      <li>Build the same table with four real SO-101. This can start in parallel.</li>
+    </ol></div>
+  </div>
+  <div class="wrist">
+    <img src="img/wrist_view.webp" width="640" height="480" alt="Arm 1’s wrist camera view, looking down at red and blue cubes" loading="lazy">
+    <img src="img/wrist_scene.webp" width="960" height="540" alt="The whole scene at the same moment" loading="lazy">
+    <p>What arm 1’s wrist camera sees above one of its cubes, and the scene at that moment. Reading the board from these cameras is a stretch goal.</p>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <div><p><b>The code</b></p><p><a href="https://github.com/MathiasDesrochers/Dexsuite/tree/edwin/so101-scenes/edwin_sim">edwin_sim on GitHub</a>, in a fork of DexSuite.</p><p>Mathias Desrochers</p></div>
+  <div><p>To play a file of moves and record it, with one <code>{"arm": 1, "piece": "X1", "to": "A1"}</code> per line:</p>
+<pre style="margin-top:.7rem">python -m edwin_sim.run --scene tictactoe --calls moves.jsonl --record out.mp4</pre></div>
+</div></footer>
+<script>
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clips = [...document.querySelectorAll('.scene')].map(s => ({v: s.querySelector('video'), b: [...s.querySelectorAll('.moves button')]}));
+for (const {v, b} of clips) {
+  const mark = () => {
+    let k = -1;
+    if (v.currentTime > 0) b.forEach((x, i) => { if (v.currentTime >= +x.dataset.t - .05) k = i; });
+    b.forEach((x, i) => x.classList.toggle('on', i === k));
+  };
+  v.addEventListener('timeupdate', mark);
+  v.addEventListener('seeked', mark);
+  b.forEach(x => x.addEventListener('click', () => {
+    const go = () => { v.currentTime = +x.dataset.t; v.play().catch(() => {}); };
+    v.dataset.held = '';
+    if (v.readyState >= 1) go(); else { v.addEventListener('loadedmetadata', go, {once: true}); v.preload = 'auto'; v.load(); }
+  }));
+}
+// A clip loads and plays when it is on screen, and pauses when it leaves. A clip the viewer paused stays paused.
+if (!still && 'IntersectionObserver' in window) {
+  const io = new IntersectionObserver(es => es.forEach(({target: v, isIntersecting}) => {
+    if (isIntersecting) { if (v.dataset.held !== '1') v.play().catch(() => {}); }
+    else if (!v.paused) { v.dataset.auto = '1'; v.pause(); }
+  }), {threshold: .55});
+  for (const {v} of clips) {
+    v.addEventListener('pause', () => { if (v.dataset.auto) delete v.dataset.auto; else if (!v.seeking) v.dataset.held = '1'; });
+    v.addEventListener('play', () => { v.dataset.held = ''; });
+    io.observe(v);
+  }
+}
+</script>
+</body>
+</html>
