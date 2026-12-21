@@ -24,6 +24,14 @@ from edwin_sim.world import World
 
 PLACE_TOL = 0.005     # m: a placed piece more than this off its target (in the table plane) makes ok false
 KNOCK_TOL = 0.006     # m: another piece moved more than this during a move = it was knocked
+
+
+def riser_color(name: str, config: dict, teams: dict, arm: int):
+    """Each riser takes its arm's piece colour, muted (its team's in the team games), so a picture shows who is who."""
+    team = next((k for k, v in teams.items() if arm in v), None)
+    per_team = name.startswith(("tictactoe", "connect4")) or config.get("colors") == "per_team"
+    c = np.array(L.COLORS[L.TEAM_COLORS[team] if per_team and team else L.ARM_COLORS[arm]])
+    return tuple(0.55 * c + 0.12)
 APPROACH = 0.045      # m: the approach point above a grasp or a release
 CARRY = 0.060         # m: carrying height of the grasp point above the boards
 DROP = 0.0015         # m: a piece is let go this high above its resting height
@@ -83,7 +91,7 @@ class Table:
         for a in L.ARM_DIRS:
             rp, rs = L.riser_pose(a)
             e = sc.add_entity(gs.morphs.Box(size=rs, pos=tuple(rp), fixed=True),
-                              surface=gs.surfaces.Default(color=(0.35, 0.36, 0.40)))
+                              surface=gs.surfaces.Default(color=riser_color(name, config, t.teams, a)))
             names[e.idx] = f"riser {a}"
         ents = {}
         for a in L.ARM_DIRS:

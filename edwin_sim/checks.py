@@ -94,8 +94,7 @@ def main():
                 t.reset()
                 rounds += 1
                 idle = 0
-                fr.write(json.dumps({"reset": "end of round", "after": done}) + "
-")
+                fr.write(json.dumps({"reset": "end of round", "after": done}) + "\n")
             continue
         idle = 0
         pid, to = c
@@ -117,8 +116,7 @@ def main():
         if not r["ok"] and r.get("moved", True):
             t.reset()
             resets += 1
-            fr.write(json.dumps({"reset": "after a failure", "after": done}) + "
-")
+            fr.write(json.dumps({"reset": "after a failure", "after": done}) + "\n")
     errs = [x["error_m"] for x in t.log if x.get("error_m") is not None and x["ok"]]
     summary = {"scene": a.scene, "seed": a.seed, "config": json.loads(a.config), "n": done,
                "ok": sum(s["ok"] for s in stats.values()), "per_arm": stats,

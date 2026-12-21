@@ -1,0 +1,245 @@
+place,kind,x,y,owner,arm,reachable,checked_by,why,error_m
+A1,spot,-0.08,-0.08,,1,True,IK + sim,"ok from s1_4; from s1_1 to s1_7: back: carrying: IK failed at [-0.023, -0.07, 0.15] (pos err 0.4 mm, rot err 0.072 rad)",0.0015
+A1,spot,-0.08,-0.08,,2,True,IK + sim,"ok from s2_1; from s2_1 to s2_7: back: carrying: IK failed at [-0.078, 0.027, 0.15] (pos err 1.1 mm, rot err 0.197 rad)",0.0016
+A1,spot,-0.08,-0.08,,3,True,IK + sim,"ok from s3_1; from s3_1 to s3_7: back: carrying: the arm would hit wrist_d435i - arm 2 at [-0.08, -0.077, 0.067]",0.0012
+A1,spot,-0.08,-0.08,,4,True,IK + sim,"ok from s4_5; from s4_1 to s4_7: there: carrying: the arm would hit gripper - arm 2 at [-0.091, -0.04, 0.15]",0.0012
+A2,spot,-0.04,-0.08,,1,True,IK + sim,,0.0017
+A2,spot,-0.04,-0.08,,2,True,IK + sim,,0.0014
+A2,spot,-0.04,-0.08,,3,True,IK + sim,,0.0016
+A2,spot,-0.04,-0.08,,4,True,IK + sim,,0.0014
+A3,spot,0.0,-0.08,,1,True,IK + sim,"ok from s1_4; from s1_3 to s1_9: back: carrying: IK failed at [0.044, -0.082, 0.15] (pos err 1.1 mm, rot err 0.204 rad)",0.0015
+A3,spot,0.0,-0.08,,2,True,IK + sim,,0.0014
+A3,spot,0.0,-0.08,,3,True,IK + sim,,0.0016
+A3,spot,0.0,-0.08,,4,False,IK + sim,"there: carrying: the arm would hit wrist_d435i - arm 3 at [0.106, 0.19, 0.15]",
+A4,spot,0.04,-0.08,,1,True,IK + sim,,0.0016
+A4,spot,0.04,-0.08,,2,True,IK + sim,,0.0015
+A4,spot,0.04,-0.08,,3,True,IK + sim,,0.0017
+A4,spot,0.04,-0.08,,4,True,IK + sim,,0.0014
+A5,spot,0.08,-0.08,,1,True,IK + sim,"ok from s1_6; from s1_5 to s1_8: there: carrying: IK failed at [-0.047, -0.142, 0.15] (pos err 14.4 mm, rot err 0.087 rad)",0.0015
+A5,spot,0.08,-0.08,,2,True,IK + sim,"ok from s2_1; from s2_5 to s2_8: there: carrying: the arm would hit gripper - arm 4 at [0.091, -0.04, 0.15]",0.0012
+A5,spot,0.08,-0.08,,3,True,IK + sim,,0.0012
+A5,spot,0.08,-0.08,,4,True,IK + sim,,0.0015
+B1,spot,-0.08,-0.04,,1,True,IK + sim,,0.0014
+B1,spot,-0.08,-0.04,,2,True,IK + sim,,0.0016
+B1,spot,-0.08,-0.04,,3,True,IK + sim,,0.0015
+B1,spot,-0.08,-0.04,,4,True,IK + sim,,0.0016
+B2,spot,-0.04,-0.04,,1,True,IK + sim,,0.0015
+B2,spot,-0.04,-0.04,,2,True,IK + sim,,0.0016
+B2,spot,-0.04,-0.04,,3,True,IK + sim,,0.0016
+B2,spot,-0.04,-0.04,,4,True,IK + sim,,0.0016
+B3,spot,0.0,-0.04,,1,True,IK + sim,,0.0017
+B3,spot,0.0,-0.04,,2,True,IK + sim,,0.0016
+B3,spot,0.0,-0.04,,3,True,IK + sim,,0.0015
+B3,spot,0.0,-0.04,,4,True,IK + sim,,0.0015
+B4,spot,0.04,-0.04,,1,True,IK + sim,,0.0016
+B4,spot,0.04,-0.04,,2,True,IK + sim,,0.0015
+B4,spot,0.04,-0.04,,3,True,IK + sim,,0.0017
+B4,spot,0.04,-0.04,,4,True,IK + sim,"ok from s4_5; from s4_3 to s4_9: back: carrying: the arm would hit wrist_d435i - arm 1 at [0.04, -0.043, 0.081]",0.0015
+B5,spot,0.08,-0.04,,1,True,IK + sim,,0.0015
+B5,spot,0.08,-0.04,,2,True,IK + sim,,0.0016
+B5,spot,0.08,-0.04,,3,True,IK + sim,,0.0015
+B5,spot,0.08,-0.04,,4,True,IK + sim,,0.0016
+C1,spot,-0.08,0.0,,1,False,IK + sim,"there: carrying: IK failed at [-0.225, -0.229, 0.15] (pos err 0.2 mm, rot err 0.084 rad)",
+C1,spot,-0.08,0.0,,2,True,IK + sim,,0.0016
+C1,spot,-0.08,0.0,,3,True,IK + sim,,0.0015
+C1,spot,-0.08,0.0,,4,True,IK + sim,,0.0011
+C2,spot,-0.04,0.0,,1,True,IK + sim,,0.0015
+C2,spot,-0.04,0.0,,2,True,IK + sim,,0.0016
+C2,spot,-0.04,0.0,,3,True,IK + sim,,0.0016
+C2,spot,-0.04,0.0,,4,True,IK + sim,,0.0015
+C3,spot,0.0,0.0,,1,True,IK + sim,,0.0015
+C3,spot,0.0,0.0,,2,True,IK + sim,,0.0016
+C3,spot,0.0,0.0,,3,True,IK + sim,,0.0016
+C3,spot,0.0,0.0,,4,True,IK + sim,,0.0016
+C4,spot,0.04,0.0,,1,True,IK + sim,,0.0017
+C4,spot,0.04,0.0,,2,True,IK + sim,,0.0016
+C4,spot,0.04,0.0,,3,True,IK + sim,,0.0015
+C4,spot,0.04,0.0,,4,True,IK + sim,,0.0016
+C5,spot,0.08,0.0,,1,True,IK + sim,,0.0015
+C5,spot,0.08,0.0,,2,True,IK + sim,,0.0011
+C5,spot,0.08,0.0,,3,False,IK + sim,"there: carrying: the arm would hit wrist_d435i - arm 2 at [-0.19, 0.106, 0.15]",
+C5,spot,0.08,0.0,,4,True,IK + sim,,0.0015
+D1,spot,-0.08,0.04,,1,True,IK + sim,,0.0015
+D1,spot,-0.08,0.04,,2,True,IK + sim,,0.0016
+D1,spot,-0.08,0.04,,3,True,IK + sim,,0.0015
+D1,spot,-0.08,0.04,,4,True,IK + sim,,0.0016
+D2,spot,-0.04,0.04,,1,True,IK + sim,,0.0015
+D2,spot,-0.04,0.04,,2,True,IK + sim,,0.0015
+D2,spot,-0.04,0.04,,3,True,IK + sim,,0.0017
+D2,spot,-0.04,0.04,,4,True,IK + sim,,0.0015
+D3,spot,0.0,0.04,,1,True,IK + sim,,0.0016
+D3,spot,0.0,0.04,,2,True,IK + sim,,0.0015
+D3,spot,0.0,0.04,,3,True,IK + sim,,0.0015
+D3,spot,0.0,0.04,,4,True,IK + sim,,0.0015
+D4,spot,0.04,0.04,,1,True,IK + sim,,0.0016
+D4,spot,0.04,0.04,,2,True,IK + sim,,0.0016
+D4,spot,0.04,0.04,,3,True,IK + sim,,0.0016
+D4,spot,0.04,0.04,,4,True,IK + sim,,0.0015
+D5,spot,0.08,0.04,,1,True,IK + sim,,0.0016
+D5,spot,0.08,0.04,,2,True,IK + sim,,0.0017
+D5,spot,0.08,0.04,,3,True,IK + sim,,0.0014
+D5,spot,0.08,0.04,,4,True,IK + sim,,0.0016
+E1,spot,-0.08,0.08,,1,True,IK + sim,"ok from s1_4; from s1_3 to s1_9: back: carrying: the arm would hit wrist_d435i - arm 4 at [0.044, 0.039, 0.15]",0.0012
+E1,spot,-0.08,0.08,,2,True,IK + sim,,0.0016
+E1,spot,-0.08,0.08,,3,True,IK + sim,"ok from s3_1; from s3_3 to s3_9: back: carrying: the arm would hit wrist_d435i - riser 3 at [-0.077, 0.08, 0.053]",0.0015
+E1,spot,-0.08,0.08,,4,True,IK + sim,"ok from s4_1; from s4_3 to s4_9: back: carrying: the arm would hit wrist_d435i - arm 3 at [-0.077, 0.08, 0.067]",0.0012
+E2,spot,-0.04,0.08,,1,True,IK + sim,,0.0017
+E2,spot,-0.04,0.08,,2,True,IK + sim,,0.0015
+E2,spot,-0.04,0.08,,3,True,IK + sim,,0.0016
+E2,spot,-0.04,0.08,,4,True,IK + sim,,0.0015
+E3,spot,0.0,0.08,,1,True,IK + sim,,0.0011
+E3,spot,0.0,0.08,,2,False,IK + sim,"there: carrying: IK failed at [-0.126, 0.174, 0.15] (pos err 0.2 mm, rot err 0.047 rad)",
+E3,spot,0.0,0.08,,3,True,IK + sim,,0.0016
+E3,spot,0.0,0.08,,4,True,IK + sim,,0.0015
+E4,spot,0.04,0.08,,1,True,IK + sim,,0.0016
+E4,spot,0.04,0.08,,2,True,IK + sim,,0.0015
+E4,spot,0.04,0.08,,3,True,IK + sim,,0.0015
+E4,spot,0.04,0.08,,4,True,IK + sim,,0.0015
+E5,spot,0.08,0.08,,1,True,IK + sim,"ok from s1_6; from s1_1 to s1_7: there: carrying: the arm would hit gripper - arm 3 at [0.04, 0.091, 0.15]",0.0012
+E5,spot,0.08,0.08,,2,True,IK + sim,"ok from s2_5; from s2_1 to s2_7: there: carrying: the arm would hit gripper - arm 4 at [0.091, 0.04, 0.15]",0.0013
+E5,spot,0.08,0.08,,3,True,IK + sim,,0.0017
+E5,spot,0.08,0.08,,4,True,IK + sim,"ok from s4_1; from s4_1 to s4_7: back: carrying: IK failed at [0.078, -0.027, 0.15] (pos err 1.1 mm, rot err 0.198 rad)",0.0015
+s1_1,slot,-0.18,-0.135,1,1,True,IK + sim,,
+s1_1,slot,-0.18,-0.135,1,2,True,IK,another arm's slot: IK only,
+s1_1,slot,-0.18,-0.135,1,3,False,IK,no top-down IK (35.0 cm from the pan axis),
+s1_1,slot,-0.18,-0.135,1,4,False,IK,no top-down IK (37.0 cm from the pan axis),
+s1_2,slot,-0.225,-0.135,1,1,True,IK + sim,,
+s1_2,slot,-0.225,-0.135,1,2,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s1_2,slot,-0.225,-0.135,1,3,False,IK,no top-down IK (37.5 cm from the pan axis),
+s1_2,slot,-0.225,-0.135,1,4,False,IK,no top-down IK (41.3 cm from the pan axis),
+s1_3,slot,-0.225,-0.18,1,1,True,IK + sim,,
+s1_3,slot,-0.225,-0.18,1,2,True,IK,another arm's slot: IK only,
+s1_3,slot,-0.225,-0.18,1,3,False,IK,no top-down IK (41.2 cm from the pan axis),
+s1_3,slot,-0.225,-0.18,1,4,False,IK,no top-down IK (43.0 cm from the pan axis),
+s1_4,slot,-0.135,-0.135,1,1,True,IK + sim,,
+s1_4,slot,-0.135,-0.135,1,2,True,IK,another arm's slot: IK only,
+s1_4,slot,-0.135,-0.135,1,3,False,IK,no top-down IK (32.9 cm from the pan axis),
+s1_4,slot,-0.135,-0.135,1,4,False,IK,no top-down IK (32.9 cm from the pan axis),
+s1_5,slot,-0.225,-0.225,1,1,True,IK + sim,,
+s1_5,slot,-0.225,-0.225,1,2,True,IK,another arm's slot: IK only,
+s1_5,slot,-0.225,-0.225,1,3,False,IK,no top-down IK (45.0 cm from the pan axis),
+s1_5,slot,-0.225,-0.225,1,4,False,IK,no top-down IK (45.0 cm from the pan axis),
+s1_6,slot,0.18,-0.135,1,1,True,IK + sim,,
+s1_6,slot,0.18,-0.135,1,2,False,IK,no top-down IK (37.0 cm from the pan axis),
+s1_6,slot,0.18,-0.135,1,3,False,IK,no top-down IK (35.0 cm from the pan axis),
+s1_6,slot,0.18,-0.135,1,4,True,IK,another arm's slot: IK only,
+s1_7,slot,0.225,-0.135,1,1,True,IK + sim,,0.0016
+s1_7,slot,0.225,-0.135,1,2,False,IK,no top-down IK (41.3 cm from the pan axis),
+s1_7,slot,0.225,-0.135,1,3,False,IK,no top-down IK (37.5 cm from the pan axis),
+s1_7,slot,0.225,-0.135,1,4,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s1_8,slot,0.225,-0.18,1,1,True,IK + sim,,0.0015
+s1_8,slot,0.225,-0.18,1,2,False,IK,no top-down IK (43.0 cm from the pan axis),
+s1_8,slot,0.225,-0.18,1,3,False,IK,no top-down IK (41.2 cm from the pan axis),
+s1_8,slot,0.225,-0.18,1,4,True,IK,another arm's slot: IK only,
+s1_9,slot,0.18,-0.18,1,1,True,IK + sim,,0.0016
+s1_9,slot,0.18,-0.18,1,2,False,IK,no top-down IK (38.9 cm from the pan axis),
+s1_9,slot,0.18,-0.18,1,3,False,IK,no top-down IK (38.9 cm from the pan axis),
+s1_9,slot,0.18,-0.18,1,4,True,IK,another arm's slot: IK only,
+s2_1,slot,-0.135,-0.18,2,1,True,IK,another arm's slot: IK only,
+s2_1,slot,-0.135,-0.18,2,2,True,IK + sim,,
+s2_1,slot,-0.135,-0.18,2,3,False,IK,no top-down IK (37.0 cm from the pan axis),
+s2_1,slot,-0.135,-0.18,2,4,False,IK,no top-down IK (35.0 cm from the pan axis),
+s2_2,slot,-0.135,-0.225,2,1,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s2_2,slot,-0.135,-0.225,2,2,True,IK + sim,,
+s2_2,slot,-0.135,-0.225,2,3,False,IK,no top-down IK (41.3 cm from the pan axis),
+s2_2,slot,-0.135,-0.225,2,4,False,IK,no top-down IK (37.5 cm from the pan axis),
+s2_3,slot,-0.18,-0.225,2,1,True,IK,another arm's slot: IK only,
+s2_3,slot,-0.18,-0.225,2,2,True,IK + sim,,
+s2_3,slot,-0.18,-0.225,2,3,False,IK,no top-down IK (43.0 cm from the pan axis),
+s2_3,slot,-0.18,-0.225,2,4,False,IK,no top-down IK (41.2 cm from the pan axis),
+s2_4,slot,-0.18,-0.18,2,1,True,IK,another arm's slot: IK only,
+s2_4,slot,-0.18,-0.18,2,2,True,IK + sim,,
+s2_4,slot,-0.18,-0.18,2,3,False,IK,no top-down IK (38.9 cm from the pan axis),
+s2_4,slot,-0.18,-0.18,2,4,False,IK,no top-down IK (38.9 cm from the pan axis),
+s2_5,slot,-0.135,0.18,2,1,False,IK,no top-down IK (37.0 cm from the pan axis),
+s2_5,slot,-0.135,0.18,2,2,True,IK + sim,,
+s2_5,slot,-0.135,0.18,2,3,True,IK,another arm's slot: IK only,
+s2_5,slot,-0.135,0.18,2,4,False,IK,no top-down IK (35.0 cm from the pan axis),
+s2_6,slot,-0.135,0.225,2,1,False,IK,no top-down IK (41.3 cm from the pan axis),
+s2_6,slot,-0.135,0.225,2,2,True,IK + sim,,
+s2_6,slot,-0.135,0.225,2,3,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s2_6,slot,-0.135,0.225,2,4,False,IK,no top-down IK (37.5 cm from the pan axis),
+s2_7,slot,-0.18,0.225,2,1,False,IK,no top-down IK (43.0 cm from the pan axis),
+s2_7,slot,-0.18,0.225,2,2,True,IK + sim,,0.0017
+s2_7,slot,-0.18,0.225,2,3,True,IK,another arm's slot: IK only,
+s2_7,slot,-0.18,0.225,2,4,False,IK,no top-down IK (41.2 cm from the pan axis),
+s2_8,slot,-0.135,0.135,2,1,False,IK,no top-down IK (32.9 cm from the pan axis),
+s2_8,slot,-0.135,0.135,2,2,True,IK + sim,,0.0016
+s2_8,slot,-0.135,0.135,2,3,True,IK,another arm's slot: IK only,
+s2_8,slot,-0.135,0.135,2,4,False,IK,no top-down IK (32.9 cm from the pan axis),
+s2_9,slot,-0.225,0.225,2,1,False,IK,no top-down IK (45.0 cm from the pan axis),
+s2_9,slot,-0.225,0.225,2,2,True,IK + sim,,0.0017
+s2_9,slot,-0.225,0.225,2,3,True,IK,another arm's slot: IK only,
+s2_9,slot,-0.225,0.225,2,4,False,IK,no top-down IK (45.0 cm from the pan axis),
+s3_1,slot,-0.18,0.135,3,1,False,IK,no top-down IK (35.0 cm from the pan axis),
+s3_1,slot,-0.18,0.135,3,2,True,IK,another arm's slot: IK only,
+s3_1,slot,-0.18,0.135,3,3,True,IK + sim,,
+s3_1,slot,-0.18,0.135,3,4,False,IK,no top-down IK (37.0 cm from the pan axis),
+s3_2,slot,-0.225,0.135,3,1,False,IK,no top-down IK (37.5 cm from the pan axis),
+s3_2,slot,-0.225,0.135,3,2,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s3_2,slot,-0.225,0.135,3,3,True,IK + sim,,
+s3_2,slot,-0.225,0.135,3,4,False,IK,no top-down IK (41.3 cm from the pan axis),
+s3_3,slot,-0.225,0.18,3,1,False,IK,no top-down IK (41.2 cm from the pan axis),
+s3_3,slot,-0.225,0.18,3,2,True,IK,another arm's slot: IK only,
+s3_3,slot,-0.225,0.18,3,3,True,IK + sim,,
+s3_3,slot,-0.225,0.18,3,4,False,IK,no top-down IK (43.0 cm from the pan axis),
+s3_4,slot,-0.18,0.18,3,1,False,IK,no top-down IK (38.9 cm from the pan axis),
+s3_4,slot,-0.18,0.18,3,2,True,IK,another arm's slot: IK only,
+s3_4,slot,-0.18,0.18,3,3,True,IK + sim,,
+s3_4,slot,-0.18,0.18,3,4,False,IK,no top-down IK (38.9 cm from the pan axis),
+s3_5,slot,0.18,0.135,3,1,False,IK,no top-down IK (35.0 cm from the pan axis),
+s3_5,slot,0.18,0.135,3,2,False,IK,no top-down IK (37.0 cm from the pan axis),
+s3_5,slot,0.18,0.135,3,3,True,IK + sim,,
+s3_5,slot,0.18,0.135,3,4,True,IK,another arm's slot: IK only,
+s3_6,slot,0.225,0.135,3,1,False,IK,no top-down IK (37.5 cm from the pan axis),
+s3_6,slot,0.225,0.135,3,2,False,IK,no top-down IK (41.3 cm from the pan axis),
+s3_6,slot,0.225,0.135,3,3,True,IK + sim,,
+s3_6,slot,0.225,0.135,3,4,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s3_7,slot,0.225,0.18,3,1,False,IK,no top-down IK (41.2 cm from the pan axis),
+s3_7,slot,0.225,0.18,3,2,False,IK,no top-down IK (43.0 cm from the pan axis),
+s3_7,slot,0.225,0.18,3,3,True,IK + sim,,0.0017
+s3_7,slot,0.225,0.18,3,4,True,IK,another arm's slot: IK only,
+s3_8,slot,0.135,0.135,3,1,False,IK,no top-down IK (32.9 cm from the pan axis),
+s3_8,slot,0.135,0.135,3,2,False,IK,no top-down IK (32.9 cm from the pan axis),
+s3_8,slot,0.135,0.135,3,3,True,IK + sim,,0.0016
+s3_8,slot,0.135,0.135,3,4,True,IK,another arm's slot: IK only,
+s3_9,slot,0.225,0.225,3,1,False,IK,no top-down IK (45.0 cm from the pan axis),
+s3_9,slot,0.225,0.225,3,2,False,IK,no top-down IK (45.0 cm from the pan axis),
+s3_9,slot,0.225,0.225,3,3,True,IK + sim,,0.0015
+s3_9,slot,0.225,0.225,3,4,True,IK,another arm's slot: IK only,
+s4_1,slot,0.135,0.18,4,1,False,IK,no top-down IK (37.0 cm from the pan axis),
+s4_1,slot,0.135,0.18,4,2,False,IK,no top-down IK (35.0 cm from the pan axis),
+s4_1,slot,0.135,0.18,4,3,True,IK,another arm's slot: IK only,
+s4_1,slot,0.135,0.18,4,4,True,IK + sim,,
+s4_2,slot,0.135,0.225,4,1,False,IK,no top-down IK (41.3 cm from the pan axis),
+s4_2,slot,0.135,0.225,4,2,False,IK,no top-down IK (37.5 cm from the pan axis),
+s4_2,slot,0.135,0.225,4,3,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s4_2,slot,0.135,0.225,4,4,True,IK + sim,,
+s4_3,slot,0.18,0.225,4,1,False,IK,no top-down IK (43.0 cm from the pan axis),
+s4_3,slot,0.18,0.225,4,2,False,IK,no top-down IK (41.2 cm from the pan axis),
+s4_3,slot,0.18,0.225,4,3,True,IK,another arm's slot: IK only,
+s4_3,slot,0.18,0.225,4,4,True,IK + sim,,
+s4_4,slot,0.18,0.18,4,1,False,IK,no top-down IK (38.9 cm from the pan axis),
+s4_4,slot,0.18,0.18,4,2,False,IK,no top-down IK (38.9 cm from the pan axis),
+s4_4,slot,0.18,0.18,4,3,True,IK,another arm's slot: IK only,
+s4_4,slot,0.18,0.18,4,4,True,IK + sim,,
+s4_5,slot,0.135,-0.18,4,1,True,IK,another arm's slot: IK only,
+s4_5,slot,0.135,-0.18,4,2,False,IK,no top-down IK (35.0 cm from the pan axis),
+s4_5,slot,0.135,-0.18,4,3,False,IK,no top-down IK (37.0 cm from the pan axis),
+s4_5,slot,0.135,-0.18,4,4,True,IK + sim,,
+s4_6,slot,0.135,-0.225,4,1,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
+s4_6,slot,0.135,-0.225,4,2,False,IK,no top-down IK (37.5 cm from the pan axis),
+s4_6,slot,0.135,-0.225,4,3,False,IK,no top-down IK (41.3 cm from the pan axis),
+s4_6,slot,0.135,-0.225,4,4,True,IK + sim,,
+s4_7,slot,0.18,-0.225,4,1,True,IK,another arm's slot: IK only,
+s4_7,slot,0.18,-0.225,4,2,False,IK,no top-down IK (41.2 cm from the pan axis),
+s4_7,slot,0.18,-0.225,4,3,False,IK,no top-down IK (43.0 cm from the pan axis),
+s4_7,slot,0.18,-0.225,4,4,True,IK + sim,,0.0016
+s4_8,slot,0.135,-0.135,4,1,True,IK,another arm's slot: IK only,
+s4_8,slot,0.135,-0.135,4,2,False,IK,no top-down IK (32.9 cm from the pan axis),
+s4_8,slot,0.135,-0.135,4,3,False,IK,no top-down IK (32.9 cm from the pan axis),
+s4_8,slot,0.135,-0.135,4,4,True,IK + sim,,0.0016
+s4_9,slot,0.225,-0.225,4,1,True,IK,another arm's slot: IK only,
+s4_9,slot,0.225,-0.225,4,2,False,IK,no top-down IK (45.0 cm from the pan axis),
+s4_9,slot,0.225,-0.225,4,3,False,IK,no top-down IK (45.0 cm from the pan axis),
+s4_9,slot,0.225,-0.225,4,4,True,IK + sim,,0.0015
