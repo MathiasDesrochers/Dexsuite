@@ -39,7 +39,7 @@ def _supply(t, gs, sc, n_per_arm, colour_of, prefix_of, team_of=None):
         for k, xy in enumerate(sl):
             sid = f"s{a}_{k + 1}"
             t.places[sid] = so101_place(sid, "slot", xy, owner=a)
-            t.add_marker(gs, sc, xy, (0.032, 0.032), color=tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35))
+            t.add_marker(gs, sc, xy, (0.030, 0.030), color=tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35))
         for k in range(min(n_per_arm, len(sl))):
             xy = sl[k]
             pid = f"{prefix_of(a)}{_count(t, prefix_of(a)) + 1}"
@@ -60,7 +60,7 @@ def so101_place(pid, kind, xy, z=0.0, owner=None, blocked=False, extra=None):
 def _block_spot(t, gs, sc, sid):
     pl = t.places[sid]
     pl.blocked = True
-    t.add_piece(gs, sc, f"tile_{sid}", "tile", "black", (0.034, 0.034, 0.004), (pl.xy[0], pl.xy[1], 0.002),
+    t.add_piece(gs, sc, f"tile_{sid}", "tile", "black", (0.030, 0.030, 0.004), (pl.xy[0], pl.xy[1], 0.002),
                 movable=False)
 
 
@@ -69,7 +69,7 @@ def build_shape(t, gs, sc, n=5, colors="per_arm", target="L", blocked=(), cubes_
     tgt = set(SHAPES.get(target, target) if isinstance(target, str) else (target or []))
     for sid, xy in spots.items():
         t.places[sid] = so101_place(sid, "spot", xy)
-        t.add_marker(gs, sc, xy, (0.036, 0.036), color=(0.55, 0.80, 0.55) if sid in tgt else (0.70, 0.70, 0.68))
+        t.add_marker(gs, sc, xy, (0.032, 0.032), color=(0.55, 0.80, 0.55) if sid in tgt else (0.70, 0.70, 0.68))
     t.config["target_shape"] = sorted(tgt)
     for sid in blocked:
         _block_spot(t, gs, sc, sid)
@@ -84,14 +84,14 @@ def build_shape(t, gs, sc, n=5, colors="per_arm", target="L", blocked=(), cubes_
 def build_tictactoe(t, gs, sc, n=None, blocked=(), pieces_per_arm=None, **_):
     if n is None:
         n = 4 if t.name == "tictactoe4" else 3
-    pitch = 0.050
+    pitch = 0.045
     cells = L.grid(n, pitch=pitch)
     # board: a light square with darker cells
     span = n * pitch + 0.012
     t.add_marker(gs, sc, (0, 0), (span, span), color=(0.25, 0.25, 0.27), z=0.0004, h=0.0008)
     for cid, xy in cells.items():
         t.places[cid] = so101_place(cid, "cell", xy)
-        t.add_marker(gs, sc, xy, (0.044, 0.044), color=(0.93, 0.93, 0.90), z=0.0009, h=0.0008)
+        t.add_marker(gs, sc, xy, (0.040, 0.040), color=(0.93, 0.93, 0.90), z=0.0009, h=0.0008)
     for cid in blocked:
         _block_spot(t, gs, sc, cid)
     team = {a: k for k, v in t.teams.items() for a in v}
@@ -331,18 +331,98 @@ def plan_grasp(arm, center, yaws, lp, approach=None, extra_up=0.0):
     return None
 
 
+# The gripper seen from above, in its own frame (x: closing axis, moving jaw at +x; y across): the D435i box behind
+# the fixed jaw and the two finger tips. Used to keep it clear of the other arms when choosing a yaw.
+FOOTPRINT = np.array([[-0.0625, -0.045], [-0.0625, 0.045], [-0.0375, -0.045], [-0.0375, 0.045],
+                      [-0.0195, -0.009], [-0.0195, 0.009], [0.030, -0.009], [0.030, 0.009]])
+
+
+def clearance(arm_id, center, yaw, high=False):
+    """Smallest distance from the gripper's footprint (at ``center``, closing axis at ``yaw``) to the other arms:
+    their risers (always) and, when ``high`` (the camera above the 0.13 m riser tops), their shoulders."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    R = np.array([[c, -s], [s, c]])
+    pts = np.asarray(center)[:2] + FOOTPRINT @ R.T
+    best = 1e9
+    for rc, rh in L.riser_rects(exclude=arm_id):
+        best = min(best, min(L.rect_dist(p, rc, rh) for p in pts))
+    if high:
+        for ax in L.other_axes(arm_id):
+            best = min(best, float(np.linalg.norm(pts - ax, axis=1).min() - L.KEEP_R))
+    return best
+
+
 def _prefer(arm_obj, yaws, center):
-    """Order yaws: closing axis across the arm's reach direction first (the natural top-down grasp)."""
+    """Order yaws: most clearance from the other arms first (the D435i box sticks out 6 cm behind the fixed
+    jaw), then the closing axis across the arm's reach direction (the natural top-down grasp)."""
     pax = arm_obj.pan_axis()
     rad = math.atan2(center[1] - pax[1], center[0] - pax[0])
-    return sorted(yaws, key=lambda y: abs(abs(so101.wrap(y - rad)) - math.pi / 2))
+    high = float(np.asarray(center)[2]) > 0.06
+    return sorted(yaws, key=lambda y: (-min(round(clearance(arm_obj.id, center, y, high), 3), 0.03),
+                                       abs(abs(so101.wrap(y - rad)) - math.pi / 2)))
+
+
+CARRY_CLEAR = 0.105   # m: a carried gripper's centre keeps this far from every other arm's pan axis
+
+
+def _clear_waypoints(arm_id, a0, a1):
+    """Waypoints from a0 to a1 at the carrying height that keep CARRY_CLEAR from the other arms' pan axes."""
+    pts = [np.asarray(a0, float), np.asarray(a1, float)]
+    for _ in range(3):
+        out = [pts[0]]
+        changed = False
+        for p, q in zip(pts[:-1], pts[1:]):
+            worst = None
+            for ax in L.other_axes(arm_id):
+                d = q[:2] - p[:2]
+                L2 = float(d @ d)
+                s = 0.0 if L2 < 1e-12 else float(np.clip((ax - p[:2]) @ d / L2, 0.0, 1.0))
+                c = p[:2] + s * d
+                dist = float(np.linalg.norm(c - ax))
+                if dist < CARRY_CLEAR - 1e-4 and 0.02 < s < 0.98 and (worst is None or dist < worst[0]):
+                    worst = (dist, c, ax, s)
+            if worst is not None:
+                _, c, ax, s = worst
+                v = c - ax
+                n = np.linalg.norm(v)
+                v = v / n if n > 1e-9 else np.array([1.0, 0.0])
+                m = np.r_[ax + v * (CARRY_CLEAR + 0.01), p[2] + s * (q[2] - p[2])]
+                out += [m, q]
+                changed = True
+            else:
+                out.append(q)
+        pts = out
+        if not changed:
+            break
+    return pts
 
 
 def carry(arm, a0, a1, y0, y1, off, speed=0.15):
-    """Carry the held piece from a0 to a1 (fingers down, yaw y0 -> y1). Straight if IK allows; else through a
-    waypoint pushed away from the arm's pan axis (top-down IK fails within about 7 cm of the base up high)."""
+    """Carry the held piece from a0 to a1 (fingers down, yaw y0 -> y1), keeping clear of the other arms; through a
+    waypoint pushed away from the arm's own pan axis if a leg has no top-down IK (within about 7 cm of its base)."""
+    pts = _clear_waypoints(arm.id, a0, a1)
+    total = sum(float(np.linalg.norm(q - p)) for p, q in zip(pts[:-1], pts[1:]))
+    legs = []
+    q_start = None
+    acc = 0.0
+    ok_all = True
+    for p, q in zip(pts[:-1], pts[1:]):
+        L_ = float(np.linalg.norm(q - p))
+        ya = y0 + so101.wrap(y1 - y0) * (acc / max(total, 1e-9))
+        yb = y0 + so101.wrap(y1 - y0) * ((acc + L_) / max(total, 1e-9))
+        qs, why = arm.plan_line(p, q, ya, off, step=0.015, yaw_to=yb, q_start=q_start)
+        if qs is None:
+            ok_all = False
+            break
+        legs.append((qs, L_))
+        q_start = qs[-1]
+        acc += L_
+    if ok_all:
+        for qs, L_ in legs:
+            arm.follow(qs, L_, speed)
+        return True, ""
     qs, why = arm.plan_line(a0, a1, y0, off, step=0.015, yaw_to=y1)
-    if qs is not None:
+    if qs is not None and len(pts) == 2:
         arm.follow(qs, float(np.linalg.norm(np.asarray(a1) - np.asarray(a0))), speed)
         return True, ""
     pax = arm.pan_axis()
@@ -412,6 +492,12 @@ def grasp_ok(t, arm, p):
 
 
 def weld(t, arm, p):
+    # hold the gripper where it stopped on the piece: squeezing on under the weld stores a soft-contact push
+    # that shoved the piece 3.3 mm toward the moving jaw when it was let go (measured)
+    g = float(arm.q()[so101.GRIP_DOF])
+    arm.target[so101.GRIP_DOF] = g
+    arm.ent.control_dofs_position(arm.target)
+    t.world.step(10)
     rs = t.world.scene.sim.rigid_solver
     a = int(p.ent.links[0].idx)
     b = int(arm.grip_link.idx)
@@ -429,6 +515,10 @@ def unweld(t):
 def _abort(t, arm, why, before, others0, pid):
     unweld(t)
     arm.set_gripper(arm.target[so101.GRIP_DOF] + 0.2, 0.2, 0.1)
+    try:
+        arm.come_back(np.array([0.0, 0.0, -0.09]))
+    except Exception:
+        pass
     # back up before going home
     probs = _finish(t, arm, before, others0, pid)
     return {"ok": False, "reason": why + ("; " + "; ".join(probs) if probs else ""), "moved": True}
@@ -444,25 +534,31 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     center_pick = pos0.copy()
     center_place = np.array([tgt.xy[0], tgt.xy[1], tgt.z + h / 2 + DROP_Z])
     lp = so101.grasp_local_point(w, h)
-    gopen = so101.q_for_gap(w + so101.FIXED_SIDE_GAP + 0.005)
+    gopen = so101.q_for_gap(w + so101.FIXED_SIDE_GAP + 0.004)
     before = {a: x.q() for a, x in t.arms.items()}
     others0 = t.others_snapshot(pid)
     # plan both ends before moving
-    pick = plan_grasp(arm, center_pick, _prefer(arm, _yaw_options(cube_yaw), center_pick), lp)
+    pick = plan_grasp(arm, center_pick, _prefer(arm, _yaw_options(cube_yaw), center_pick), lp,
+                      approach=LOW_CARRY_Z - center_pick[2])
     if pick is None:
         return {"ok": False, "reason": f"arm {arm_id}: no top-down grasp of {pid} solves (IK)", "moved": False}
     yaw_p, qa, qg, za_p = pick
     rel = so101.wrap(cube_yaw - yaw_p)            # cube yaw in the gripper's frame
     place_yaws = [so101.wrap(k * math.pi / 2 - rel) for k in range(4)]   # cube ends grid-aligned
-    place = plan_grasp(arm, center_place, _prefer(arm, place_yaws, center_place), lp)
-    if place is None:
+    places = [plan_grasp(arm, center_place, [y], lp, approach=LOW_CARRY_Z - center_place[2])
+              for y in _prefer(arm, place_yaws, center_place)]
+    places = [x for x in places if x is not None]
+    if not places:
         return {"ok": False, "reason": f"arm {arm_id}: no top-down release over {target} solves (IK)", "moved": False}
+    place = places[0]
     yaw_t, za_t = place[0], place[3]
     za = min(za_p, za_t)
     # ---- pick
     arm.set_gripper(gopen, 0.3, 0.05)
-    arm.leave_home(qa)
-    ok, why = arm.move_line(np.r_[center_pick[:2], za_p], center_pick, yaw_p, lp, step=0.02)
+    ok, why = arm.go_to(np.r_[center_pick[:2], za_p], yaw_p, lp)
+    if not ok:
+        return _abort(t, arm, "going to the piece: " + why, before, others0, pid)
+    ok, why = arm.move_line(np.r_[center_pick[:2], za_p], center_pick, yaw_p, lp, step=0.01)
     if not ok:
         return _abort(t, arm, "descending to the piece: " + why, before, others0, pid)
     arm.set_gripper(so101.GRIP_Q_LO, 0.45, 0.25)
@@ -482,7 +578,11 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     # ---- carry at the safe height, turning to the release yaw
     a0 = arm.local_to_world(off)
     a1 = np.r_[center_place[:2], za]
-    ok, why = carry(arm, a0, a1, yaw_p, yaw_t, off)
+    for pl_ in places:
+        ok, why = carry(arm, a0, a1, yaw_p, pl_[0], off)
+        if ok:
+            yaw_t = pl_[0]
+            break
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     pp, _ = p.pose()
@@ -493,9 +593,10 @@ def move_cube(t, arm_id, pid, target, verbose=False):
         return _abort(t, arm, "descending to the target: " + why, before, others0, pid)
     unweld(t)
     arm.set_gripper(gopen, 0.35, 0.2)
-    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, off, step=0.02)
+    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, off, step=0.01)
     if not ok:
         return _abort(t, arm, "leaving the target: " + why, before, others0, pid)
+    arm.come_back(off)
     probs = _finish(t, arm, before, others0, pid)
     pf, qf = p.pose()
     err = float(np.linalg.norm(pf[:2] - tgt.xy))
@@ -515,9 +616,12 @@ def move_cube(t, arm_id, pid, target, verbose=False):
 APPROACH_Z = 0.045
 DROP_Z = 0.0015
 PLACE_TOL_M = 0.005
-# The grasp point travels at this height between pick and place: the fingertips clear the 0.13 m risers.
-SAFE_Z = 0.165
-SAFE_Z_LOW = 0.11     # fallback when a far place has no top-down IK that high
+# Cubes travel low: the grasp point this high keeps a held 22 mm cube's bottom 5 mm over the other cubes and the
+# D435i box under the risers' 0.13 m tops, where the other arms' shoulders are (measured: carrying higher, the
+# camera hit a neighbour's shoulder at the grid's corners).
+LOW_CARRY_Z = 0.038
+SAFE_Z = 0.165        # discs (Connect Four) travel over the 0.144 m rack
+SAFE_Z_LOW = 0.11
 
 
 # ---------------------------------------------------------------------- discs (Connect Four)
@@ -557,14 +661,18 @@ def move_disc(t, arm_id, pid, target):
         ay = 0.0 if tgt.extra.get("axis_x") else math.pi / 2
         yaws_t = [ay, so101.wrap(ay + math.pi)]
         approach = None
-    place = plan_grasp(arm, rel, _prefer(arm, yaws_t, rel), lp, approach=approach)
-    if place is None:
+    places = [plan_grasp(arm, rel, [y], lp, approach=approach) for y in _prefer(arm, yaws_t, rel)]
+    places = [x for x in places if x is not None]
+    if not places:
         return {"ok": False, "reason": f"arm {arm_id}: no release over {target} solves (IK)", "moved": False}
+    place = places[0]
     yaw_t, za_t = place[0], place[3]
     za = max(za_t, min(za_p, SAFE_Z))
     # ---- pick
     arm.set_gripper(gopen, 0.3, 0.05)
-    arm.leave_home(qa)
+    ok, why = arm.go_to(np.r_[pos0[:2], za_p], yaw_p, lp)
+    if not ok:
+        return _abort(t, arm, "going to the disc: " + why, before, others0, pid)
     ok, why = arm.move_line(np.r_[pos0[:2], za_p], pos0, yaw_p, lp, step=0.02)
     if not ok:
         return _abort(t, arm, "descending to the disc: " + why, before, others0, pid)
@@ -590,7 +698,11 @@ def move_disc(t, arm_id, pid, target):
                 return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
             a0 = np.r_[a0[:2], hi]
         a1 = np.r_[rel[:2], hi]
-    ok, why = carry(arm, a0, a1, yaw_p, yaw_t, off)
+    for pl_ in places:
+        ok, why = carry(arm, a0, a1, yaw_p, pl_[0], off)
+        if ok:
+            yaw_t = pl_[0]
+            break
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     ok, why = arm.move_line(a1, rel, yaw_t, off, step=0.01, speed=0.05)
@@ -600,6 +712,7 @@ def move_disc(t, arm_id, pid, target):
     arm.set_gripper(gopen, 0.3, 0.2)
     t.world.step(60)
     arm.move_line(rel, np.r_[rel[:2], a1[2]], yaw_t, off, step=0.02)
+    arm.come_back(off)
     probs = _finish(t, arm, before, others0, pid)
     pf, qf = p.pose()
     reasons = []

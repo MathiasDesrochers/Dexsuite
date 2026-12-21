@@ -274,6 +274,9 @@ class Arm:
         dist = float(np.linalg.norm(np.asarray(p_to, float) - np.asarray(p_from, float)))
         dyaw = 0.0 if yaw_to is None else abs(wrap(yaw_to - yaw))
         self.follow(qs, max(dist, dyaw * 0.05), speed)
+        err = float(np.max(np.abs(self.q()[:5] - self.target[:5])))
+        if err > 0.08:
+            return False, f"blocked on the way ({err:.2f} rad off the commanded joints)"
         return True, ""
 
     def set_gripper(self, g: float, duration: float = 0.4, settle: float = 0.2):
@@ -306,6 +309,54 @@ class Arm:
         q[0] = pan
         q[GRIP_DOF] = self.target[GRIP_DOF]
         return q
+
+    def fk_world(self, q, local_point):
+        """World position and rotation of ``local_point`` of the gripper at joint pose ``q`` (MuJoCo FK)."""
+        from edwin_sim.mjik import SO101IK
+
+        if getattr(self, "_mjik", None) is None:
+            self._mjik = SO101IK(model_path(), JOINTS, self.q_lo, self.q_hi)
+        p, R = self._mjik.fk(np.asarray(q, float)[:5], np.asarray(local_point, float))
+        c, s_ = math.cos(self.base_yaw), math.sin(self.base_yaw)
+        Rz = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
+        return self.base_pos + Rz @ p, Rz @ R
+
+    def go_to(self, point, yaw, local_point, speed: float = 1.3):
+        """From home (or ready) to ``local_point`` at ``point`` (fingers down, closing axis ``yaw``): unfold to
+        ready, turn the pan toward the point, then a straight line in the arm's own vertical plane.
+
+        Returns (ok, reason)."""
+        q_t, ok, pe, re = self.ik(point, yaw, local_point, init_q=self.ready_q(0.0))
+        if not ok:
+            return False, f"IK at {np.round(point, 3).tolist()} ({pe*1000:.1f} mm)"
+        if self.at_home():
+            self.move_q(self.unfold_q(), speed=speed)
+            self.move_q(self.ready_q(0.0), speed=speed)
+        else:
+            self.move_q(self.ready_q(self.target[0]), speed=speed)
+        qr = self.ready_q(q_t[0])
+        self.move_q(qr, speed=speed)
+        p0, R0 = self.fk_world(qr, local_point)
+        y0 = math.atan2(R0[1, 0], R0[0, 0])
+        qs, why = self.plan_line(p0, point, y0, local_point, step=0.012, yaw_to=yaw, q_start=qr)
+        if qs is None:
+            self.move_q(q_t, speed=speed)       # fall back to a joint move
+            return True, ""
+        self.follow(qs, float(np.linalg.norm(np.asarray(point) - p0)), 0.12)
+        return True, ""
+
+    def come_back(self, local_point, speed: float = 1.3):
+        """From wherever the gripper is (fingers down) straight back to ready, then home."""
+        qr = self.ready_q(self.target[0])
+        p0 = self.fk_world(self.target, local_point)[0]
+        p1, R1 = self.fk_world(qr, local_point)
+        _, R0 = self.fk_world(self.target, local_point)
+        y0 = math.atan2(R0[1, 0], R0[0, 0])
+        y1 = math.atan2(R1[1, 0], R1[0, 0])
+        qs, why = self.plan_line(p0, p1, y0, local_point, step=0.012, yaw_to=y1)
+        if qs is not None:
+            self.follow(qs, float(np.linalg.norm(p1 - p0)), 0.12)
+        self.go_home(speed)
 
     def at_home(self, tol=0.05) -> bool:
         return bool(np.max(np.abs(self.target[:5] - self.home[:5])) < tol)

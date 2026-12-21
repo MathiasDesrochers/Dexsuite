@@ -3,8 +3,10 @@
 Every number here is chosen from what model_check measured on the SO-101 in sim (shots/model/model_check.json):
 - top-down grasp reach about 0.26 m from the shoulder_pan axis at the boards' height, nothing above
   0.09 m over the arm's own base, so each arm stands on a riser and the boards sit in its best zone;
-- useful grasp width 20 to 35 mm: pieces are 25 mm;
-- jaws need about 15 mm (fixed side) and 17 mm (moving side) beside a piece: spots 45 mm apart.
+- useful grasp width 20 to 35 mm: cubes are 22 mm;
+- jaws need about 14 mm (fixed side) and 15 mm (moving side, opened 3 mm) beside a piece: spots 40 mm apart;
+- the other arms' risers and shoulders, and a carrying gripper with its 90 mm D435i, need room: the arms stand
+  0.165 m from the centre (closer, a gripper working the grid's outer row hit the next arm's shoulder in sim).
 
 World frame: the table top is z = 0, its centre the origin. The scene camera sits on the -y side, so arm 1 is
 at the image's bottom edge and the ids go clockwise as seen from above: 1 at -y, 2 at -x, 3 at +y, 4 at +x.
@@ -20,11 +22,11 @@ TABLE_SIZE = 0.62          # m, square table
 TABLE_THICK = 0.03
 RISER_H = 0.13             # m, each arm's base stands on a riser this high
 RISER_SIZE = (0.13, 0.11)  # m, along the arm, across
-D_ARM = 0.15               # m, table centre to each arm's shoulder_pan axis
+D_ARM = 0.165              # m, table centre to each arm's shoulder_pan axis
 PAN_OFFSET = 0.0388        # m, base origin to the shoulder_pan axis (so101.xml, measured in model_check)
 
-PITCH = 0.045              # m, spot pitch on the boards
-CUBE = 0.025               # m, cube side
+PITCH = 0.040              # m, spot pitch on the shape grid
+CUBE = 0.022               # m, cube side
 
 ARM_DIRS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}
 TEAMS_DEFAULT = {"A": [1, 3], "B": [2, 4]}
@@ -83,7 +85,7 @@ def grid(n: int, pitch: float = PITCH, center=(0.0, 0.0)):
     return out
 
 
-def corner_slots(pitch: float = PITCH, inner: float = 0.125):
+def corner_slots(pitch: float = 0.045, inner: float = 0.135):
     """Supply slots: a 3 x 3 block in each table corner, split between the corner's two arms.
 
     A slot belongs to the arm for which it lies to the side and in front (the shoulder_pan reaches +-110 deg, so
@@ -119,3 +121,30 @@ def place_reach_ok(arm: int, xy) -> bool:
     r = float(np.linalg.norm(p))
     ang = math.degrees(math.acos(np.clip(np.dot(p, f) / max(r, 1e-9), -1, 1)))
     return 0.04 <= r <= 0.262 and ang <= 110.0
+
+
+# Keep-out of an arm standing at home, seen from above: its shoulder (and the riser under it) within this radius
+# of the pan axis, plus the riser's box. Used to pick a grasp yaw and carrying path that keep clear.
+KEEP_R = 0.05
+
+
+def other_axes(arm: int):
+    return [arm_pan_xy(a) for a in ARM_DIRS if a != arm]
+
+
+def riser_rects(exclude: int | None = None):
+    """(center xy, half sizes) of the risers, as rectangles seen from above."""
+    out = []
+    for a in ARM_DIRS:
+        if a == exclude:
+            continue
+        c, size = riser_pose(a)
+        out.append((np.asarray(c[:2]), np.array([size[0] / 2, size[1] / 2])))
+    return out
+
+
+def rect_dist(p, c, h):
+    """Signed distance from 2D point p to an axis-aligned rectangle (negative inside)."""
+    d = np.abs(np.asarray(p) - c) - h
+    out = np.linalg.norm(np.maximum(d, 0.0))
+    return float(out if out > 0 else max(d[0], d[1]))
