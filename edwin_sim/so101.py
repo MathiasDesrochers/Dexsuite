@@ -168,41 +168,27 @@ class Arm:
 
     # ---------- IK ----------
     def ik(self, pos, yaw: float, local_point, init_q=None, tol_pos=1.5e-3, tol_rot=0.02, quat=None):
-        """Top-down IK: ``local_point`` of the gripper at ``pos``, fingers down, closing axis at ``yaw``.
+        """IK: ``local_point`` of the gripper at world ``pos``; fingers down with the closing axis at ``yaw``
+        (or the world orientation ``quat``). Solved in MuJoCo on the same model, in this arm's base frame
+        (``edwin_sim.mjik``: Genesis 0.4.3's IK corrupts other arms' state when several arms share a scene).
 
         Returns (q (6,), ok, pos_err m, rot_err rad). The gripper dof of q is the current target.
-        The roll joint is free about the vertical, so ``yaw`` and ``yaw + pi`` give the same grasp for a
-        symmetric piece: the caller passes the one it needs.
         """
+        from edwin_sim.mjik import SO101IK
+
+        if getattr(self, "_mjik", None) is None:
+            self._mjik = SO101IK(model_path(), JOINTS, self.q_lo, self.q_hi)
         if quat is None:
             quat = quat_down(yaw)
         if init_q is None:
             init_q = self.target.copy()
-        best = None
-        for seed in self._seeds(init_q):
-            qs, err = self.ent.inverse_kinematics(
-                link=self.grip_link,
-                pos=np.asarray(pos, dtype=np.float64),
-                quat=quat,
-                local_point=np.asarray(local_point, dtype=np.float64),
-                init_qpos=seed,
-                respect_joint_limit=True,
-                max_samples=8,
-                max_solver_iters=60,
-                pos_tol=2e-4,
-                rot_tol=2e-3,
-                dofs_idx_local=ARM_DOFS,
-                return_error=True,
-            )
-            qs = qs.cpu().numpy().reshape(-1).astype(np.float64)
-            e = err.cpu().numpy().reshape(-1)
-            pe, re = float(np.linalg.norm(e[:3])), float(np.linalg.norm(e[3:]))
-            if best is None or pe + 0.05 * re < best[2] + 0.05 * best[3]:
-                best = (qs, None, pe, re)
-            if pe < tol_pos and re < tol_rot:
-                break
-        qs, _, pe, re = best
-        qs[GRIP_DOF] = self.target[GRIP_DOF]
+        c, s_ = math.cos(-self.base_yaw), math.sin(-self.base_yaw)
+        Rinv = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
+        pb = Rinv @ (np.asarray(pos, float) - self.base_pos)
+        qb = quat_mul(np.array([math.cos(-self.base_yaw / 2), 0.0, 0.0, math.sin(-self.base_yaw / 2)]),
+                      np.asarray(quat, float))
+        q5, pe, re = self._mjik.solve(pb, qb, np.asarray(local_point, float), list(self._seeds(init_q)))
+        qs = np.r_[q5, self.target[GRIP_DOF]]
         inside = bool(np.all(qs[:5] >= self.q_lo[:5] - 1e-3) and np.all(qs[:5] <= self.q_hi[:5] + 1e-3))
         ok = pe < tol_pos and re < tol_rot and inside
         return qs, ok, pe, re
@@ -211,10 +197,10 @@ class Arm:
         yield np.asarray(init_q, dtype=np.float64)
         h = self.home.copy()
         yield h
-        # a seed with the arm reaching forward, roll at both ends
+        # seeds with the arm reaching forward, roll at both ends
         for roll in (0.0, 1.5, -1.5):
-            s = np.array([0.0, 0.3, 0.3, 1.2, roll, 0.0])
-            yield s
+            yield np.array([init_q[0], 0.3, 0.3, 1.2, roll, 0.0])
+            yield np.array([init_q[0], 0.8, 0.5, 0.3, roll, 0.0])
 
     # ---------- motion ----------
     def _drive(self, q_from, q_to, duration: float, settle: float = 0.15):

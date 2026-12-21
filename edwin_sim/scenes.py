@@ -102,88 +102,111 @@ def build_tictactoe(t, gs, sc, n=None, blocked=(), pieces_per_arm=None, **_):
 
 
 # ---------------------------------------------------------------------- Connect Four
+# A vertical rack, 7 columns x 6 rows, standing on the table's diagonal so all four arms see it alike.
+# Discs are 'pucks' (22 mm across, 20 mm thick): the SO-101 holds pieces 20-35 mm wide (model_check), so a disc
+# is gripped across its thickness, its lower half below the fingertips, and let go over a column's top.
 C4 = {
     "cols": 7, "rows": 6,
-    "disc_d": 0.024, "disc_t": 0.020,      # m: a 'puck', gripped across its 20 mm thickness
-    "cell_w": 0.029,                       # column width inside (disc + 5 mm)
+    "disc_d": 0.022, "disc_t": 0.020,      # m
+    "cell_w": 0.027,                       # column width inside (disc + 5 mm)
     "sep": 0.004,                          # separator thickness
     "gap": 0.024,                          # wall-to-wall (disc thickness + 4 mm)
     "wall_t": 0.004,
     "base_h": 0.008,
+    "top_margin": 0.004,
+    "angle_deg": 45.0,                     # the rack's long axis, from world +x
 }
+
+
+def c4_frame(t=None):
+    c = (t.config["c4"] if t is not None else C4)
+    a = math.radians(c["angle_deg"])
+    u = np.array([math.cos(a), math.sin(a)])       # along the rack
+    n = np.array([-math.sin(a), math.cos(a)])      # the rack's normal (a disc's axis when it drops)
+    return u, n
 
 
 def c4_geometry():
     c = C4
     pitch = c["cell_w"] + c["sep"]
-    height = c["base_h"] + c["rows"] * c["disc_d"] + 0.010
-    xs = [(i - (c["cols"] - 1) / 2.0) * pitch for i in range(c["cols"])]
-    return pitch, height, xs
+    height = c["base_h"] + c["rows"] * c["disc_d"] + c["top_margin"]
+    offs = [(i - (c["cols"] - 1) / 2.0) * pitch for i in range(c["cols"])]
+    return pitch, height, offs
 
 
-def build_connect4(t, gs, sc, discs_per_arm=6, rack_y=0.0, **_):
+def build_connect4(t, gs, sc, discs_per_arm=6, **_):
     c = C4
-    pitch, height, xs = c4_geometry()
+    pitch, height, offs = c4_geometry()
+    u, n = c4_frame()
     width = c["cols"] * pitch + c["sep"]
+    ang = c["angle_deg"]
     col = (0.30, 0.45, 0.85)
-    # two walls (rack plane = x-z at y = rack_y), the separators, the base
-    for s in (-1, 1):
-        y = rack_y + s * (c["gap"] / 2 + c["wall_t"] / 2)
-        sc.add_entity(gs.morphs.Box(size=(width, c["wall_t"], height), pos=(0, y, height / 2), fixed=True),
-                      surface=gs.surfaces.Default(color=col + (0.45,)))
+    for s in (-1, 1):   # the two walls, see-through
+        p = n * s * (c["gap"] / 2 + c["wall_t"] / 2)
+        sc.add_entity(gs.morphs.Box(size=(width, c["wall_t"], height), pos=(p[0], p[1], height / 2), euler=(0, 0, ang),
+                                    fixed=True), surface=gs.surfaces.Default(color=col + (0.35,)))
     for i in range(c["cols"] + 1):
-        x = (i - c["cols"] / 2.0) * pitch
-        sc.add_entity(gs.morphs.Box(size=(c["sep"], c["gap"], height), pos=(x, rack_y, height / 2), fixed=True),
+        p = u * ((i - c["cols"] / 2.0) * pitch)
+        sc.add_entity(gs.morphs.Box(size=(c["sep"], c["gap"], height), pos=(p[0], p[1], height / 2), euler=(0, 0, ang),
+                                    fixed=True), surface=gs.surfaces.Default(color=col))
+    sc.add_entity(gs.morphs.Box(size=(width, c["gap"] + 2 * c["wall_t"], c["base_h"]), pos=(0, 0, c["base_h"] / 2),
+                                euler=(0, 0, ang), fixed=True), surface=gs.surfaces.Default(color=col))
+    for s in (-1, 1):   # feet
+        p = u * s * (width / 2 - 0.012)
+        sc.add_entity(gs.morphs.Box(size=(0.024, 0.09, 0.006), pos=(p[0], p[1], 0.003), euler=(0, 0, ang), fixed=True),
                       surface=gs.surfaces.Default(color=col))
-    sc.add_entity(gs.morphs.Box(size=(width, c["gap"] + 2 * c["wall_t"], c["base_h"]), pos=(0, rack_y, c["base_h"] / 2),
-                                fixed=True), surface=gs.surfaces.Default(color=col))
-    # feet so it stands
-    for s in (-1, 1):
-        sc.add_entity(gs.morphs.Box(size=(0.02, 0.10, 0.006), pos=(s * (width / 2 - 0.01), rack_y, 0.003), fixed=True),
-                      surface=gs.surfaces.Default(color=col))
-    for i, x in enumerate(xs):
+    for i, o in enumerate(offs):
         cid = f"c{i + 1}"
-        t.places[cid] = so101_place(cid, "column", (x, rack_y), z=height, extra={"rows": c["rows"], "index": i})
-    t.config["c4"] = dict(c, pitch=pitch, height=height, xs=xs, rack_y=rack_y)
-    # supply: discs standing on edge in chocked slots, their axis along y (the rack's normal)
+        t.places[cid] = so101_place(cid, "column", u * o, z=height, extra={"rows": c["rows"], "index": i})
+    t.config["c4"] = dict(c, pitch=pitch, height=height, offs=offs, width=width)
+    # supply: discs standing on edge in chocked slots, axis across each arm's reach direction
     team = {a: k for k, v in t.teams.items() for a in v}
     slots = L.corner_slots()
+    r = c["disc_d"] / 2
     for a, sl in slots.items():
+        axis_x = abs(L.ARM_DIRS[a][1]) > 0.5          # arms 1 and 3 reach along y: disc axis along x
         for k, xy in enumerate(sl):
             sid = f"s{a}_{k + 1}"
-            t.places[sid] = so101_place(sid, "slot", xy, owner=a, extra={"disc": True})
-            for s in (-1, 1):   # chocks in the disc's plane, outside the fingers
-                sc.add_entity(gs.morphs.Box(size=(0.006, 0.026, 0.007),
-                                            pos=(xy[0] + s * (c["disc_d"] / 2 + 0.003), xy[1], 0.0035), fixed=True),
+            t.places[sid] = so101_place(sid, "slot", xy, owner=a, extra={"disc": True, "axis_x": axis_x})
+            for s in (-1, 1):   # chocks in the disc's plane, 2 mm off its rim, shorter than the disc is thick
+                d = np.array([0.0, 1.0]) if axis_x else np.array([1.0, 0.0])
+                p = np.asarray(xy) + d * s * (r + 0.004)
+                size = (0.016, 0.004, 0.006) if axis_x else (0.004, 0.016, 0.006)
+                sc.add_entity(gs.morphs.Box(size=size, pos=(p[0], p[1], 0.003), fixed=True),
                               surface=gs.surfaces.Default(color=(0.4, 0.4, 0.4)))
         for k in range(min(discs_per_arm, len(sl))):
             xy = sl[k]
             pref = "X" if team[a] == "A" else "O"
             pid = f"{pref}{_count(t, pref) + 1}"
+            euler = (0.0, 90.0, 0.0) if axis_x else (90.0, 0.0, 0.0)
             t.add_piece(gs, sc, pid, "disc", L.TEAM_COLORS[team[a]], (c["disc_d"], c["disc_t"]),
-                        (xy[0], xy[1], c["disc_d"] / 2 + 3e-4), euler=(90.0, 0.0, 0.0), owner=a, team=team[a],
-                        rho=700.0, friction=0.7)
+                        (xy[0], xy[1], r + 3e-4), euler=euler, owner=a, team=team[a], rho=700.0, friction=0.6)
+
+
+def _rack_coords(t, pos):
+    u, n = c4_frame(t)
+    return float(np.dot(pos[:2], u)), float(np.dot(pos[:2], n))
 
 
 def column_count(t, cid):
     g = t.config["c4"]
-    x = t.places[cid].xy[0]
-    n = 0
+    o = g["offs"][t.places[cid].extra["index"]]
+    k = 0
     for p in t.pieces.values():
         if p.kind != "disc":
             continue
         pos, _ = p.pose()
-        if abs(pos[0] - x) < g["pitch"] / 2 and abs(pos[1] - g["rack_y"]) < g["gap"] and pos[2] < g["height"] + 0.01:
-            n += 1
-    return n
+        a, b = _rack_coords(t, pos)
+        if abs(a - o) < g["pitch"] / 2 and abs(b) < g["gap"] and pos[2] < g["height"] + 0.005:
+            k += 1
+    return k
 
 
 def disc_in_rack(t, pid):
     g = t.config["c4"]
     pos, _ = t.pieces[pid].pose()
-    if abs(pos[1] - g["rack_y"]) < g["gap"] and pos[2] < g["height"] + 0.01 and abs(pos[0]) < 0.13:
-        return True
-    return False
+    a, b = _rack_coords(t, pos)
+    return abs(b) < g["gap"] and abs(a) < g["width"] / 2 and pos[2] < g["height"] + 0.005
 
 
 # ---------------------------------------------------------------------- Jenga
@@ -315,6 +338,32 @@ def _prefer(arm_obj, yaws, center):
     return sorted(yaws, key=lambda y: abs(abs(so101.wrap(y - rad)) - math.pi / 2))
 
 
+def carry(arm, a0, a1, y0, y1, off, speed=0.15):
+    """Carry the held piece from a0 to a1 (fingers down, yaw y0 -> y1). Straight if IK allows; else through a
+    waypoint pushed away from the arm's pan axis (top-down IK fails within about 7 cm of the base up high)."""
+    qs, why = arm.plan_line(a0, a1, y0, off, step=0.015, yaw_to=y1)
+    if qs is not None:
+        arm.follow(qs, float(np.linalg.norm(np.asarray(a1) - np.asarray(a0))), speed)
+        return True, ""
+    pax = arm.pan_axis()
+    mid = (np.asarray(a0) + np.asarray(a1)) / 2
+    d = mid[:2] - pax
+    r = float(np.linalg.norm(d))
+    ym = y0 + so101.wrap(y1 - y0) / 2
+    for rr in (0.15, 0.18, 0.12, 0.21):
+        m = np.r_[pax + d / max(r, 1e-6) * rr, mid[2]]
+        q1, _ = arm.plan_line(a0, m, y0, off, step=0.015, yaw_to=ym)
+        if q1 is None:
+            continue
+        q2, _ = arm.plan_line(m, a1, ym, off, step=0.015, yaw_to=y1, q_start=q1[-1])
+        if q2 is None:
+            continue
+        arm.follow(q1, float(np.linalg.norm(m - a0)), speed)
+        arm.follow(q2, float(np.linalg.norm(np.asarray(a1) - m)), speed)
+        return True, ""
+    return False, why
+
+
 def run_move(t, arm_id, pid, target):
     p = t.pieces[pid]
     if p.kind == "cube":
@@ -433,7 +482,7 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     # ---- carry at the safe height, turning to the release yaw
     a0 = arm.local_to_world(off)
     a1 = np.r_[center_place[:2], za]
-    ok, why = arm.move_line(a0, a1, yaw_p, off, step=0.015, speed=0.15, yaw_to=yaw_t)
+    ok, why = carry(arm, a0, a1, yaw_p, yaw_t, off)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     pp, _ = p.pose()
@@ -473,9 +522,9 @@ SAFE_Z_LOW = 0.11     # fallback when a far place has no top-down IK that high
 
 # ---------------------------------------------------------------------- discs (Connect Four)
 def disc_grasp_lp(t):
-    """Grasp point for a disc held across its thickness, its lower half below the fingertips."""
+    """Grasp point for a disc held across its thickness: the disc's centre 2 mm above the jaws' lowest point, so
+    the disc's lower half (9 mm) hangs below the fingertips and can go into a column while the jaws stay above."""
     g = t.config["c4"]
-    # the jaws' lowest point at the disc's centre height: 12 mm of the disc hang below the fingers
     x = so101.FIXED_TIP_FACE_X + so101.FIXED_SIDE_GAP + g["disc_t"] / 2.0
     z = so101.LOW_Z + 0.002
     return np.array([x, 0.0, z])
@@ -486,35 +535,37 @@ def move_disc(t, arm_id, pid, target):
     p = t.pieces[pid]
     g = t.config["c4"]
     pos0, q0 = p.pose()
-    m = so101.quat_to_mat(q0)
-    axis = m[:, 2]                                # cylinder axis (Genesis cylinders: local z)
+    axis = so101.quat_to_mat(q0)[:, 2]                # a Genesis cylinder's axis is its local z
     axis_yaw = math.atan2(axis[1], axis[0])
     lp = disc_grasp_lp(t)
     gopen = so101.q_for_gap(g["disc_t"] + so101.FIXED_SIDE_GAP + 0.005)
     before = {a: x.q() for a, x in t.arms.items()}
     others0 = t.others_snapshot(pid)
-    yaws = _prefer(arm, [axis_yaw, so101.wrap(axis_yaw + math.pi)], pos0)
-    pick = plan_grasp(arm, pos0, yaws, lp)
+    pick = plan_grasp(arm, pos0, _prefer(arm, [axis_yaw, so101.wrap(axis_yaw + math.pi)], pos0), lp)
     if pick is None:
         return {"ok": False, "reason": f"arm {arm_id}: no grasp of {pid} solves (IK)", "moved": False}
-    yaw_p, qa, qg, _ = pick
+    yaw_p, qa, qg, za_p = pick
     tgt = t.places[target]
     if tgt.kind == "column":
-        # release: disc in the rack plane (axis along the rack normal y), its bottom 14 mm into the column
-        rel_center = np.array([tgt.xy[0], g["rack_y"], g["height"] - 0.014 + g["disc_d"] / 2])
-        yaws_t = [math.pi / 2, -math.pi / 2]
+        u, n = c4_frame(t)
+        rel = np.r_[tgt.xy, g["height"] - so101.LOW_Z + lp[2] + 0.003]   # jaws' lowest point 3 mm over the walls
+        ny = math.atan2(n[1], n[0])
+        yaws_t = [ny, so101.wrap(ny + math.pi)]
         approach = 0.025
     else:
-        rel_center = np.array([tgt.xy[0], tgt.xy[1], g["disc_d"] / 2 + DROP_Z])
-        yaws_t = [math.pi / 2, -math.pi / 2]
-        approach = APPROACH_Z
-    place = plan_grasp(arm, rel_center, _prefer(arm, yaws_t, rel_center), lp, approach=approach)
+        rel = np.array([tgt.xy[0], tgt.xy[1], g["disc_d"] / 2 + DROP_Z])
+        ay = 0.0 if tgt.extra.get("axis_x") else math.pi / 2
+        yaws_t = [ay, so101.wrap(ay + math.pi)]
+        approach = None
+    place = plan_grasp(arm, rel, _prefer(arm, yaws_t, rel), lp, approach=approach)
     if place is None:
         return {"ok": False, "reason": f"arm {arm_id}: no release over {target} solves (IK)", "moved": False}
-    yaw_t = place[0]
+    yaw_t, za_t = place[0], place[3]
+    za = max(za_t, min(za_p, SAFE_Z))
+    # ---- pick
     arm.set_gripper(gopen, 0.3, 0.05)
     arm.leave_home(qa)
-    ok, why = arm.move_line(pos0 + [0, 0, APPROACH_Z], pos0, yaw_p, lp)
+    ok, why = arm.move_line(np.r_[pos0[:2], za_p], pos0, yaw_p, lp, step=0.02)
     if not ok:
         return _abort(t, arm, "descending to the disc: " + why, before, others0, pid)
     arm.set_gripper(so101.GRIP_Q_LO, 0.45, 0.25)
@@ -522,50 +573,52 @@ def move_disc(t, arm_id, pid, target):
     if not ok:
         return _abort(t, arm, f"grasp of {pid} missed: " + why, before, others0, pid)
     weld(t, arm, p)
-    ok, why = arm.move_line(pos0, pos0 + [0, 0, APPROACH_Z], yaw_p, lp)
+    ok, why = arm.move_line(pos0, np.r_[pos0[:2], za_p], yaw_p, lp, step=0.02)
     if not ok:
         return _abort(t, arm, "lifting: " + why, before, others0, pid)
     gp, gq = arm.grip_pose()
     pp, _ = p.pose()
-    if pp[2] < pos0[2] + APPROACH_Z * 0.6:
-        return _abort(t, arm, f"{pid} not held after the grasp", before, others0, pid)
     off = so101.quat_to_mat(gq).T @ (pp - gp)
     a0 = arm.local_to_world(off)
-    # carry high enough to clear the rack: up first, then across, then down
-    carry_z = max(a0[2], rel_center[2] + approach)
-    a0h = np.array([a0[0], a0[1], carry_z])
-    if carry_z > a0[2] + 1e-3:
-        ok, why = arm.move_line(a0, a0h, yaw_p, off)
-        if not ok:
-            return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
-    a1 = np.array([rel_center[0], rel_center[1], carry_z])
-    ok, why = arm.move_line(a0h, a1, yaw_p, off, step=0.015, speed=0.15, yaw_to=yaw_t)
+    a1 = np.r_[rel[:2], za_t]
+    if abs(za_t - a0[2]) > 1e-3:
+        # carry at the higher of the two safe heights, then settle to the release's approach height
+        hi = max(za_t, a0[2])
+        if hi > a0[2] + 1e-3:
+            ok, why = arm.move_line(a0, np.r_[a0[:2], hi], yaw_p, off, step=0.02)
+            if not ok:
+                return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
+            a0 = np.r_[a0[:2], hi]
+        a1 = np.r_[rel[:2], hi]
+    ok, why = carry(arm, a0, a1, yaw_p, yaw_t, off)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
-    ok, why = arm.move_line(a1, rel_center, yaw_t, off)
+    ok, why = arm.move_line(a1, rel, yaw_t, off, step=0.01, speed=0.05)
     if not ok:
-        return _abort(t, arm, "lowering into the column: " + why, before, others0, pid)
-    n_before = column_count(t, target) if tgt.kind == "column" else 0
+        return _abort(t, arm, "lowering: " + why, before, others0, pid)
     unweld(t)
     arm.set_gripper(gopen, 0.3, 0.2)
-    t.world.step(40)
-    ok, why = arm.move_line(rel_center, rel_center + [0, 0, approach], yaw_t, off)
+    t.world.step(60)
+    arm.move_line(rel, np.r_[rel[:2], a1[2]], yaw_t, off, step=0.02)
     probs = _finish(t, arm, before, others0, pid)
     pf, qf = p.pose()
     reasons = []
     if tgt.kind == "column":
-        x_ok = abs(pf[0] - tgt.xy[0]) < 0.006
+        o = g["offs"][tgt.extra["index"]]
+        a, b = _rack_coords(t, pf)
         n_after = column_count(t, target)
         expect_z = g["base_h"] + (n_after - 0.5) * g["disc_d"]
-        if not x_ok or not disc_in_rack(t, pid):
-            reasons.append(f"{pid} did not go down {target} (x {pf[0]*1000:.0f} mm, z {pf[2]*1000:.0f} mm)")
+        err = abs(a - o)
+        if not disc_in_rack(t, pid) or err > g["pitch"] / 2:
+            reasons.append(f"{pid} did not go down {target} (z {pf[2]*1000:.0f} mm, {err*1000:.0f} mm along the rack)")
         elif abs(pf[2] - expect_z) > 0.006:
             reasons.append(f"{pid} stuck in {target} at z {pf[2]*1000:.0f} mm (lowest free slot {expect_z*1000:.0f} mm)")
-        err = abs(pf[0] - tgt.xy[0])
     else:
         err = float(np.linalg.norm(pf[:2] - tgt.xy))
         if err > PLACE_TOL_M:
             reasons.append(f"{pid} ended {err*1000:.1f} mm off {target}")
+        if abs(pf[2] - g["disc_d"] / 2) > 0.006:
+            reasons.append(f"{pid} fell over (z {pf[2]*1000:.0f} mm)")
     reasons += probs
     return {"ok": not reasons, "reason": "; ".join(reasons) if reasons else "done", "moved": True,
             "error_m": round(float(err), 4)}

@@ -252,8 +252,9 @@ class Table:
         for a, q0 in before.items():
             if a == moving:
                 continue
-            if float(np.max(np.abs(self.arms[a].q()[:5] - q0[:5]))) > tol:
-                bad.append(a)
+            dq = np.abs(self.arms[a].q()[:5] - q0[:5])
+            if float(np.max(dq)) > tol:
+                bad.append(f"{a} ({float(np.max(dq)):.2f} rad at joint {int(np.argmax(dq))})")
         return bad
 
     # ------------------------------------------------------------------ pictures
