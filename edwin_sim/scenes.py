@@ -523,7 +523,7 @@ def carry(arm, a0, a1, y0, y1, off, speed=0.15, arcs=False):
     return _follow_legs(arm, legs, speed)
 
 
-def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True):
+def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True, accept=None):
     """Plan a carry of the held piece from a0 to a1 (fingers down, yaw y0 -> y1), keeping clear of the other arms
     and the risers, from the arm's current target pose. Candidate paths, in this order:
 
@@ -538,6 +538,8 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True):
 
     ``zreq``: a function (x, y) -> lowest height for the grasp point there (Connect Four: over the rack); a
     straight candidate that goes lower is skipped, an arc candidate is lifted (ramped 45 deg) to it.
+    ``accept``: a function (legs) -> '' if the carry may end there (e.g. the descent from its last pose plans), or
+    why not; a candidate it refuses is skipped (the carry's end pose can be another IK branch than the release's).
     The first candidate whose every point solves IK without the arm touching the fixed scene (MuJoCo check,
     ``so101.Arm.hits``) is returned. Returns (legs or None, why); ``why`` gives the most natural path's failure.
     """
@@ -585,6 +587,11 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True):
         if legs is None:
             why = why or w
             continue
+        if accept is not None:
+            w = accept(legs)
+            if w:
+                why = why or w
+                continue
         return legs, ""
     if why is None:
         return None, "no carry path"
@@ -845,16 +852,32 @@ def _carry_first(arm, picks, pre):
     return [], why or "no candidate"
 
 
-def plan_cube_carry(arm, a0, a1, y0, places, off):
+def _descent_ok(arm, a1, down, yaw, off, step=0.02):
+    """accept() for plan_carry: '' if the straight descent from the carry's last pose to ``down`` plans."""
+    if down is None:
+        return lambda legs: ""
+
+    def accept(legs):
+        qs, w = arm.plan_line(a1, down, yaw, off, step=step, q_start=legs[-1][0][-1])
+        return "" if qs is not None else "the descent from that carry's end: " + w
+
+    return accept
+
+
+def plan_cube_carry(arm, a0, a1, y0, places, off, down=None, down_off=None):
     """Plan a held cube's carry from a0 to a1 for the first release yaw in ``places`` that works: the straight
     candidates for every yaw first (as before S1c), then the arcs about the pan axis, then up through the ready
-    pose (``plan_via_ready``). Returns (legs, yaw_t, why)."""
+    pose (``plan_via_ready``); with ``down`` (the release point under a1), only carries whose last pose can go
+    straight down there (``down_off``: the piece's point in the hand for that descent, default ``off``).
+    Returns (legs, yaw_t, why)."""
     q0 = arm.target.copy()
+    doff = off if down_off is None else down_off
     why = None
     for straight, arcs in ((True, False), (False, True)):
         for pl_ in places:
             arm.target = q0.copy()
-            legs, w = plan_carry(arm, a0, a1, y0, pl_[0], off, straight=straight, arcs=arcs)
+            legs, w = plan_carry(arm, a0, a1, y0, pl_[0], off, straight=straight, arcs=arcs,
+                                 accept=_descent_ok(arm, a1, down, pl_[0], doff))
             arm.target = q0.copy()
             if legs is not None:
                 return legs, pl_[0], ""
@@ -862,6 +885,8 @@ def plan_cube_carry(arm, a0, a1, y0, places, off):
     for pl_ in places:
         arm.target = q0.copy()
         legs, w = plan_via_ready(arm, a0, a1, y0, pl_[0], off)
+        if legs is not None and _descent_ok(arm, a1, down, pl_[0], doff)(legs):
+            legs = None
         arm.target = q0.copy()
         if legs is not None:
             return legs, pl_[0], ""
@@ -959,7 +984,7 @@ def move_cube(t, arm_id, pid, target, verbose=False):
         if qs is None:
             return False, "lifting: " + w
         arm.target = qs[-1].copy()
-        legs, _, w = plan_cube_carry(arm, top, np.r_[center_place[:2], top[2]], c[0], places, lp)
+        legs, _, w = plan_cube_carry(arm, top, np.r_[center_place[:2], top[2]], c[0], places, lp, down=center_place)
         return legs is not None, "carrying: " + w
 
     picks, why = _carry_first(arm, picks, pre)
@@ -993,7 +1018,12 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     # ---- carry at the safe height, turning to the release yaw
     a0 = arm.local_to_world(off)
     a1 = np.r_[center_place[:2], za]
-    legs, yaw_t, why = plan_cube_carry(arm, a0, a1, yaw_p, places, off)
+    legs, yaw_t, why = plan_cube_carry(arm, a0, a1, yaw_p, places, off, down=center_place)
+    if legs is None:
+        # as it was planned before moving: the piece at the grasp point, from the commanded lift pose (the piece's
+        # few mm in the hand can tip a marginal path)
+        legs, yaw_t, _ = plan_cube_carry(arm, arm.fk_world(arm.target, lp)[0], a1, yaw_p, places, lp,
+                                         down=center_place, down_off=off)
     if legs is None:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     ok, why = _follow_legs(arm, legs, 0.15)
@@ -1065,7 +1095,7 @@ def rack_zreq(t):
     return zreq
 
 
-def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off):
+def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off, down_off=None):
     """Plan a held disc's carry from a0 (over its slot, at the pick's safe height) to over ``rel`` (the release
     point), for the first release yaw in ``places`` that works, from the arm's current target pose.
 
@@ -1077,6 +1107,7 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off):
     Returns (legs, a1, yaw_t, pre) with ``pre`` the legs [(qs, length)] to drive before ``legs`` (the rise), and
     a1 the point the carry ends at; or (None, why, None, None)."""
     zreq = rack_zreq(t)
+    doff = off if down_off is None else down_off   # the disc's point in the hand for the lowering
     q0 = arm.target.copy()
     a0 = np.asarray(a0, float)
     za_t = places[0][3]
@@ -1099,7 +1130,8 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off):
         for straight, arcs in ((True, False), (False, True)):
             for pl_ in places:
                 arm.target = q1.copy()
-                legs, w = plan_carry(arm, a0h, a1, yaw_p, pl_[0], off, zreq=zreq, straight=straight, arcs=arcs)
+                legs, w = plan_carry(arm, a0h, a1, yaw_p, pl_[0], off, zreq=zreq, straight=straight, arcs=arcs,
+                                     accept=_descent_ok(arm, a1, rel, pl_[0], doff, step=0.01))
                 if legs is not None:
                     arm.target = q0
                     return legs, a1, pl_[0], pre
@@ -1107,7 +1139,8 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off):
     for pl_ in places:
         arm.target = q0.copy()
         a1 = np.r_[rel[:2], pl_[3]]
-        legs, w = plan_carry(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq, straight=False)
+        legs, w = plan_carry(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq, straight=False,
+                             accept=_descent_ok(arm, a1, rel, pl_[0], doff, step=0.01))
         if legs is not None:
             arm.target = q0
             return legs, a1, pl_[0], []
@@ -1115,6 +1148,8 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off):
         arm.target = q0.copy()
         a1 = np.r_[rel[:2], pl_[3]]
         legs, w = plan_via_ready(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq)
+        if legs is not None and _descent_ok(arm, a1, rel, pl_[0], doff, step=0.01)(legs):
+            legs = None
         if legs is not None:
             arm.target = q0
             return legs, a1, pl_[0], []
@@ -1194,6 +1229,11 @@ def move_disc(t, arm_id, pid, target):
     off = so101.quat_to_mat(gq).T @ (pp - gp)
     a0 = arm.local_to_world(off)
     legs, a1, yaw_t, pre = plan_disc_carry(t, arm, a0, rel, yaw_p, places, off)
+    if legs is None:
+        # as it was planned before moving (the disc at the grasp point, from the commanded lift pose)
+        r = plan_disc_carry(t, arm, arm.fk_world(arm.target, lp)[0], rel, yaw_p, places, lp, down_off=off)
+        if r[0] is not None:
+            legs, a1, yaw_t, pre = r
     if legs is None:
         return _abort(t, arm, "carrying: " + a1, before, others0, pid)
     for qs, dist in pre:

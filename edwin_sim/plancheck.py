@@ -172,7 +172,7 @@ def plan_cube(t, arm, src, dst, cube_yaw=0.0):
     q_lift = arm.target.copy()
     legs, why, yaw_t = None, "", None
     if hasattr(scenes, "plan_cube_carry"):
-        legs, yaw_t, why = scenes.plan_cube_carry(arm, a0, a1, yaw_p, places, lp)
+        legs, yaw_t, why = scenes.plan_cube_carry(arm, a0, a1, yaw_p, places, lp, down=cpl)
     else:
         for pl in places:
             arm.target = q_lift.copy()
