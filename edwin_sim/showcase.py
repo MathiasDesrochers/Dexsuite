@@ -5,6 +5,7 @@
 
 Writes in ``--out``: ``still.png`` (the scene as built, 1280 x 720), ``frames/still_###.png`` (candidate stills
 every ``--still-every`` s of sim time, to pick a mid-move picture), ``top.png`` (straight down, after the moves),
+``detail_start.png`` and ``detail.png`` (a close-up before and after the moves, with ``--detail``),
 ``clip.mp4`` (1280 x 720, H.264), ``clip.gif`` (small) and ``result.json`` (each call's ok, reason, placement
 error, sim time). The moves are the same scripted ``do_move`` the LLMs will call: no LLM here.
 
@@ -27,6 +28,13 @@ VIEWS = {
     "corner_low": ((0.60, -0.62, 0.58), (0.0, 0.0, 0.08)),
     "side": ((0.0, -0.80, 0.70), (0.0, 0.0, 0.05)),
     "high": ((0.0, -0.36, 1.18), (0.0, -0.01, 0.0)),
+    "show": ((0.24, -0.50, 1.18), (0.0, 0.0, 0.08)),       # all four risers, the board between the arms
+    "rack": ((0.42, -0.42, 1.12), (0.0, 0.0, 0.09)),       # square to Connect Four's diagonal rack
+    "tower": ((0.45, -0.55, 0.70), (0.0, 0.0, 0.10)),      # low, for the Jenga tower
+    # close-ups for the detail stills
+    "board_top": ((0.0, 0.0, 0.62), (0.0, 0.0, 0.0)),      # straight down on the board and the supply corners
+    "rack_face": ((0.40, -0.40, 0.48), (0.0, 0.0, 0.06)),  # Connect Four's rack, face on
+    "tower_close": ((0.30, -0.36, 0.30), (0.0, 0.0, 0.09)),
 }
 
 NAMES = {
@@ -44,6 +52,12 @@ def parse_view(v):
         return VIEWS[v]
     n = [float(x) for x in v.split(",")]
     return tuple(n[:3]), tuple(n[3:6])
+
+
+def set_view(cam, v):
+    pos, look = parse_view(v)
+    flat = abs(pos[0] - look[0]) + abs(pos[1] - look[1]) < 1e-6      # straight down: "up" is +y (arm 3's side)
+    cam.set_pose(pos=pos, lookat=look, up=(0.0, 1.0, 0.0) if flat else (0.0, 0.0, 1.0))
 
 
 def caption(img, lines_tl, line_bl=None, tr=None):
@@ -90,9 +104,12 @@ def main():
     ap.add_argument("--every", type=int, default=12, help="physics steps per video frame")
     ap.add_argument("--fps", type=int, default=25)
     ap.add_argument("--still-every", type=float, default=2.0, help="s of sim time between candidate stills")
-    ap.add_argument("--gif-width", type=int, default=480)
+    ap.add_argument("--gif-width", type=int, default=400)
+    ap.add_argument("--gif-step", type=int, default=3, help="every Nth video frame goes in the GIF")
+    ap.add_argument("--hold", type=float, default=0.6, help="s the video holds on the start, each result, the end")
     ap.add_argument("--config", default="{}")
     ap.add_argument("--title", default=None)
+    ap.add_argument("--detail", default=None, help="a close-up view: detail_start.png and detail.png")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
 
@@ -106,18 +123,20 @@ def main():
     os.makedirs(os.path.join(a.out, "frames"), exist_ok=True)
     tab = api.load(a.scene, seed=a.seed, cameras=True, scene_res=(W, H), **json.loads(a.config))
     cam = tab.cams["scene"]
-    pos, look = parse_view(a.view)
-    cam.set_pose(pos=pos, lookat=look, up=(0.0, 0.0, 1.0))
+    if a.detail:
+        set_view(cam, a.detail)
+        imageio.imwrite(os.path.join(a.out, "detail_start.png"), tab.render("scene"))
+    set_view(cam, a.view)
     title = a.title or NAMES.get(a.scene, a.scene)
     speed = a.every * tab.world.dt * a.fps
     speed_txt = f"x{speed:g} speed" if abs(speed - 1) > 1e-6 else "real time"
-    head = [(title, 0.9), ("4 SO-101, sim (Genesis). Scripted do_move(arm, piece, target): no LLM yet", 0.55)]
+    head = [(title, 0.9), ("4 SO-101, sim (Genesis). Scripted do_move(arm, piece, target): no LLM yet", 0.62)]
 
     still = tab.render("scene")
     imageio.imwrite(os.path.join(a.out, "still.png"), still)
 
     calls = [json.loads(l) for l in open(a.calls) if l.strip() and not l.strip().startswith("#")]
-    st = {"line": ("all arms at home", (255, 255, 255)), "hold": 0}
+    st = {"line": ("all arms at home", (255, 255, 255))}
     writer = imageio.get_writer(os.path.join(a.out, "clip.mp4"), fps=a.fps, codec="libx264", quality=7,
                                 macro_block_size=8, ffmpeg_log_level="error")
     gif_frames = []
@@ -130,7 +149,7 @@ def main():
         for _ in range(times):
             writer.append_data(frame)
             n_written[0] += 1
-            if n_written[0] % 2 == 0:
+            if n_written[0] % a.gif_step == 0:
                 gw = a.gif_width
                 gif_frames.append(cv2.resize(frame, (gw, int(gw * H / W)), interpolation=cv2.INTER_AREA))
 
@@ -145,7 +164,8 @@ def main():
             next_still[0] = simt + a.still_every
         emit(img)
 
-    emit(still, times=a.fps)          # one second on the scene as built
+    hold = max(1, int(round(a.hold * a.fps)))
+    emit(still, times=hold)           # a moment on the scene as built
     tab.world.recorders.append(rec)
     results = []
     for i, c in enumerate(calls):
@@ -163,16 +183,19 @@ def main():
             st["line"] = (msg, (140, 255, 140))
         else:
             st["line"] = (f"move {i + 1} refused or failed: {r['reason'][:70]}", (120, 160, 255))
-        emit(tab.render("scene"), times=a.fps)     # one second on the result
+        emit(tab.render("scene"), times=hold)      # a moment on the result
     tab.world.recorders.remove(rec)
     st["line"] = ("all moves done" if all(r["ok"] for r in results) else "end", (255, 255, 255))
-    emit(tab.render("scene"), times=a.fps)
+    emit(tab.render("scene"), times=2 * hold)
     writer.close()
     imageio.imwrite(os.path.join(a.out, "still_end.png"), tab.render("scene"))
-    cam.set_pose(pos=(0.0, 0.0, 1.25), lookat=(0.0, 0.0, 0.0), up=(0.0, 1.0, 0.0))
+    if a.detail:
+        set_view(cam, a.detail)
+        imageio.imwrite(os.path.join(a.out, "detail.png"), tab.render("scene"))
+    set_view(cam, "0,0,1.25,0,0,0")
     imageio.imwrite(os.path.join(a.out, "top.png"), tab.render("scene"))
     if gif_frames:
-        imageio.mimsave(os.path.join(a.out, "clip.gif"), gif_frames, duration=2.0 / a.fps, loop=0)
+        imageio.mimsave(os.path.join(a.out, "clip.gif"), gif_frames, duration=a.gif_step / a.fps, loop=0)
     out = {"scene": a.scene, "calls": a.calls, "view": a.view, "speed": speed, "results": results,
            "frames": n_written[0], "video_s": round(n_written[0] / a.fps, 1), "wall_s": round(time.time() - t0, 1)}
     json.dump(out, open(os.path.join(a.out, "result.json"), "w"), indent=1)
