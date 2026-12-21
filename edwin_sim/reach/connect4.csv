@@ -55,11 +55,11 @@ s1_7,slot,0.225,-0.135,1,1,True,IK + sim,,0.0009
 s1_7,slot,0.225,-0.135,1,2,False,IK,no top-down IK (41.3 cm from the pan axis),
 s1_7,slot,0.225,-0.135,1,3,False,IK,no top-down IK (37.5 cm from the pan axis),
 s1_7,slot,0.225,-0.135,1,4,False,IK,"behind the shoulder_pan's reach (114 deg, limit 110)",
-s1_8,slot,0.225,-0.18,1,1,False,IK + sim,"put into: carrying: IK failed at [-0.061, -0.149, 0.165] (pos err 10.7 mm, rot err 0.063 rad)",
+s1_8,slot,0.225,-0.18,1,1,True,IK + sim,,0.001
 s1_8,slot,0.225,-0.18,1,2,False,IK,no top-down IK (43.0 cm from the pan axis),
 s1_8,slot,0.225,-0.18,1,3,False,IK,no top-down IK (41.2 cm from the pan axis),
 s1_8,slot,0.225,-0.18,1,4,True,IK,another arm's slot: IK only,
-s1_9,slot,0.18,-0.18,1,1,False,IK + sim,"put into: carrying: IK failed at [-0.057, -0.163, 0.165] (pos err 22.2 mm, rot err 0.130 rad)",
+s1_9,slot,0.18,-0.18,1,1,True,IK + sim,,0.001
 s1_9,slot,0.18,-0.18,1,2,False,IK,no top-down IK (38.9 cm from the pan axis),
 s1_9,slot,0.18,-0.18,1,3,False,IK,no top-down IK (38.9 cm from the pan axis),
 s1_9,slot,0.18,-0.18,1,4,True,IK,another arm's slot: IK only,
@@ -96,7 +96,7 @@ s2_8,slot,-0.135,0.135,2,2,True,IK + sim,,0.0011
 s2_8,slot,-0.135,0.135,2,3,True,IK,another arm's slot: IK only,
 s2_8,slot,-0.135,0.135,2,4,False,IK,no top-down IK (32.9 cm from the pan axis),
 s2_9,slot,-0.225,0.225,2,1,False,IK,no top-down IK (45.0 cm from the pan axis),
-s2_9,slot,-0.225,0.225,2,2,False,IK + sim,"put into: carrying: IK failed at [-0.176, -0.055, 0.165] (pos err 22.4 mm, rot err 0.132 rad)",
+s2_9,slot,-0.225,0.225,2,2,True,IK + sim,,0.0009
 s2_9,slot,-0.225,0.225,2,3,True,IK,another arm's slot: IK only,
 s2_9,slot,-0.225,0.225,2,4,False,IK,no top-down IK (45.0 cm from the pan axis),
 s3_1,slot,-0.18,0.135,3,1,False,IK,no top-down IK (35.0 cm from the pan axis),
@@ -133,7 +133,7 @@ s3_8,slot,0.135,0.135,3,3,True,IK + sim,,0.0012
 s3_8,slot,0.135,0.135,3,4,True,IK,another arm's slot: IK only,
 s3_9,slot,0.225,0.225,3,1,False,IK,no top-down IK (45.0 cm from the pan axis),
 s3_9,slot,0.225,0.225,3,2,False,IK,no top-down IK (45.0 cm from the pan axis),
-s3_9,slot,0.225,0.225,3,3,False,IK + sim,"put into: carrying: IK failed at [-0.056, 0.176, 0.165] (pos err 21.6 mm, rot err 0.127 rad)",
+s3_9,slot,0.225,0.225,3,3,True,IK + sim,,0.0009
 s3_9,slot,0.225,0.225,3,4,True,IK,another arm's slot: IK only,
 s4_1,slot,0.135,0.18,4,1,False,IK,no top-down IK (37.0 cm from the pan axis),
 s4_1,slot,0.135,0.18,4,2,False,IK,no top-down IK (35.0 cm from the pan axis),
@@ -166,8 +166,8 @@ s4_7,slot,0.18,-0.225,4,4,True,IK + sim,,0.0009
 s4_8,slot,0.135,-0.135,4,1,True,IK,another arm's slot: IK only,
 s4_8,slot,0.135,-0.135,4,2,False,IK,no top-down IK (32.9 cm from the pan axis),
 s4_8,slot,0.135,-0.135,4,3,False,IK,no top-down IK (32.9 cm from the pan axis),
-s4_8,slot,0.135,-0.135,4,4,True,IK + sim,,0.0012
+s4_8,slot,0.135,-0.135,4,4,True,IK + sim,,0.0011
 s4_9,slot,0.225,-0.225,4,1,True,IK,another arm's slot: IK only,
 s4_9,slot,0.225,-0.225,4,2,False,IK,no top-down IK (45.0 cm from the pan axis),
 s4_9,slot,0.225,-0.225,4,3,False,IK,no top-down IK (45.0 cm from the pan axis),
-s4_9,slot,0.225,-0.225,4,4,False,IK + sim,"put into: carrying: IK failed at [0.176, 0.055, 0.165] (pos err 22.4 mm, rot err 0.132 rad)",
+s4_9,slot,0.225,-0.225,4,4,True,IK + sim,,0.0009

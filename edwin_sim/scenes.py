@@ -355,7 +355,7 @@ def go_to_first(arm, picks, xy, lp):
         arm.to_ready(q_t[0])
         p0, R0 = arm.fk_world(arm.target, lp)
         y0 = math.atan2(R0[1, 0], R0[0, 0])
-        ok, w = carry(arm, p0, point, y0, c[0], lp, speed=0.15)
+        ok, w = carry(arm, p0, point, y0, c[0], lp, speed=0.15, arcs=True)
         if ok:
             return c, ""
         why = why + "; through the carry planner: " + w
@@ -501,9 +501,16 @@ def _plan_path(arm, pts, prof, off):
     return legs, ""
 
 
-def _follow_legs(arm, legs, speed):
+def _follow_legs(arm, legs, speed, max_qd=None):
+    """Drive the legs [(qs, length)] at ``speed`` m/s along the path; with ``max_qd`` (rad/s), slower if a joint
+    would go faster than that at its peak (S1c: a 4 cm carry turning the gripper by pi asked the wrist roll for
+    about 6 rad/s; it lagged 0.18 rad behind and the move was called blocked)."""
     total = sum(L_ for _, L_ in legs)
     qs_all = [q for qs, _ in legs for q in qs]
+    if max_qd and qs_all:
+        path = np.vstack([arm.target] + [np.asarray(q, float) for q in qs_all])[:, :5]
+        joint_len = float(np.max(np.sum(np.abs(np.diff(path, axis=0)), axis=0)))
+        total = max(total, joint_len / max_qd * speed)
     arm.follow(qs_all, total, speed)
     err = float(np.max(np.abs(arm.q()[:5] - arm.target[:5])))
     if err > 0.08:
@@ -513,38 +520,220 @@ def _follow_legs(arm, legs, speed):
     return True, ""
 
 
-def carry(arm, a0, a1, y0, y1, off, speed=0.15):
-    """Carry the held piece from a0 to a1 (fingers down, yaw y0 -> y1), keeping clear of the other arms and the
-    risers. Candidate paths: waypoints keeping a distance from the other pan axes, or through a waypoint pushed away
-    from the arm's own pan axis; candidate turns of the gripper on the way (``_profiles``). They are tried in order of
-    the gripper footprint's clearance (D435i box included), and the first whose every point solves IK without the
-    arm touching the fixed scene (MuJoCo check, ``so101.Arm.hits``) is driven. Returns (ok, why)."""
+def carry(arm, a0, a1, y0, y1, off, speed=0.15, arcs=False):
+    """Carry the held piece from a0 to a1 (fingers down, yaw y0 -> y1): plan it (``plan_carry``), then drive it.
+    ``arcs``: also try the arcs about the pan axis after the straight paths (off by default: Jenga's carries over
+    the tower keep the straight paths only). Returns (ok, why)."""
+    legs, why = plan_carry(arm, a0, a1, y0, y1, off, arcs=arcs)
+    if legs is None:
+        return False, why
+    return _follow_legs(arm, legs, speed)
+
+
+def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True, accept=None):
+    """Plan a carry of the held piece from a0 to a1 (fingers down, yaw y0 -> y1), keeping clear of the other arms
+    and the risers, from the arm's current target pose. Candidate paths, in this order:
+
+    - ``straight``: waypoints keeping a distance from the other pan axes, or through a waypoint pushed away from
+      the arm's own pan axis, at the given height, then rising to 0.10 or 0.15 m on the way; candidate turns of the
+      gripper on the way (``_profiles``); tried in order of the gripper footprint's clearance (D435i box included).
+    - ``arcs`` (S1c): around the arm's own pan axis (``_arc_points``): the angle about the axis and the distance
+      from it go linearly from one end to the other, so the carry stays in the ring the arm reaches pointing down
+      (a straight carry between two places on either side of the arm passes next to its own axis, where a
+      pointing-down gripper has no IK, or past a neighbour's riser). The gripper turns with the swing, as the
+      joints would (``_arc_profiles``).
+
+    ``zreq``: a function (x, y) -> lowest height for the grasp point there (Connect Four: over the rack); a
+    straight candidate that goes lower is skipped, an arc candidate is lifted (ramped 45 deg) to it.
+    ``accept``: a function (legs) -> '' if the carry may end there (e.g. the descent from its last pose plans), or
+    why not; a candidate it refuses is skipped (the carry's end pose can be another IK branch than the release's).
+    The first candidate whose every point solves IK without the arm touching the fixed scene (MuJoCo check,
+    ``so101.Arm.hits``) is returned. Returns (legs or None, why); ``why`` gives the most natural path's failure.
+    """
     a0, a1 = np.asarray(a0, float), np.asarray(a1, float)
     pax = arm.pan_axis()
     mid = (a0 + a1) / 2
     d = mid[:2] - pax
     r = float(np.linalg.norm(d))
-    base = [_clear_waypoints(arm.id, a0, a1, keep) for keep in (CARRY_CLEAR, 0.125, 0.145)]
-    base += [[a0, np.r_[pax + d / max(r, 1e-6) * rr, mid[2]], a1] for rr in (0.15, 0.18, 0.12, 0.21)]
     cands = []
-    # at the given height first; then rising to 0.10 or 0.15 m on the way (over a riser beside a slot)
-    for h, zc in enumerate((None, 0.10, 0.15)):
-        for k, pts in enumerate(base):
-            if zc is not None:
-                if zc <= max(a0[2], a1[2]) + 0.01:
+    if straight:
+        base = [_clear_waypoints(arm.id, a0, a1, keep) for keep in (CARRY_CLEAR, 0.125, 0.145)]
+        base += [[a0, np.r_[pax + d / max(r, 1e-6) * rr, mid[2]], a1] for rr in (0.15, 0.18, 0.12, 0.21)]
+        # at the given height first; then rising to 0.10 or 0.15 m on the way (over a riser beside a slot)
+        for h, zc in enumerate((None, 0.10, 0.15)):
+            for k, pts in enumerate(base):
+                if zc is not None:
+                    if zc <= max(a0[2], a1[2]) + 0.01:
+                        continue
+                    pts = [a0] + [np.r_[p[:2], zc] for p in pts] + [a1]
+                if zreq is not None and not _above(pts, zreq):
                     continue
-                pts = [a0] + [np.r_[p[:2], zc] for p in pts] + [a1]
-            for j, prof in enumerate(_profiles(pts, y0, y1)):
-                cands.append((h, -min(_path_clearance(arm.id, pts, prof), 0.02), k, j, pts, prof))
-    cands.sort(key=lambda c: c[:4])
-    why = "no carry path"
+                for j, prof in enumerate(_profiles(pts, y0, y1)):
+                    cands.append((h, -min(_path_clearance(arm.id, pts, prof), 0.02), k, j, pts, prof))
+        cands.sort(key=lambda c: c[:4])
+    if arcs:
+        arc = []
+        # at the given height first; then rising to 0.10 or 0.15 m on the way (over the risers' 0.13 m tops: from a
+        # corner slot between two risers)
+        for h, zc in enumerate((None, 0.10, 0.15)):
+            if zc is not None and zc <= max(a0[2], a1[2]) + 0.01:
+                continue
+            for k, (bump, keep, r_in) in enumerate(ARC_VARIANTS):
+                pts = _arc_points(arm, a0, a1, bump, keep, r_in)
+                if zc is not None:
+                    pts = _lift_to(pts, lambda x, y, zc=zc: zc)
+                if zreq is not None:
+                    pts = _lift_to(pts, zreq)
+                for j, prof in enumerate(_arc_profiles(arm, pts, y0, y1)):
+                    arc.append((3 + h, -min(_path_clearance(arm.id, pts, prof), 0.02), k, j, pts, prof))
+        arc.sort(key=lambda c: c[:4])
+        cands += arc
+    why = None
     for _, _, _, _, pts, prof in cands:
         legs, w = _plan_path(arm, pts, prof, off)
         if legs is None:
-            why = w
+            why = why or w
             continue
-        return _follow_legs(arm, legs, speed)
-    return False, why
+        if accept is not None:
+            w = accept(legs)
+            if w:
+                why = why or w
+                continue
+        return legs, ""
+    if why is None:
+        return None, "no carry path"
+    return None, f"{why} (and {len(cands) - 1} other paths failed)"
+
+
+# ---------------------------------------------------------------------- carries around the arm's own pan axis
+# (bump, keep, r_in) of the arcs tried: the distance from the pan axis bulged out (or in) at mid-carry by ``bump``,
+# kept ``keep`` from the other arms' pan axes (None: not kept); ``r_in``: retract to this distance from the axis
+# first, swing there, then reach out (None: radius and angle change together)
+ARC_VARIANTS = ((0.0, CARRY_CLEAR, None), (0.0, 0.115, None), (0.0, 0.125, None), (-0.03, CARRY_CLEAR, None),
+                (0.03, CARRY_CLEAR, None), (0.0, None, None), (0.03, None, None), (-0.03, None, None),
+                (0.0, CARRY_CLEAR, 0.15), (0.0, CARRY_CLEAR, 0.12), (0.0, CARRY_CLEAR, 0.18))
+ARC_STEP = 0.02                         # m between the arc's waypoints
+
+
+def _polar(arm, p):
+    """(distance from the arm's pan axis, angle from the arm's forward direction) of a point."""
+    f = -np.asarray(L.ARM_DIRS[arm.id], float)
+    v = np.asarray(p[:2], float) - arm.pan_axis()
+    return float(np.linalg.norm(v)), math.atan2(f[0] * v[1] - f[1] * v[0], float(f @ v))
+
+
+def _arc_points(arm, a0, a1, bump=0.0, keep=None, r_in=None):
+    """Waypoints from a0 to a1 swinging about the arm's own pan axis: the angle (measured from the arm's forward
+    direction, so the swing never goes behind the arm) and the distance from the axis (plus ``bump`` sin(pi s))
+    go linearly, the height too; with ``r_in``, the distance goes to ``r_in`` first (angle held), the swing
+    happens there, then it goes to the end's; with ``keep``, pulled in toward the axis where they would come
+    nearer than ``keep`` to another arm's pan axis."""
+    pax = arm.pan_axis()
+    f = -np.asarray(L.ARM_DIRS[arm.id], float)
+    fa = math.atan2(f[1], f[0])
+    r0, t0 = _polar(arm, a0)
+    r1, t1 = _polar(arm, a1)
+    if r_in is None:
+        length = abs(t1 - t0) * max(r0, r1) + abs(r1 - r0) + abs(a1[2] - a0[2]) + abs(bump)
+        e1 = e2 = None
+    else:
+        l1, l2, l3 = abs(r0 - r_in), abs(t1 - t0) * r_in, abs(r1 - r_in)
+        length = l1 + l2 + l3 + abs(a1[2] - a0[2])
+        tot = max(l1 + l2 + l3, 1e-9)
+        e1, e2 = l1 / tot, (l1 + l2) / tot
+    n = max(2, int(math.ceil(length / ARC_STEP)))
+    axes = L.other_axes(arm.id)
+    pts = []
+    for s in np.linspace(0.0, 1.0, n + 1):
+        if r_in is None:
+            rr = r0 + s * (r1 - r0) + bump * math.sin(math.pi * s)
+            th = fa + t0 + s * (t1 - t0)
+        elif s <= e1:
+            rr, th = r0 + (r_in - r0) * (s / max(e1, 1e-9)), fa + t0
+        elif s <= e2:
+            rr, th = r_in, fa + t0 + (t1 - t0) * ((s - e1) / max(e2 - e1, 1e-9))
+        else:
+            rr, th = r_in + (r1 - r_in) * ((s - e2) / max(1.0 - e2, 1e-9)), fa + t1
+        u = np.array([math.cos(th), math.sin(th)])
+        if keep:
+            # inside a neighbour's keep-out circle: come in along the radius to its edge (the neighbours stand
+            # 0.233 m from this arm's axis, 45 deg off its forward line: an arc between the corner slots and the
+            # board passes between the two axes)
+            for ax in axes:
+                w = ax - pax
+                along = float(u @ w)
+                perp2 = float(w @ w) - along * along
+                if perp2 < keep * keep and abs(rr - along) < math.sqrt(keep * keep - perp2):
+                    rr = min(rr, along - math.sqrt(keep * keep - perp2))
+        pts.append(np.r_[pax + rr * u, a0[2] + s * (a1[2] - a0[2])])
+    pts[0], pts[-1] = np.asarray(a0, float).copy(), np.asarray(a1, float).copy()
+    return pts
+
+
+def _arc_profiles(arm, pts, y0, y1):
+    """Turns of the gripper along an arc: with the swing (the yaw relative to the radial direction going linearly
+    from one end to the other, as the wrist roll would; both ways round), then the plain ones (``_profiles``)."""
+    pax = arm.pan_axis()
+    cum = _cum(pts)
+    th = np.unwrap([math.atan2(p[1] - pax[1], p[0] - pax[0]) for p in pts])
+    ss = cum / max(cum[-1], 1e-9)
+    # a straight rise at the start (or descent at the end) keeps the yaw: the turn happens on the way
+    i0, i1 = 0, len(pts) - 1
+    while i0 < i1 and np.linalg.norm(pts[i0 + 1][:2] - pts[i0][:2]) < 1e-6:
+        i0 += 1
+    while i1 > i0 and np.linalg.norm(pts[i1][:2] - pts[i1 - 1][:2]) < 1e-6:
+        i1 -= 1
+    sa, sb = ss[i0], ss[i1]
+    d = so101.wrap((y1 - th[-1]) - (y0 - th[0]))
+    out = []
+    for dd in ([d, d - math.copysign(2 * math.pi, d)] if abs(d) > 0.3 else [d]):
+        prof = []
+        for s, t in zip(ss, th):
+            f = float(np.clip((s - sa) / max(sb - sa, 1e-9), 0.0, 1.0))
+            prof.append((float(s), float(y0 + (t - th[0]) + f * dd)))
+        out.append(prof)
+    # the whole turn early (in the first 30 % of the way) or late (in the last 30 %), both ways round: the D435i
+    # box behind the fixed jaw swung away from a riser before going past it
+    dw = so101.wrap(y1 - y0)
+    for dd in ([dw, dw - math.copysign(2 * math.pi, dw)] if abs(dw) > 0.3 else [dw]):
+        for lo in (0.0, 0.7):
+            prof = []
+            for s in ss:
+                f = float(np.clip(((s - sa) / max(sb - sa, 1e-9) - lo) / 0.3, 0.0, 1.0))
+                prof.append((float(s), float(y0 + f * dd)))
+            out.append(prof)
+    plain = _profiles(pts, y0, y1)
+    if i0 > 0 or i1 < len(pts) - 1:
+        plain = [[(sa + (sb - sa) * s, y) for s, y in pr] for pr in plain]
+        plain = [([(0.0, pr[0][1])] if sa > 0 else []) + pr + ([(1.0, pr[-1][1])] if sb < 1 else []) for pr in plain]
+    return out + plain
+
+
+def _above(pts, zreq, step=0.01):
+    """Every point of the path (every ``step`` m) at or over the height ``zreq`` asks there."""
+    cum = _cum(pts)
+    for s in np.linspace(0.0, 1.0, max(2, int(math.ceil(cum[-1] / step)) + 1)):
+        p = _point_at(pts, cum, s)
+        if p[2] < zreq(p[0], p[1]) - 1e-4:
+            return False
+    return True
+
+
+def _lift_to(pts, zreq, slope=1.0):
+    """The path's heights raised to what ``zreq`` asks along it, ramped at ``slope`` (rise per metre along the
+    path) on either side."""
+    cum = _cum([np.r_[p[:2], 0.0] for p in pts])
+    req = np.array([zreq(p[0], p[1]) for p in pts])
+    out = []
+    for i, p in enumerate(pts):
+        z = max(p[2], float(np.max(req - slope * np.abs(cum - cum[i]))))
+        out.append(np.r_[p[:2], z])
+    # the ends stay where they are (the carry starts where the gripper is): straight up or down there
+    if out[0][2] > pts[0][2] + 1e-6:
+        out = [np.asarray(pts[0], float).copy()] + out
+    if out[-1][2] > pts[-1][2] + 1e-6:
+        out = out + [np.asarray(pts[-1], float).copy()]
+    return out
 
 
 def run_move(t, arm_id, pid, target):
@@ -627,6 +816,142 @@ def _abort(t, arm, why, before, others0, pid):
     return {"ok": False, "reason": why + ("; " + "; ".join(probs) if probs else ""), "moved": True}
 
 
+OFF_CENTRE = (0.003, 0.005)   # m: how far off its centre a cube may be gripped, along the jaws
+
+
+def _off_centre_grasp(arm, center, cube_yaw, lp):
+    """Grasp candidates for a cube a few mm too near the arm's own pan axis (a spot next to the arm's riser, the
+    cube left there by another arm with its 1-2 mm placement error): the gripper's centre goes up to 5 mm further
+    out than the cube's, along the jaws (closing axis across the reach direction); the jaws still close over 17 mm
+    of the cube's faces. Without it, near spots (shape A3 / C1 / E3 / C5) refused cubes 2 mm closer than the spot
+    (the wrist's D435i box within the risers' 8 mm margin). Returns (picks, the gripper's grasp centre) or
+    ([], center)."""
+    rad = np.asarray(center[:2], float) - arm.pan_axis()
+    rad = rad / max(float(np.linalg.norm(rad)), 1e-9)
+    for y in _prefer(arm, _yaw_options(cube_yaw), center):
+        gy = np.array([-math.sin(y), math.cos(y)])      # the gripper's y axis (along the jaws) in the world
+        c = float(gy @ rad)
+        if abs(c) < 0.9:
+            continue
+        for sh in OFF_CENTRE:
+            c2 = np.asarray(center, float).copy()
+            c2[:2] += gy * math.copysign(sh, c)
+            pk = plan_grasp(arm, c2, [y], lp, approach=LOW_CARRY_Z - c2[2], all_=True)
+            if pk:
+                return pk, c2
+    return [], center
+
+
+def _carry_first(arm, picks, pre):
+    """Pick candidates from the first one whose lift and carry plan (``pre(c)`` -> (ok, why), from that
+    candidate's grasp pose), before the arm moves; (that list, or [] and the first candidate's why)."""
+    q0 = arm.target.copy()
+    why = None
+    try:
+        for i, c in enumerate(picks):
+            arm.target = q0.copy()
+            ok, w = pre(c)
+            if ok:
+                return picks[i:], ""
+            why = why or w
+    finally:
+        arm.target = q0
+    return [], why or "no candidate"
+
+
+def _descent_ok(arm, a1, down, yaw, off, step=0.02):
+    """accept() for plan_carry: '' if the straight descent from the carry's last pose to ``down`` plans."""
+    if down is None:
+        return lambda legs: ""
+
+    def accept(legs):
+        qs, w = arm.plan_line(a1, down, yaw, off, step=step, q_start=legs[-1][0][-1])
+        return "" if qs is not None else "the descent from that carry's end: " + w
+
+    return accept
+
+
+def plan_cube_carry(arm, a0, a1, y0, places, off, down=None, down_off=None):
+    """Plan a held cube's carry from a0 to a1 for the first release yaw in ``places`` that works: the straight
+    candidates for every yaw first (as before S1c), then the arcs about the pan axis, then up through the ready
+    pose (``plan_via_ready``); with ``down`` (the release point under a1), only carries whose last pose can go
+    straight down there (``down_off``: the piece's point in the hand for that descent, default ``off``).
+    Returns (legs, yaw_t, why)."""
+    q0 = arm.target.copy()
+    doff = off if down_off is None else down_off
+    why = None
+    for straight, arcs in ((True, False), (False, True)):
+        for pl_ in places:
+            arm.target = q0.copy()
+            legs, w = plan_carry(arm, a0, a1, y0, pl_[0], off, straight=straight, arcs=arcs,
+                                 accept=_descent_ok(arm, a1, down, pl_[0], doff))
+            arm.target = q0.copy()
+            if legs is not None:
+                return legs, pl_[0], ""
+            why = why or w
+    for pl_ in places:
+        arm.target = q0.copy()
+        legs, w = plan_via_ready(arm, a0, a1, y0, pl_[0], off)
+        if legs is not None and _descent_ok(arm, a1, down, pl_[0], doff)(legs):
+            legs = None
+        arm.target = q0.copy()
+        if legs is not None:
+            return legs, pl_[0], ""
+    return None, None, why or "no carry path"
+
+
+def plan_via_ready(arm, a0, a1, y0, y1, off, zreq=None):
+    """The last way (S1c): from a0 straight up and back to the ready pose (gripper down 8 cm in front of the pan
+    axis, 0.18 m up: the whole arm within 0.14 m of its axis, over its own riser), turn the pan there, then the
+    straight line out to a1, as ``Arm.go_to`` reaches every approach point. Every point checked against the fixed
+    scene (``Arm.hits``) and, with ``zreq``, held over the heights it asks. Returns (legs or None, why)."""
+    q_start = arm.target.copy()
+    q_t, ok, pe, _ = arm.ik(a1, y1, off, init_q=arm.ready_q(0.0))
+    if not ok:
+        return None, f"via ready: no IK at the end ({pe*1000:.1f} mm)"
+    qr0, qr1 = arm.ready_q(q_start[0]), arm.ready_q(q_t[0])
+    p_r0, R0 = arm.fk_world(qr0, off)
+    p_r1, R1 = arm.fk_world(qr1, off)
+    yr0, yr1 = math.atan2(R0[1, 0], R0[0, 0]), math.atan2(R1[1, 0], R1[0, 0])
+    def joint_leg(qa, qb, z_lo):
+        # a joint move: the fingers stay down (the pitch is linear in the lift, elbow and wrist joints), the held
+        # piece never lower than z_lo
+        n = max(2, int(math.ceil(float(np.max(np.abs(qb[:5] - qa[:5]))) / 0.05)))
+        out = []
+        for k in range(1, n + 1):
+            q = qa + (qb - qa) * (k / n)
+            hit = arm.hits(q)
+            if hit:
+                return None, f"the arm would hit {', '.join(hit)}"
+            if arm.fk_world(q, off)[0][2] < z_lo - 0.002:
+                return None, "the piece would dip"
+            out.append(q)
+        return out, ""
+
+    qs1, w = arm.plan_line(a0, p_r0, y0, off, step=0.012, yaw_to=yr0, q_start=q_start)
+    if qs1 is None:
+        qs1, w = joint_leg(q_start, qr0, a0[2])
+        if qs1 is None:
+            return None, "via ready, going back: " + w
+    sweep, w = joint_leg(qs1[-1], qr1, min(a0[2], a1[2]))
+    if sweep is None:
+        return None, "via ready, turning: " + w
+    qs3, w = arm.plan_line(p_r1, a1, yr1, off, step=0.012, yaw_to=y1, q_start=qr1)
+    if qs3 is None:
+        qs3, w = joint_leg(qr1, q_t, a1[2])
+        if qs3 is None:
+            return None, "via ready, going out: " + w
+    if zreq is not None:
+        for q in qs1 + sweep + qs3:
+            p = arm.fk_world(q, off)[0]
+            if p[2] < zreq(p[0], p[1]) - 1e-3:
+                return None, "via ready: too low near the rack"
+    d1 = float(np.linalg.norm(p_r0 - a0))
+    d2 = max(0.05, 0.10 * abs(float(qr1[0] - qs1[-1][0])))
+    d3 = float(np.linalg.norm(a1 - p_r1))
+    return [(qs1, d1), (sweep, d2), (qs3, d3)], ""
+
+
 def move_cube(t, arm_id, pid, target, verbose=False):
     arm = t.arms[arm_id]
     p = t.pieces[pid]
@@ -644,11 +969,14 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     picks = plan_grasp(arm, center_pick, _prefer(arm, _yaw_options(cube_yaw), center_pick), lp,
                        approach=LOW_CARRY_Z - center_pick[2], all_=True)
     if not picks:
+        picks, center_pick = _off_centre_grasp(arm, center_pick, cube_yaw, lp)
+    if not picks:
         return {"ok": False, "reason": f"arm {arm_id}: no top-down grasp of {pid} solves (IK)", "moved": False}
     yaw_p, qa, qg, za_p = picks[0]
     rel = so101.wrap(cube_yaw - yaw_p)            # cube yaw in the gripper's frame
     place_yaws = [so101.wrap(k * math.pi / 2 - rel) for k in range(4)]   # cube ends grid-aligned
-    places = [plan_grasp(arm, center_place, [y], lp, approach=LOW_CARRY_Z - center_place[2])
+    # the release planned with the cube where it will sit in the hand (S1c: ``held_point``)
+    places = [plan_grasp(arm, center_place, [y], held_point(lp), approach=LOW_CARRY_Z - center_place[2])
               for y in _prefer(arm, place_yaws, center_place)]
     places = [x for x in places if x is not None]
     if not places:
@@ -656,6 +984,26 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     place = places[0]
     yaw_t, za_t = place[0], place[3]
     za = min(za_p, za_t)
+
+    # the carry too, before moving (S1c): a move with no carry path is refused here, not after the pick. Planned
+    # with the piece where it will sit in the hand (``held_point``), as the carry after the pick will be.
+    lp_h = held_point(lp)
+
+    def pre(c):
+        top = np.r_[center_pick[:2], min(c[3], za_t)]
+        qs, w = arm.plan_line(center_pick, top, c[0], lp, step=0.02, q_start=c[2])
+        if qs is None:
+            return False, "lifting: " + w
+        arm.target = qs[-1].copy()
+        a0p = arm.fk_world(arm.target, lp_h)[0]
+        legs, _, w = plan_cube_carry(arm, a0p, np.r_[center_place[:2], top[2]], c[0], places, lp_h,
+                                     down=center_place)
+        return legs is not None, "carrying: " + w
+
+    picks, why = _carry_first(arm, picks, pre)
+    if not picks:
+        return {"ok": False, "reason": f"arm {arm_id}: no carry of {pid} to {target} plans ({why}); refused before "
+                                       "moving", "moved": False}
     # ---- pick
     arm.set_gripper(gopen, 0.3, 0.05)
     pick, why = go_to_first(arm, picks, center_pick, lp)
@@ -683,24 +1031,34 @@ def move_cube(t, arm_id, pid, target, verbose=False):
     # ---- carry at the safe height, turning to the release yaw
     a0 = arm.local_to_world(off)
     a1 = np.r_[center_place[:2], za]
-    for pl_ in places:
-        ok, why = carry(arm, a0, a1, yaw_p, pl_[0], off)
-        if ok:
-            yaw_t = pl_[0]
-            break
-        if why.startswith("blocked"):      # it moved and hit something: stop here
-            break
+    legs, yaw_t, why = plan_cube_carry(arm, a0, a1, yaw_p, places, off, down=center_place)
+    if legs is None:
+        # as it was planned before moving: the piece at its expected place in the hand, from the commanded lift
+        # pose (the piece's mm in the hand, and the arm's sag, can tip a marginal path)
+        legs, yaw_t, _ = plan_cube_carry(arm, arm.fk_world(arm.target, lp_h)[0], a1, yaw_p, places, lp_h,
+                                         down=center_place, down_off=off)
+    d_off = off
+    if legs is None and float(np.linalg.norm(off - lp_h)) < HAND_SLACK:
+        # and the release too, as planned: the piece lands its mm off (within the placing tolerance)
+        legs, yaw_t, _ = plan_cube_carry(arm, arm.fk_world(arm.target, lp_h)[0], a1, yaw_p, places, lp_h,
+                                         down=center_place)
+        d_off = lp_h
+    if legs is None:
+        dv = np.round(1000 * (off - lp_h), 1).tolist()
+        return _abort(t, arm, f"carrying: {why} (the piece {dv} mm off its expected place in the hand; the plan "
+                      "before moving had a path)", before, others0, pid)
+    ok, why = _follow_legs(arm, legs, 0.15, max_qd=CARRY_QD)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     pp, _ = p.pose()
     if np.linalg.norm(pp - arm.local_to_world(off)) > 0.01:
         return _abort(t, arm, f"{pid} slipped in the jaws while carrying", before, others0, pid)
-    ok, why = arm.move_line(a1, center_place, yaw_t, off, step=0.02)
+    ok, why = arm.move_line(a1, center_place, yaw_t, d_off, step=0.02)
     if not ok:
         return _abort(t, arm, "descending to the target: " + why, before, others0, pid)
     unweld(t)
     arm.set_gripper(gopen, 0.35, 0.2)
-    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, off, step=0.01)
+    ok, why = arm.move_line(center_place, np.r_[center_place[:2], za], yaw_t, d_off, step=0.01)
     if not ok:
         return _abort(t, arm, "leaving the target: " + why, before, others0, pid)
     arm.come_back(off)
@@ -723,6 +1081,16 @@ def move_cube(t, arm_id, pid, target, verbose=False):
 APPROACH_Z = 0.045
 DROP_Z = 0.0015
 PLACE_TOL_M = 0.005
+CARRY_QD = 1.3       # rad/s: peak joint speed of a carry (as Arm.move_q's default; S1c)
+HAND_SLACK = 0.003    # m: a cube this near its expected place in the hand may be released as planned (S1c)
+# Where a gripped piece sits in the hand, from the grasp point: the moving jaw pushes it onto the fixed jaw (the
+# grasp point leaves FIXED_SIDE_GAP there) and a little up (measured on a cube: [-4.2, 0.1, 1.0] mm).
+HELD_SHIFT = np.array([-0.0042, 0.0, 0.001])
+
+
+def held_point(lp):
+    """Expected place of a gripped piece's centre in the gripper frame, for a grasp aimed at ``lp``."""
+    return np.asarray(lp, float) + HELD_SHIFT
 # Cubes travel low: the grasp point this high keeps a held 22 mm cube's bottom 5 mm over the other cubes and the
 # D435i box under the risers' 0.13 m tops, where the other arms' shoulders are (measured: carrying higher, the
 # camera hit a neighbour's shoulder at the grid's corners).
@@ -739,6 +1107,85 @@ def disc_grasp_lp(t):
     x = so101.FIXED_TIP_FACE_X + so101.FIXED_SIDE_GAP + g["disc_t"] / 2.0
     z = so101.LOW_Z + 0.002
     return np.array([x, 0.0, z])
+
+
+RACK_KEEP = 0.035     # m: a held disc's centre this near the rack (seen from above) travels at SAFE_Z or higher
+
+
+def rack_zreq(t):
+    """(x, y) -> lowest height of a held disc's centre there: SAFE_Z near the rack (its 0.144 m top, the disc's
+    lower half and a margin), nothing elsewhere (the slots' discs and chocks are far lower than any carry)."""
+    g = t.config["c4"]
+    ha, hb = g["width"] / 2, g["gap"] / 2 + g["wall_t"]
+
+    def zreq(x, y):
+        a, b = _rack_coords(t, np.array([x, y]))
+        d = math.hypot(max(abs(a) - ha, 0.0), max(abs(b) - hb, 0.0))
+        return SAFE_Z if d < RACK_KEEP else 0.0
+
+    return zreq
+
+
+def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off, down_off=None):
+    """Plan a held disc's carry from a0 (over its slot, at the pick's safe height) to over ``rel`` (the release
+    point), for the first release yaw in ``places`` that works, from the arm's current target pose.
+
+    First as before S1c: rise to the higher of the two safe heights, carry there (``plan_carry``, straight paths
+    then arcs), settle at the release. Then (S1c) an arc about the pan axis from each end's own safe height to the
+    other's, lifted to SAFE_Z near the rack: a far slot has its safe height at SAFE_Z_LOW (no IK at SAFE_Z there),
+    and the old way carried at SAFE_Z right over it.
+
+    Returns (legs, a1, yaw_t, pre) with ``pre`` the legs [(qs, length)] to drive before ``legs`` (the rise), and
+    a1 the point the carry ends at; or (None, why, None, None)."""
+    zreq = rack_zreq(t)
+    doff = off if down_off is None else down_off   # the disc's point in the hand for the lowering
+    q0 = arm.target.copy()
+    a0 = np.asarray(a0, float)
+    za_t = places[0][3]
+    why = None
+    pre = []
+    a0h = a0
+    hi = max(za_t, a0[2])
+    ok = True
+    if hi > a0[2] + 1e-3:
+        qs, w = arm.plan_line(a0, np.r_[a0[:2], hi], yaw_p, off, step=0.02)
+        if qs is None:
+            why, ok = "rising to carry: " + w, False
+        else:
+            pre = [(qs, hi - a0[2])]
+            arm.target = qs[-1].copy()
+            a0h = np.r_[a0[:2], hi]
+    if ok:
+        q1 = arm.target.copy()
+        a1 = np.r_[rel[:2], hi if abs(za_t - a0[2]) > 1e-3 else za_t]
+        for straight, arcs in ((True, False), (False, True)):
+            for pl_ in places:
+                arm.target = q1.copy()
+                legs, w = plan_carry(arm, a0h, a1, yaw_p, pl_[0], off, zreq=zreq, straight=straight, arcs=arcs,
+                                     accept=_descent_ok(arm, a1, rel, pl_[0], doff, step=0.01))
+                if legs is not None:
+                    arm.target = q0
+                    return legs, a1, pl_[0], pre
+                why = why or w
+    for pl_ in places:
+        arm.target = q0.copy()
+        a1 = np.r_[rel[:2], pl_[3]]
+        legs, w = plan_carry(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq, straight=False,
+                             accept=_descent_ok(arm, a1, rel, pl_[0], doff, step=0.01))
+        if legs is not None:
+            arm.target = q0
+            return legs, a1, pl_[0], []
+    for pl_ in places:
+        arm.target = q0.copy()
+        a1 = np.r_[rel[:2], pl_[3]]
+        legs, w = plan_via_ready(arm, a0, a1, yaw_p, pl_[0], off, zreq=zreq)
+        if legs is not None and _descent_ok(arm, a1, rel, pl_[0], doff, step=0.01)(legs):
+            legs = None
+        if legs is not None:
+            arm.target = q0
+            return legs, a1, pl_[0], []
+    arm.target = q0
+    return None, why or "no carry path", None, None
 
 
 def move_disc(t, arm_id, pid, target):
@@ -775,6 +1222,23 @@ def move_disc(t, arm_id, pid, target):
     place = places[0]
     yaw_t, za_t = place[0], place[3]
     za = max(za_t, min(za_p, SAFE_Z))
+
+    # the carry too, before moving (S1c): a move with no carry path is refused here, not after the pick
+    lp_h = held_point(lp)
+
+    def pre(c):
+        top = np.r_[pos0[:2], c[3]]
+        qs, w = arm.plan_line(pos0, top, c[0], lp, step=0.02, q_start=c[2])
+        if qs is None:
+            return False, "lifting: " + w
+        arm.target = qs[-1].copy()
+        r = plan_disc_carry(t, arm, arm.fk_world(arm.target, lp_h)[0], rel, c[0], places, lp_h)
+        return r[0] is not None, "carrying: " + str(r[1])
+
+    picks, why = _carry_first(arm, picks, pre)
+    if not picks:
+        return {"ok": False, "reason": f"arm {arm_id}: no carry of {pid} to {target} plans ({why}); refused before "
+                                       "moving", "moved": False}
     # ---- pick
     arm.set_gripper(gopen, 0.3, 0.05)
     pick, why = go_to_first(arm, picks, pos0, lp)
@@ -797,23 +1261,19 @@ def move_disc(t, arm_id, pid, target):
     pp, _ = p.pose()
     off = so101.quat_to_mat(gq).T @ (pp - gp)
     a0 = arm.local_to_world(off)
-    a1 = np.r_[rel[:2], za_t]
-    if abs(za_t - a0[2]) > 1e-3:
-        # carry at the higher of the two safe heights, then settle to the release's approach height
-        hi = max(za_t, a0[2])
-        if hi > a0[2] + 1e-3:
-            ok, why = arm.move_line(a0, np.r_[a0[:2], hi], yaw_p, off, step=0.02)
-            if not ok:
-                return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
-            a0 = np.r_[a0[:2], hi]
-        a1 = np.r_[rel[:2], hi]
-    for pl_ in places:
-        ok, why = carry(arm, a0, a1, yaw_p, pl_[0], off)
-        if ok:
-            yaw_t = pl_[0]
-            break
-        if why.startswith("blocked"):      # it moved and hit something: stop here
-            break
+    legs, a1, yaw_t, pre = plan_disc_carry(t, arm, a0, rel, yaw_p, places, off)
+    if legs is None:
+        # as it was planned before moving (the disc at its expected place in the hand, from the commanded lift pose)
+        r = plan_disc_carry(t, arm, arm.fk_world(arm.target, lp_h)[0], rel, yaw_p, places, lp_h, down_off=off)
+        if r[0] is not None:
+            legs, a1, yaw_t, pre = r
+    if legs is None:
+        return _abort(t, arm, "carrying: " + a1, before, others0, pid)
+    for qs, dist in pre:
+        ok, why = _follow_legs(arm, [(qs, dist)], 0.10, max_qd=CARRY_QD)
+        if not ok:
+            return _abort(t, arm, "rising to carry: " + why, before, others0, pid)
+    ok, why = _follow_legs(arm, legs, 0.15, max_qd=CARRY_QD)
     if not ok:
         return _abort(t, arm, "carrying: " + why, before, others0, pid)
     ok, why = arm.move_line(a1, rel, yaw_t, off, step=0.01, speed=0.05)

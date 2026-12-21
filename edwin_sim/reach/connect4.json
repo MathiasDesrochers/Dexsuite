@@ -681,10 +681,10 @@
    "y": -0.18,
    "owner": 1,
    "arm": 1,
-   "reachable": false,
+   "reachable": true,
    "checked_by": "IK + sim",
-   "why": "put into: carrying: IK failed at [-0.061, -0.149, 0.165] (pos err 10.7 mm, rot err 0.063 rad)",
-   "error_m": null
+   "why": "",
+   "error_m": 0.001
   },
   {
    "place": "s1_8",
@@ -729,10 +729,10 @@
    "y": -0.18,
    "owner": 1,
    "arm": 1,
-   "reachable": false,
+   "reachable": true,
    "checked_by": "IK + sim",
-   "why": "put into: carrying: IK failed at [-0.057, -0.163, 0.165] (pos err 22.2 mm, rot err 0.130 rad)",
-   "error_m": null
+   "why": "",
+   "error_m": 0.001
   },
   {
    "place": "s1_9",
@@ -1173,10 +1173,10 @@
    "y": 0.225,
    "owner": 2,
    "arm": 2,
-   "reachable": false,
+   "reachable": true,
    "checked_by": "IK + sim",
-   "why": "put into: carrying: IK failed at [-0.176, -0.055, 0.165] (pos err 22.4 mm, rot err 0.132 rad)",
-   "error_m": null
+   "why": "",
+   "error_m": 0.0009
   },
   {
    "place": "s2_9",
@@ -1617,10 +1617,10 @@
    "y": 0.225,
    "owner": 3,
    "arm": 3,
-   "reachable": false,
+   "reachable": true,
    "checked_by": "IK + sim",
-   "why": "put into: carrying: IK failed at [-0.056, 0.176, 0.165] (pos err 21.6 mm, rot err 0.127 rad)",
-   "error_m": null
+   "why": "",
+   "error_m": 0.0009
   },
   {
    "place": "s3_9",
@@ -2016,7 +2016,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0012
+   "error_m": 0.0011
   },
   {
    "place": "s4_9",
@@ -2061,10 +2061,10 @@
    "y": -0.225,
    "owner": 4,
    "arm": 4,
-   "reachable": false,
+   "reachable": true,
    "checked_by": "IK + sim",
-   "why": "put into: carrying: IK failed at [0.176, 0.055, 0.165] (pos err 22.4 mm, rot err 0.132 rad)",
-   "error_m": null
+   "why": "",
+   "error_m": 0.0009
   }
  ]
 }
