@@ -219,20 +219,23 @@ def disc_in_rack(t, pid):
 # tower: the push feels that and stops). With every block the same height, the sim's pull dragged the layer above
 # 13-73 mm (measured, S1b).
 JENGA = {"l": 0.076, "w": 0.025, "h": 0.020, "layers": 6, "gap": 0.0005, "yaw_deg": 45.0, "stand": 0.065,
-         "lean": 0.004, "loose": 0.0004}
+         "lean": 0.004, "lean_dir_deg": 0.0, "loose": 0.0004}
 
 
-def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), **_):
+def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), lean=None, lean_dir_deg=None,
+                loose_slots=None, **_):
     j = JENGA
     n = layers or j["layers"]
     leaning = (t.name == "jenga_leaning") if leaning is None else leaning
     yaw0 = math.radians(j["yaw_deg"])
     # the leaning variant: each layer shifted 4 mm toward +x (the right of the scene camera): the top layer stands
     # 20 mm off the bottom one, a 9 deg lean that reads in a picture; it stands on its own (measured in sim)
-    lean_xy = (j["lean"], 0.0) if leaning else (0.0, 0.0)
+    lean = j["lean"] if lean is None else lean
+    ld = math.radians(j["lean_dir_deg"] if lean_dir_deg is None else lean_dir_deg)
+    lean_xy = (lean * math.cos(ld), lean * math.sin(ld)) if leaning else (0.0, 0.0)
     stand_size = j["l"] + 0.004
     t.config["jenga"] = dict(j, layers=n, center=tuple(center), leaning=leaning, yaw=yaw0, lean_xy=lean_xy,
-                             stand_size=stand_size)
+                             stand_size=stand_size, loose_slots=loose_slots or "b" * n)
     w, h, l = j["w"], j["h"], j["l"]
     base_z = j["stand"]
     if base_z > 0:
@@ -248,7 +251,8 @@ def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), **_):
             xy = np.asarray(center) + perp * off + np.asarray(lean_xy) * k
             z = base_z + h / 2 + k * (h + 2e-4)
             pid = f"L{k + 1}{'abc'[s]}"
-            hh = h - (j["loose"] if s == 1 else 0.0)
+            ls = (loose_slots or "b" * n)[k % len(loose_slots or "b")]   # the loose block of this layer
+            hh = h - (j["loose"] if "abc"[s] == ls else 0.0)
             t.add_piece(gs, sc, pid, "block", "wood", (l, w, hh), (xy[0], xy[1], z - (h - hh) / 2), euler=(0.0, 0.0, math.degrees(psi)),
                         rho=600.0, friction=0.45)
             t.pieces[pid].layer, t.pieces[pid].slot = k, s

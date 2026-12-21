@@ -12,9 +12,14 @@ Why this shape (S1b, measured in MuJoCo on the collision model, ``~/edwin-coord/
 - The hooked gripper's body sits 0.10-0.17 m behind the contact (the D435i box at the back), and the fixed jaw hangs
   about 70 mm below the slot. So the tower stands on a 65 mm stand (a fixed wooden block) and is turned 45 deg: the
   blocks point at the table's corners, where no riser is, and every arm can push from its side of the tower.
-- The pull: an arm on the far side grips the 40 mm that sticks out (top-down, across the block, the palm clear of the
-  tower) and draws the block out along its axis, then sets it down on the table beside the stand. The weld that
-  holds a gripped piece while carrying (scenes.weld) is used after the real grasp, as in the other scenes.
+- The pull: an arm on the far side grips the 40-57 mm that stick out (top-down, across the block, the palm and the
+  D435i clear of the tower), with the gripper's torque capped low so the closing jaw doesn't roll the block, and
+  draws the block out along its axis, then sets it down on the table beside the stand. The weld that holds a gripped
+  piece while carrying (scenes.weld) is used after the real grasp (both jaws touching), as in the other scenes.
+- Feel: the push and the pull go in steps of 3-4 mm and watch the other blocks; if they move more than 1.2 mm in one
+  step (or 6 mm in all) the block is tight, the arm stops and backs off (the block stays partly pushed, the tower stands). In the scene the
+  middle block of each layer is 0.4 mm thinner (scenes.JENGA "loose"), so middle blocks are loose and side blocks
+  carry the layer above and are tight, as in a real tower where some blocks are loose and others are not.
 
 ``do_move(arm, block, "out")``: the given arm pushes from its side; an arm on the far side pulls.
 ``do_move(arm, block, "top:<slot>")``: the given arm puts a taken block on the top layer (it completes the top layer
@@ -38,9 +43,12 @@ from edwin_sim import scenes, so101
 
 TOWER_MOVE_TOL = 0.004   # m: another block moving more than this = the tower was disturbed
 FALL_TOL = 0.02          # m: a block moving more than this = the tower fell (partly)
-PUSH_WANT = 0.058        # m: how far the hook pushes a block through (as far as it goes, up to this: the puller grips
+PUSH_WANT = 0.050        # m: how far the hook pushes a block through (as far as it goes, up to this: the puller grips
                          # what sticks out, 30-46 mm)
-FEEL_TOL = 0.003         # m: the tower moving more than this while a block is pushed or pulled = the block is tight
+FEEL_JUMP = 0.0012       # m: the tower moving more than this during one 3-4 mm step of a push or pull = tight block
+FEEL_TOL = 0.006         # m: ... or more than this in all (a loose block's push moves it 2-3 mm, measured)
+FEEL_STEP = 1            # planned points (3-4 mm) between two looks at the tower
+PUSH_ENOUGH = 0.036      # m: a push stopped by the feel after this much travel still leaves enough sticking out
 BACK_OFF = 0.025         # m: the hook's tip waits this far in front of the end face before and after the push
 
 
@@ -298,6 +306,51 @@ def _grip_sweep_hits(chk, q, g0, g1, n=8):
     return []
 
 
+def _unfold_at(arm, pan):
+    q = arm.unfold_q()
+    q[0] = pan
+    return q
+
+
+def _legs_clear(chk, qs):
+    for qa, qb in zip(qs[:-1], qs[1:]):
+        qa, qb = np.asarray(qa, float).copy(), np.asarray(qb, float).copy()
+        qa[so101.GRIP_DOF] = qb[so101.GRIP_DOF] = 0.0
+        if chk.joint_clear(qa, qb, n=30):
+            return False
+    return True
+
+
+def _to_ready(arm, chk, pan, speed=1.3):
+    """Home to ready turned to ``pan``, the way that clears the tower: unfold, ready ahead, turn (as Arm.to_ready);
+    or unfold, turn while folded, then reach out to ready (the unfolding wrist can graze a leaning tower's top)."""
+    if not arm.at_home():
+        arm.move_q(arm.ready_q(arm.target[0]), speed=speed)
+        arm.move_q(arm.ready_q(pan), speed=speed)
+        return
+    a = [arm.home, arm.unfold_q(), arm.ready_q(0.0), arm.ready_q(pan)]
+    b = [arm.home, arm.unfold_q(), _unfold_at(arm, pan), arm.ready_q(pan)]
+    way = a if _legs_clear(chk, a) or not _legs_clear(chk, b) else b
+    for q in way[1:]:
+        q = np.asarray(q, float).copy()
+        q[so101.GRIP_DOF] = arm.target[so101.GRIP_DOF]
+        arm.move_q(q, speed=speed)
+
+
+def _home(arm, chk, speed=1.3):
+    """From ready (any pan) home, the way that clears the tower (the reverse of _to_ready's two ways)."""
+    if arm.at_home():
+        return
+    pan = arm.target[0]
+    a = [arm.ready_q(pan), arm.ready_q(0.0), arm.unfold_q(), arm.home]
+    b = [arm.ready_q(pan), _unfold_at(arm, pan), arm.unfold_q(), arm.home]
+    way = a if _legs_clear(chk, a) or not _legs_clear(chk, b) else b
+    for q in way[1:]:
+        q = np.asarray(q, float).copy()
+        q[so101.GRIP_DOF] = arm.target[so101.GRIP_DOF]
+        arm.move_q(q, speed=speed)
+
+
 def _enter(arm, chk, q_entry, grip=None):
     """From home to joint pose q_entry: ready turned toward it, a joint move checked against the tower with the
     gripper as it is, then the gripper set to ``grip`` there (its sweep checked too)."""
@@ -311,7 +364,7 @@ def _enter(arm, chk, q_entry, grip=None):
         hit = _grip_sweep_hits(chk, q, g_now, grip)
     if hit:
         return False, "the way in would hit " + ", ".join(hit)
-    arm.to_ready(q[0])
+    _to_ready(arm, chk, q[0])
     arm.move_q(q, speed=1.0)
     if grip is not None:
         arm.set_gripper(grip, 0.5, 0.1)
@@ -336,7 +389,7 @@ def _retreat(arm, chk, lp, quat):
             break
         _follow(arm, qs, 0.03, 0.06)
     arm.move_q(arm.ready_q(arm.target[0]), speed=1.0)
-    arm.go_home()
+    _home(arm, chk)
 
 
 def _leave(arm, chk, close_to=None):
@@ -346,7 +399,7 @@ def _leave(arm, chk, close_to=None):
     qr = arm.ready_q(arm.target[0])
     hit = chk.joint_clear(arm.target, qr)
     arm.move_q(qr, speed=1.0)
-    arm.go_home()
+    _home(arm, chk)
     return hit
 
 
@@ -464,22 +517,27 @@ def hook_push(t, arm_id, pid, d, want=PUSH_WANT):
     if not ok:
         arm.go_home()
         return {"ok": False, "reason": f"arm {arm_id}: {why}", "travel_m": 0.0}
+    st = {"entered": round(tower_motion(t, snap_p)[0] * 1000, 1)}
     ok, why = _follow(arm, plan["qs_down"], float(plan["hi"][2] - plan["back"][2]), 0.05)
+    st["down"] = round(tower_motion(t, snap_p)[0] * 1000, 1)
     if ok:
         ok, why = _follow(arm, plan["qs_fwd"], BACK_OFF - 0.006, 0.03)
+    st["at_face"] = round(tower_motion(t, snap_p)[0] * 1000, 1)
     travel = 0.0
     tight = False
     if ok:
-        # push in steps of 9 mm, feeling for the tower: if the other blocks move more than FEEL_TOL the block is
+        # push in steps of 3 mm, feeling for the tower: if the other blocks move more than FEEL_TOL the block is
         # tight (it carries the layer above): stop and back out, as a player does
         qs_all = plan["qs_in"]
         step_d = (plan["P"] + 0.006) / max(len(qs_all), 1)
-        for k0 in range(0, len(qs_all), 3):
-            chunk = qs_all[k0:k0 + 3]
+        m_prev = tower_motion(t, snap_p)[0]
+        for k0 in range(0, len(qs_all), FEEL_STEP):
+            chunk = qs_all[k0:k0 + FEEL_STEP]
             ok, why = _follow(arm, chunk, step_d * len(chunk), 0.02)
             m_now = tower_motion(t, snap_p)[0]
-            if not ok or m_now > FEEL_TOL:
-                tight = m_now > FEEL_TOL
+            jump, m_prev = m_now - m_prev, m_now
+            if not ok or jump > FEEL_JUMP or m_now > FEEL_TOL:
+                tight = jump > FEEL_JUMP or m_now > FEEL_TOL
                 if tight:
                     why = (f"{pid} is tight: the tower moved {m_now*1000:.1f} mm after "
                            f"{float(np.dot(p.pose()[0][:2] - pos0[:2], d))*1000:.0f} mm of push; stopped")
@@ -495,8 +553,14 @@ def hook_push(t, arm_id, pid, d, want=PUSH_WANT):
     arm.follow(plan["qs_up"], float(plan["hi"][2] - plan["back"][2]), 0.06)
     _leave(arm, chk, close_to=0.0)
     t.world.step(30)
-    return {"ok": bool(ok and travel > 0.02), "reason": why or "done", "travel_m": round(travel, 4), "tight": bool(tight),
-            "planned_m": round(plan["P"], 4), "tower_mm_after_push": round(m_push * 1000, 1),
+    # stopped by the feel late in the push (the block's middle past the far face, so it tips a little and touches the
+    # layer above): far enough for the pull if it went PUSH_ENOUGH and the tower barely moved
+    enough = bool(tight and travel >= PUSH_ENOUGH and m_push <= FEEL_TOL)
+    if enough:
+        why = f"stopped at {travel*1000:.0f} mm (the tower started to move {m_push*1000:.1f} mm): far enough"
+    return {"ok": bool((ok or enough) and travel > 0.02), "reason": why or "done", "travel_m": round(travel, 4),
+            "tight": bool(tight and not enough),
+            "planned_m": round(plan["P"], 4), "tower_mm_after_push": round(m_push * 1000, 1), "tower_mm_before": st,
             "tower_mm_after_leaving": round(tower_motion(t, snap_p)[0] * 1000, 1), "hook": {k: plan[k] for k in ("tilt", "qg", "dyaw", "lat", "thick_mm")}}
 
 
@@ -517,7 +581,7 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
     yaws = (math.atan2(d[0], -d[1]), math.atan2(-d[0], d[1]))
     why = f"{pid} sticks out {out*1000:.0f} mm: no grip of that end solves"
     stage = 0
-    for e in (out - 0.012, out - 0.016, out / 2 + 0.002):
+    for e in (out - 0.010, out - 0.013, out - 0.017, out / 2 + 0.002):
         if e < 0.010:
             continue
         gp = np.r_[pos[:2] + d * (l / 2 - out + e), pos[2]]
@@ -658,12 +722,14 @@ def pull(t, arm_id, pid, d):
         qs_pull = plan["qs_pull"]
     tight = False
     n_ = len(qs_pull)
-    for k0 in range(0, n_, 3):
-        chunk = qs_pull[k0:k0 + 3]
+    m_prev = 0.0
+    for k0 in range(0, n_, FEEL_STEP):
+        chunk = qs_pull[k0:k0 + FEEL_STEP]
         ok, why = _follow(arm, chunk, dist * len(chunk) / max(n_, 1), 0.02)
         m_now = tower_motion(t, snap)[0]
-        if not ok or m_now > FEEL_TOL + 0.001:
-            if m_now > FEEL_TOL + 0.001:
+        jump, m_prev = m_now - m_prev, m_now
+        if not ok or jump > FEEL_JUMP or m_now > FEEL_TOL:
+            if jump > FEEL_JUMP or m_now > FEEL_TOL:
                 tight, ok = True, False
                 why = f"{pid} drags the tower ({m_now*1000:.1f} mm): let go"
             break
@@ -900,7 +966,7 @@ def put_on_top(t, arm_id, pid, slot):
             continue
         arm.follow(qs1 + qs2, l / 2 + 0.025, 0.04)
         arm.move_q(qr, speed=1.0)
-        arm.go_home()
+        _home(arm, chk)
         done = True
         break
     if done:
@@ -923,7 +989,7 @@ def put_on_top(t, arm_id, pid, slot):
             break
     if not done:
         arm.move_q(np.r_[arm.ready_q(arm.target[0])[:5], g], speed=1.0)
-        arm.go_home()
+        _home(arm, chk)
         stage("home")
     probs = scenes._finish(t, arm, before, others0, pid)
     t.world.step(30)
@@ -947,10 +1013,10 @@ def reset_tower(t):
     t.reset(80)
 
 
-def run_takes(scene="jenga", out=None, layers=None, slots="abc", arms=None, seed=0, with_top=True):
+def run_takes(scene="jenga", out=None, layers=None, slots="abc", arms=None, seed=0, with_top=True, config=None):
     from edwin_sim.scene import Table
 
-    t = Table.build(scene, seed=seed, cameras=False)
+    t = Table.build(scene, seed=seed, cameras=False, **(config or {}))
     n = jcfg(t)["layers"]
     layers = layers or list(range(1, n - 1))   # every layer but the bottom and the top (0-based)
     rows = []
@@ -972,11 +1038,12 @@ def run_takes(scene="jenga", out=None, layers=None, slots="abc", arms=None, seed
             moved, per = tower_motion(t, {k_: v for k_, v in snap.items() if k_ != pid})
             push = r.get("push") or {}
             pl = r.get("pull") or {}
-            row = {"scene": scene, "block": pid, "layer": k + 1, "slot": s, "pusher": pusher, "puller": r.get("puller"),
+            row = {"scene": scene, "lean_xy_m": [round(x, 4) for x in jcfg(t)["lean_xy"]], "block": pid, "layer": k + 1, "slot": s, "pusher": pusher, "puller": r.get("puller"),
                    "out": bool(r["ok"]), "reason": r["reason"],
                    "push_travel_m": push.get("travel_m"), "push_planned_m": push.get("planned_m"),
                    "hook": push.get("hook"), "stuck_out_m": pl.get("stuck_out_m"), "clear_m": pl.get("clear_m"),
                    "on_table": pl.get("on_table"), "push_mm": [push.get("tower_mm_after_push"), push.get("tower_mm_after_leaving")],
+                   "push_mm_before": push.get("tower_mm_before"),
                    "pull_stages_mm": pl.get("tower_mm_by_stage"),
                    "tower_moved_m": round(moved, 4), "tower_fell": bool(moved > FALL_TOL),
                    "out_and_standing": bool(r["ok"] and moved <= FALL_TOL), "wall_s": round(time.time() - tt, 1)}
@@ -1027,11 +1094,13 @@ def main():
     ap.add_argument("--arms", default=None, help="comma list of pushers to cycle through")
     ap.add_argument("--no-top", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--config", default="{}", help='scene config, e.g. {"lean": 0.003}')
     ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/s1b/takes.json"))
     a = ap.parse_args()
     if a.takes:
         s = run_takes(a.scene, a.out, [int(x) for x in a.layers.split(",")] if a.layers else None, a.slots,
-                      [int(x) for x in a.arms.split(",")] if a.arms else None, a.seed, not a.no_top)
+                      [int(x) for x in a.arms.split(",")] if a.arms else None, a.seed, not a.no_top,
+                      json.loads(a.config))
         print(json.dumps({k: v for k, v in s.items() if k != "rows"}))
 
 
