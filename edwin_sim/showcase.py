@@ -43,7 +43,7 @@ NAMES = {
     "tictactoe": "Tic-tac-toe 2 vs 2, 3x3",
     "tictactoe4": "Tic-tac-toe 2 vs 2, 4x4",
     "connect4": "Connect Four, 7x6 rack",
-    "jenga": "Jenga, 12 layers",
+    "jenga": "Jenga, 6 layers on a stand",
     "jenga_leaning": "Jenga, leaning variant",
 }
 
