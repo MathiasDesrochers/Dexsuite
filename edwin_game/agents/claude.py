@@ -1,0 +1,153 @@
+"""Claude agents through the official ``anthropic`` Python SDK (Messages API).
+
+Each turn is a fresh conversation: the system prompt (the role and the game's rules) and one user message (the
+view). The agent must answer with one ``do_move`` call, the tool built from ``edwin_sim/tools.json``'s ``do_move``
+restricted to its own arm (``strict``, so the arguments always fit the schema). An illegal move comes back as an
+error ``tool_result`` with the sim's refusal reason, and the agent gets ``retries`` more tries.
+
+Settings (a config's agent spec): ``model`` (default claude-haiku-5-5), ``effort`` (low | medium | high | xhigh |
+max, sent explicitly, default low), ``max_tokens`` (default 4000; thinking counts in it), ``tool_choice`` (auto:
+the model thinks, then calls do_move, the default | forced: do_move is forced, which on Haiku 5.5 skips thinking),
+``thinking_display`` (summarized: logged as the agent's private reasoning | omitted).
+
+Thinking is adaptive and summarized (Haiku 5.5: adaptive only, on by default; no sampling parameters, no prefill).
+A ``refusal`` stop reason, an API error after the SDK's own retries, or no tool call after the retries lose the
+turn (logged); an authentication or bad-request error stops the run.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+import time
+
+from edwin_game.agents.base import Action, BaseAgent
+from edwin_game.spend import BudgetExceeded  # noqa: F401  (raised through act/retry to the runner)
+from edwin_game.views import render_text
+
+TOOLS_JSON = os.path.join(os.path.dirname(__file__), "..", "..", "edwin_sim", "tools.json")
+
+SYSTEM = """You control arm {arm}, one of four SO-101 robot arms around a table. On your turn you move one piece by calling the do_move tool once; the arm then runs the whole motion itself.
+
+{rules}
+
+The arms can't send messages to each other: the only thing that passes between arms is the moves they play on the table.
+
+Each turn you get the board, the moves played so far that you can see, and your legal moves. Answer with exactly one do_move call for arm {arm}, with a piece and a place from your legal moves."""
+
+
+class FatalAPIError(Exception):
+    """An error no retry fixes (the key, the request itself): the run stops."""
+
+
+def do_move_tool(arm: int) -> dict:
+    tools = json.load(open(os.path.normpath(TOOLS_JSON)))
+    t = copy.deepcopy(next(x for x in tools if x["name"] == "do_move"))
+    schema = t["input_schema"]
+    schema["properties"]["arm"]["enum"] = [arm]
+    schema["properties"]["arm"]["description"] = f"Your arm: {arm}."
+    schema["additionalProperties"] = False
+    return {"name": "do_move", "description": t["description"], "input_schema": schema, "strict": True}
+
+
+class ClaudeAgent(BaseAgent):
+    kind = "claude"
+    _client = None
+    _client_lock = threading.Lock()
+
+    def __init__(self, arm, spec, seed, ctx=None):
+        super().__init__(arm, spec, seed, ctx)
+        self.model = spec.get("model", "claude-haiku-5-5")
+        self.effort = spec.get("effort", "low")
+        self.max_tokens = int(spec.get("max_tokens", 4000))
+        self.tool_choice = spec.get("tool_choice", "auto")
+        self.display = spec.get("thinking_display", "summarized")
+        self.tool = do_move_tool(arm)
+        self.messages: list = []
+        self.system = ""
+        self.last_tool_id = None
+
+    # ------------------------------------------------------------------ the call
+    def client(self):
+        if self.ctx is not None and getattr(self.ctx, "client", None) is not None:
+            return self.ctx.client
+        with ClaudeAgent._client_lock:
+            if ClaudeAgent._client is None:
+                from edwin_game.spend import make_client
+
+                ClaudeAgent._client = make_client()
+        return ClaudeAgent._client
+
+    def params(self) -> dict:
+        tc = ({"type": "auto", "disable_parallel_tool_use": True} if self.tool_choice == "auto"
+              else {"type": "tool", "name": "do_move", "disable_parallel_tool_use": True})
+        return {"model": self.model, "max_tokens": self.max_tokens, "system": self.system,
+                "messages": copy.deepcopy(self.messages), "tools": [self.tool], "tool_choice": tc,
+                "thinking": {"type": "adaptive", "display": self.display},
+                "output_config": {"effort": self.effort}}
+
+    def call(self, view) -> Action:
+        import anthropic
+
+        params = self.params()
+        meta = {"game": view.get("_game_id"), "arm": self.arm, "turn": view["turn"]}
+        llm = {"request": params}
+        t0 = time.time()
+        try:
+            if self.ctx is not None and getattr(self.ctx, "spender", None) is not None:
+                resp, rec = self.ctx.spender.create(self.client(), params, meta)
+            else:
+                raise RuntimeError("a claude agent needs the runner's spender (the budget and the ledger)")
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError,
+                anthropic.BadRequestError) as e:
+            raise FatalAPIError(f"{type(e).__name__}: {getattr(e, 'message', e)}") from e
+        except (anthropic.RateLimitError, anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+            llm.update(error=f"{type(e).__name__}: {getattr(e, 'message', e)}", latency_s=round(time.time() - t0, 3))
+            return Action(None, None, llm=llm, failure=f"error: {type(e).__name__}", final=True)
+        content = [b.to_dict() for b in resp.content]
+        llm.update(response=resp.to_dict(), usage=resp.usage.to_dict(), cost_usd=rec["cost_usd"],
+                   latency_s=rec["latency_s"], stop_reason=resp.stop_reason, request_id=rec["request_id"])
+        self.messages.append({"role": "assistant", "content": content})
+        thinking = "\n".join(b.get("thinking", "") for b in content if b["type"] == "thinking").strip()
+        text = "\n".join(b.get("text", "") for b in content if b["type"] == "text").strip()
+        note = thinking + (("\n[text] " + text) if text else "")
+        if resp.stop_reason == "refusal":
+            det = resp.stop_details.to_dict() if getattr(resp, "stop_details", None) else {}
+            return Action(None, None, note=note, llm=llm, failure=f"refusal: {det.get('category')}", final=True,
+                          extra={"refusal": det})
+        calls = [b for b in content if b["type"] == "tool_use" and b["name"] == "do_move"]
+        if not calls:
+            self.last_tool_id = None
+            why = "max_tokens" if resp.stop_reason == "max_tokens" else "no tool call"
+            return Action(None, None, note=note, llm=llm, failure=why)
+        c = calls[0]
+        self.last_tool_id = c["id"]
+        inp = c.get("input") or {}
+        if int(inp.get("arm", self.arm)) != self.arm:
+            return Action(None, None, note=note, llm=llm, failure=f"called do_move for arm {inp.get('arm')}")
+        return Action(str(inp.get("piece")), str(inp.get("to")), note=note, llm=llm)
+
+    # ------------------------------------------------------------------ the interface
+    def act(self, view) -> Action:
+        self.system = SYSTEM.format(arm=self.arm, rules=view["rules"])
+        self.messages = [{"role": "user", "content": render_text(view)}]
+        return self.call(view)
+
+    def retry(self, view, refused: Action, reason: str) -> Action:
+        if refused.failure == "error" or refused.final:
+            return refused
+        if self.last_tool_id is not None:
+            self.messages.append({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": self.last_tool_id, "is_error": True,
+                 "content": f"Refused: {reason}. Nothing moved. Call do_move again with a move from your legal moves."}]})
+        else:
+            if not self.messages or self.messages[-1]["role"] != "assistant":
+                return Action(None, None, failure="nothing to retry", final=True)
+            self.messages.append({"role": "user", "content":
+                                  "You didn't call do_move. Answer with exactly one do_move call from your legal moves."})
+        return self.call(view)
+
+
+Agent = ClaudeAgent

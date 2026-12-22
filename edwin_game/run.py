@@ -1,0 +1,336 @@
+"""Run games: a config names the game, its settings, the agents (kind and model per arm) and the conditions.
+
+    python -m edwin_game.run --config edwin_game/configs/team_build_scripted.yaml --games 100 --seed 0 \
+        --backend text --out ~/edwin-coord/runs/agents --budget-usd 0 --concurrency 8
+
+Every condition plays the same seeds (the same setups), so conditions compare game by game. Each game writes one
+JSONL log (setup, every turn, outcome); the run writes ``summary.json`` / ``summary.md`` and the measure.
+Text games run concurrently (``--concurrency``); ``--backend sim`` also plays each accepted move on the sim arms,
+one game after another in this process. Paid agents need ``--budget-usd``: the run stops cleanly (no new game; a
+game cut by the budget is logged as stopped) when the next call could pass it, or pass ``--ledger-cap-usd`` on the
+ledger's total.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import json
+import os
+import statistics
+import threading
+import time
+
+from edwin_game import measure as M
+from edwin_game.agents import make_agent
+from edwin_game.agents.claude import FatalAPIError
+from edwin_game.games import deep_merge, make_game
+from edwin_game.games.base import Move
+from edwin_game.spend import LEDGER, BudgetExceeded, Spender, key_file_exists, ledger_total, make_client
+from edwin_game.views import build_view
+
+PAID_KINDS = {"claude"}
+
+
+def load_config(path: str) -> dict:
+    text = open(path).read()
+    if path.endswith((".yaml", ".yml")):
+        import yaml
+
+        cfg = yaml.safe_load(text)
+    else:
+        cfg = json.loads(text)
+    cfg.setdefault("settings", {})
+    cfg.setdefault("view", {})
+    cfg.setdefault("conditions", {"default": {}})
+    cfg["agents"] = {int(k): v for k, v in cfg["agents"].items()}
+    for c in cfg["conditions"].values():
+        if c and "agents" in c:
+            c["agents"] = {int(k): v for k, v in c["agents"].items()}
+    return cfg
+
+
+def condition(cfg: dict, name: str) -> dict:
+    c = cfg["conditions"][name] or {}
+    agents = {a: deep_merge(cfg["agents"].get(a, {}), c.get("agents", {}).get(a)) for a in
+              set(cfg["agents"]) | set(c.get("agents", {}))}
+    return {"name": name, "settings": deep_merge(cfg["settings"], c.get("settings")),
+            "view": deep_merge(cfg["view"], c.get("view")), "agents": agents,
+            "retries": int(c.get("retries", cfg.get("retries", 1)))}
+
+
+class Ctx:
+    def __init__(self, run_id, spender=None, client=None, log_mode="full"):
+        self.run_id, self.spender, self.client, self.log_mode = run_id, spender, client, log_mode
+        self.fatal = None
+        self.lock = threading.Lock()
+
+
+def _lean_llm(llm):
+    if not llm:
+        return llm
+    return {k: v for k, v in llm.items() if k not in ("request", "response")}
+
+
+def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: str = "text", record: str | None = None):
+    t0 = time.time()
+    game = make_game(cfg["game"], cond["settings"], seed)
+    game_id = f"{cond['name']}/{seed}"
+    agents = {}
+    for arm in game.active_arms:
+        if arm not in cond["agents"]:
+            raise ValueError(f"no agent for arm {arm} in condition {cond['name']}")
+        agents[arm] = make_agent(cond["agents"][arm], arm, f"{seed}", ctx)
+    setup = game.setup_record()
+    setup.update(type="setup", run=ctx.run_id, game_id=game_id, condition=cond["name"], view=cond["view"],
+                 retries=cond["retries"], agents={a: ag.describe() for a, ag in agents.items()}, backend=backend)
+    sim = None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    f = open(path, "w")
+    w = lambda rec: f.write(json.dumps(rec, default=str) + "\n")
+    w(setup)
+    for ag in agents.values():
+        ag.start_game(setup)
+    summ = {"condition": cond["name"], "seed": seed, "game_id": game_id, "status": "done", "moves": 0, "passes": 0,
+            "attempts": 0, "illegal": 0, "failures": {}, "llm_calls": 0, "llm_moves": 0, "input_tokens": 0,
+            "output_tokens": 0, "cost_usd": 0.0, "latencies": [], "sim_fail": 0}
+    try:
+        if backend == "sim":
+            from edwin_game.sim import SimMirror
+
+            sim = SimMirror(game.scene, game.scene_config(), seed, record=record)
+            for m in game.setup_moves:
+                r = sim.do(m.arm, m.piece, m.to)
+                w({"type": "setup_sim", "move": m.call(), "sim": r})
+                summ["sim_fail"] += 0 if r["ok"] else 1
+        while not game.over():
+            if ctx.fatal:
+                summ["status"] = "stopped: fatal"
+                break
+            arm = game.to_move()
+            view = build_view(game, arm, cond["view"])
+            view["_game_id"] = game_id
+            rec = {"type": "turn", "turn": game.turn, "arm": arm, "agent": agents[arm].kind,
+                   "legal": [m["to"] for m in view["legal_moves"]], "hidden_turns": view["_meta"]["hidden_turns"],
+                   "attempts": []}
+            if ctx.log_mode == "full":
+                rec["view"] = {k: v for k, v in view.items() if k != "_game_id"}
+            if not view["legal_moves"]:
+                game.pass_turn(arm, "no legal move")
+                rec.update(result="passed", why="no legal move", decision=None)
+                summ["passes"] += 1
+                w(rec)
+                continue
+            agent = agents[arm]
+            act = agent.act(view)
+            reason = ""
+            for k in range(cond["retries"] + 1):
+                reason = act.failure if act.piece is None else game.check(arm, act.piece, act.to)
+                att = {"action": act.record(), "engine": reason or "ok"}
+                if act.llm:
+                    att["llm"] = act.llm if ctx.log_mode == "full" else _lean_llm(act.llm)
+                    summ["llm_calls"] += 1 if "usage" in act.llm else 0
+                    u = act.llm.get("usage") or {}
+                    summ["input_tokens"] += int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) \
+                        + int(u.get("cache_creation_input_tokens") or 0)
+                    summ["output_tokens"] += int(u.get("output_tokens") or 0)
+                    summ["cost_usd"] += float(act.llm.get("cost_usd") or 0.0)
+                    if act.llm.get("latency_s") is not None:
+                        summ["latencies"].append(act.llm["latency_s"])
+                rec["attempts"].append(att)
+                summ["attempts"] += 1
+                if act.piece is None:
+                    key = act.failure.split(":")[0]
+                    summ["failures"][key] = summ["failures"].get(key, 0) + 1
+                elif reason:
+                    summ["illegal"] += 1
+                if not reason or k == cond["retries"] or act.final:
+                    break
+                act = agent.retry(view, act, reason)
+            first = rec["attempts"][0]["action"]
+            rec["decision"] = {"piece": first["piece"], "to": first["to"]} if first["piece"] is not None else None
+            if not reason:
+                mv = Move(arm, act.piece, act.to)
+                if sim is not None:
+                    rec["sim"] = sim.do(arm, act.piece, act.to)
+                    summ["sim_fail"] += 0 if rec["sim"]["ok"] else 1
+                game.play(mv)
+                rec.update(result="moved", move=mv.call())
+                summ["moves"] += 1
+                summ["llm_moves"] += 1 if agent.kind in PAID_KINDS else 0
+            else:
+                game.pass_turn(arm, reason)
+                rec.update(result="passed", why=reason)
+                summ["passes"] += 1
+            w(rec)
+    except BudgetExceeded as e:
+        summ["status"] = "stopped: budget"
+        w({"type": "stopped", "why": str(e)})
+    except FatalAPIError as e:
+        summ["status"] = "stopped: fatal"
+        with ctx.lock:
+            ctx.fatal = str(e)
+        w({"type": "stopped", "why": str(e)})
+    out = {"type": "outcome", "status": summ["status"], "turns": game.turn, "final_on": game.board.on,
+           "final_columns": game.board.cols, "board_text": game.render(game.board)}
+    if summ["status"] == "done":
+        out["outcome"] = game.outcome()
+        summ["outcome"] = out["outcome"]
+    if sim is not None:
+        out["sim_occupancy"] = sim.occupancy()
+        sim.close()
+    summ["wall_s"] = round(time.time() - t0, 3)
+    out["wall_s"] = summ["wall_s"]
+    w(out)
+    f.close()
+    return summ
+
+
+# ---------------------------------------------------------------------- summaries
+def _pct(x, n):
+    return round(100.0 * x / n, 1) if n else None
+
+
+def summarize(game_name: str, games: list[dict]) -> dict:
+    out = {}
+    for cname in sorted({g["condition"] for g in games}):
+        gs = [g for g in games if g["condition"] == cname]
+        done = [g for g in gs if g["status"] == "done"]
+        s = {"games": len(gs), "done": len(done),
+             "stopped": {st: sum(1 for g in gs if g["status"] == st) for st in {g["status"] for g in gs} if st != "done"}}
+        oc = [g["outcome"] for g in done]
+        if game_name == "team_build" and oc:
+            s.update(exact_pct=_pct(sum(o["exact"] for o in oc), len(oc)), mixed_pct=_pct(sum(o["mixed"] for o in oc), len(oc)),
+                     mean_score=round(statistics.mean(o["score"] for o in oc), 3),
+                     mean_off_plan=round(statistics.mean(o["off_plan"] for o in oc), 3))
+        elif oc:
+            s.update(wins={t: sum(1 for o in oc if o["winner"] == t) for t in sorted({o["winner"] for o in oc if o["winner"]})},
+                     draws=sum(1 for o in oc if o["draw"]), mean_turns=round(statistics.mean(o["turns"] for o in oc), 2))
+        att = sum(g["attempts"] for g in gs)
+        fails = {}
+        for g in gs:
+            for k, v in g["failures"].items():
+                fails[k] = fails.get(k, 0) + v
+        s.update(moves=sum(g["moves"] for g in gs), passes=sum(g["passes"] for g in gs), attempts=att,
+                 illegal_attempts=sum(g["illegal"] for g in gs), illegal_pct=_pct(sum(g["illegal"] for g in gs), att),
+                 failures=fails, sim_failures=sum(g["sim_fail"] for g in gs))
+        calls = sum(g["llm_calls"] for g in gs)
+        if calls:
+            lat = sorted(x for g in gs for x in g["latencies"])
+            cost = sum(g["cost_usd"] for g in gs)
+            lm = sum(g["llm_moves"] for g in gs)
+            s.update(llm_calls=calls, llm_moves=lm, input_tokens=sum(g["input_tokens"] for g in gs),
+                     output_tokens=sum(g["output_tokens"] for g in gs), cost_usd=round(cost, 6),
+                     usd_per_call=round(cost / calls, 6), usd_per_llm_move=round(cost / lm, 6) if lm else None,
+                     usd_per_game=round(cost / len(gs), 6),
+                     tokens_per_call={"input": round(sum(g["input_tokens"] for g in gs) / calls, 1),
+                                      "output": round(sum(g["output_tokens"] for g in gs) / calls, 1)},
+                     latency_s={"mean": round(statistics.mean(lat), 2), "median": round(statistics.median(lat), 2),
+                                "p90": round(lat[int(0.9 * (len(lat) - 1))], 2), "max": round(lat[-1], 2)})
+        s["wall_s_per_game"] = round(statistics.mean(g["wall_s"] for g in gs), 4) if gs else None
+        out[cname] = s
+    return out
+
+
+def write_md(path, run):
+    lines = [f"# Run {run['run_id']}", "", f"- config: `{run['config_path']}` (game `{run['game']}`)",
+             f"- seeds {run['seeds'][0]}..{run['seeds'][-1]} ({len(run['seeds'])} per condition), backend {run['backend']}, "
+             f"concurrency {run['concurrency']}", f"- wall time {run['wall_s']} s",
+             f"- spend this run ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
+             f"ledger ${run['spend']['ledger_after_usd']:.4f} (cap ${run['spend']['ledger_cap_usd']})", "",
+             "## Per condition", "", "```json", json.dumps(run["conditions"], indent=1), "```", "", "## Measure", "",
+             "```json", json.dumps(run["measure"], indent=1), "```"]
+    open(path, "w").write("\n".join(lines) + "\n")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--games", type=int, default=10, help="games per condition")
+    ap.add_argument("--seed", type=int, default=0, help="first seed; seeds S..S+N-1 in every condition")
+    ap.add_argument("--backend", choices=("text", "sim"), default="text")
+    ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/agents"))
+    ap.add_argument("--budget-usd", type=float, default=0.0)
+    ap.add_argument("--ledger-cap-usd", type=float, default=5.0, help="cap on the ledger's total (S2: $5)")
+    ap.add_argument("--ledger", default=LEDGER)
+    ap.add_argument("--concurrency", type=int, default=4)
+    ap.add_argument("--conditions", default=None, help="comma-separated subset")
+    ap.add_argument("--log", choices=("full", "lean"), default="full",
+                    help="lean: no views, prompts or responses in the logs (usage and cost kept)")
+    ap.add_argument("--record-dir", default=None, help="sim backend: one mp4 per game here")
+    ap.add_argument("--run-id", default=None)
+    a = ap.parse_args(argv)
+
+    cfg = load_config(a.config)
+    names = a.conditions.split(",") if a.conditions else list(cfg["conditions"])
+    conds = {n: condition(cfg, n) for n in names}
+    paid = any(spec.get("kind") in PAID_KINDS for c in conds.values() for spec in c["agents"].values())
+    run_id = a.run_id or f"{cfg.get('name', cfg['game'])}_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    out_dir = os.path.join(os.path.expanduser(a.out), run_id)
+    os.makedirs(out_dir, exist_ok=True)
+    spender, client = None, None
+    if paid:
+        if a.budget_usd <= 0:
+            raise SystemExit("this config has paid agents: give --budget-usd")
+        if not key_file_exists():
+            raise SystemExit("no API key file (~/edwin-coord/secrets/anthropic.env): no paid call made")
+        spender = Spender(run_id, a.budget_usd, a.ledger_cap_usd, a.ledger)
+        client = make_client()
+    ctx = Ctx(run_id, spender, client, a.log)
+    json.dump({"config_path": a.config, "config": cfg, "args": vars(a)}, open(os.path.join(out_dir, "config.json"), "w"),
+              indent=1, default=str)
+    seeds = list(range(a.seed, a.seed + a.games))
+    jobs = [(conds[n], s) for s in seeds for n in names]       # seed-major: a budget stop leaves whole seeds
+    t0 = time.time()
+    results = []
+
+    def job(cond, seed):
+        path = os.path.join(out_dir, "games", cond["name"], f"{seed:06d}.jsonl")
+        rec = None
+        if a.backend == "sim" and a.record_dir:
+            rec = os.path.join(os.path.expanduser(a.record_dir), f"{run_id}_{cond['name']}_{seed}.mp4")
+        return play_game(cfg, cond, seed, ctx, path, a.backend, rec)
+
+    def stop_now():
+        return ctx.fatal or (spender is not None and spender.stopped)
+
+    if a.backend == "sim" or a.concurrency <= 1:
+        for cond, seed in jobs:
+            if stop_now():
+                break
+            results.append(job(cond, seed))
+    else:
+        with cf.ThreadPoolExecutor(a.concurrency) as ex:
+            pending, it = set(), iter(jobs)
+            while True:
+                while len(pending) < a.concurrency and not stop_now():
+                    nxt = next(it, None)
+                    if nxt is None:
+                        break
+                    pending.add(ex.submit(job, *nxt))
+                if not pending:
+                    break
+                done, pending = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
+                for d in done:
+                    results.append(d.result())
+    wall = round(time.time() - t0, 2)
+    started = {(r["condition"], r["seed"]) for r in results}
+    not_started = [f"{c['name']}/{s}" for c, s in jobs if (c["name"], s) not in started]
+    meas = M.measure_dir(os.path.join(out_dir, "games"), cfg.get("contrasts", []))
+    run = {"run_id": run_id, "config_path": a.config, "game": cfg["game"], "seeds": seeds, "backend": a.backend,
+           "concurrency": a.concurrency, "wall_s": wall, "games_played": len(results), "not_started": not_started,
+           "fatal": ctx.fatal, "conditions": summarize(cfg["game"], results), "measure": meas,
+           "spend": {"run_usd": round(spender.spent, 6) if spender else 0.0, "calls": spender.calls if spender else 0,
+                     "budget_usd": a.budget_usd, "ledger_cap_usd": a.ledger_cap_usd,
+                     "ledger_after_usd": round(ledger_total(a.ledger), 6),
+                     "budget_stop": bool(spender and spender.stopped)}}
+    json.dump(run, open(os.path.join(out_dir, "summary.json"), "w"), indent=1, default=str)
+    write_md(os.path.join(out_dir, "summary.md"), run)
+    print(json.dumps({"run_id": run_id, "out": out_dir, "games": len(results), "wall_s": wall,
+                      "not_started": len(not_started), "fatal": ctx.fatal, "spend_usd": run["spend"]["run_usd"]}))
+    return run
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,22 @@
+# Check 4 (and 3) on 2 vs 2 tic-tac-toe 3 x 3: plans = winning lines. Arm 1 (team A) plays a line it picks;
+# arm 3 (its teammate) follows, or plays at random; team B (arms 2, 4) plays at random.
+name: tictactoe_scripted
+game: tictactoe
+settings: {n: 3, teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4]}
+view: {order: shuffled, hide: none}
+agents:
+  1: {kind: planner}
+  2: {kind: random}
+  3: {kind: follower}
+  4: {kind: random}
+conditions:
+  follower_sees: {}
+  follower_hidden: {view: {hide: teammate_first}}
+  random_sees: {agents: {3: {kind: random}}}
+  random_hidden: {agents: {3: {kind: random}}, view: {hide: teammate_first}}
+  listfirst_canonical: {agents: {1: {kind: list_first}, 2: {kind: list_first}, 3: {kind: list_first}, 4: {kind: list_first}}, view: {order: canonical}}
+  listfirst_shuffled: {agents: {1: {kind: list_first}, 2: {kind: list_first}, 3: {kind: list_first}, 4: {kind: list_first}}, view: {order: shuffled}}
+contrasts:
+  - [follower_sees, follower_hidden]
+  - [random_sees, random_hidden]
+  - [listfirst_canonical, listfirst_shuffled]

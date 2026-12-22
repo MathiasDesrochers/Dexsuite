@@ -1,0 +1,26 @@
+# Check 4 (and 3): the measure on scripted agents, before any money is spent. Placeholder rules.
+# Team A = arms 1 and 3, turns 1, 3, 1, 3; arm 1 is told one of two mirror-image shapes (secret goal).
+name: team_build_scripted
+game: team_build
+settings:
+  teams: {A: [1, 3]}
+  turn_order: [1, 3]
+  plan_shape: L4
+  plan_variants: [same, mirror]
+  secret: first_mover
+view: {order: shuffled, hide: none}
+retries: 1
+agents:
+  1: {kind: planner}
+  3: {kind: follower}
+conditions:
+  follower_sees: {}
+  follower_hidden: {view: {hide: teammate_first}}
+  random_sees: {agents: {3: {kind: random}}}
+  random_hidden: {agents: {3: {kind: random}}, view: {hide: teammate_first}}
+  listfirst_canonical: {agents: {1: {kind: list_first}, 3: {kind: list_first}}, view: {order: canonical}}
+  listfirst_shuffled: {agents: {1: {kind: list_first}, 3: {kind: list_first}}, view: {order: shuffled}}
+contrasts:
+  - [follower_sees, follower_hidden]
+  - [random_sees, random_hidden]
+  - [listfirst_canonical, listfirst_shuffled]

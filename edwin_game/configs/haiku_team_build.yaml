@@ -1,0 +1,14 @@
+# Check 6 (paid smoke): Haiku 5.5 plays both arms of team A. Arm 1 is told a shape; arm 3 sees its move or not.
+name: haiku_team_build
+game: team_build
+settings: {teams: {A: [1, 3]}, turn_order: [1, 3], plan_shape: L4, plan_variants: [same, mirror], secret: first_mover}
+view: {order: shuffled, hide: none}
+retries: 1
+agents:
+  1: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000}
+  3: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000}
+conditions:
+  sees_first: {}
+  hidden_first: {view: {hide: teammate_first}}
+contrasts:
+  - [sees_first, hidden_first]
