@@ -46,7 +46,7 @@ def replay_text(recs) -> dict:
             "outcome_same": (g.outcome() == out.get("outcome")) if out.get("outcome") else None}
 
 
-def replay_sim(recs, record=None, still=None) -> dict:
+def replay_sim(recs, record=None, still=None, still_cam="top") -> dict:
     from edwin_game.sim import SimMirror
 
     setup, setup_moves, played = moves_of(recs)
@@ -63,7 +63,7 @@ def replay_sim(recs, record=None, still=None) -> dict:
             rows.append(r)
     occ = sim.occupancy()
     if still:
-        sim.still(still)
+        sim.still(still, still_cam)
     sim.close()
     out = next(r for r in recs if r["type"] == "outcome")
     text_on = out["final_on"]
@@ -84,11 +84,12 @@ def main(argv=None):
     ap.add_argument("log")
     ap.add_argument("--backend", choices=("sim", "text"), default="sim")
     ap.add_argument("--record", default=None)
-    ap.add_argument("--still", default=None)
+    ap.add_argument("--still", default=None, help="a picture of the end position")
+    ap.add_argument("--still-cam", default="top", help="top (straight down) or scene")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     recs = read_log(a.log)
-    res = replay_text(recs) if a.backend == "text" else replay_sim(recs, a.record, a.still)
+    res = replay_text(recs) if a.backend == "text" else replay_sim(recs, a.record, a.still, a.still_cam)
     res["log"] = os.path.abspath(a.log)
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

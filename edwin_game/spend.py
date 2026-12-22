@@ -14,10 +14,11 @@ import os
 import threading
 import time
 
-# USD per million tokens. Source: Anthropic's model price list as cached in the claude-api skill (3 Nov 2026):
-# Claude Haiku 5.5 $0.10 input / $0.50 output for a prompt of 100K tokens or fewer, $0.50 / $2.50 above;
-# cache reads 0.1x the input rate, 5-minute cache writes 1.25x, 1-hour cache writes 2x.
-PRICE_SOURCE = "claude-api skill price table, cached 2026-11-03 (Haiku 5.5: $0.10/$0.50 per MTok up to a 100K prompt)"
+# USD per million tokens. Source: https://platform.claude.com/docs/en/about-claude/pricing, read live 2026-12-21
+# (same figures as the claude-api skill's table cached 2026-11-03): Claude Haiku 5.5 $0.10 input / $0.50 output for
+# a prompt of 100K tokens or fewer, $0.50 / $2.50 above (the prompt counts cache reads and writes too); cache reads
+# 0.1x the input rate, 5-minute cache writes 1.25x, 1-hour cache writes 2x.
+PRICE_SOURCE = "platform.claude.com pricing page, read 2026-12-21 (Haiku 5.5: $0.10/$0.50 per MTok up to a 100K prompt)"
 PRICES = {
     "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "long_input": 0.50, "long_output": 2.50, "long_above": 100_000},
 }

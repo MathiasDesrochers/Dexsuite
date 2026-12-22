@@ -10,6 +10,9 @@ in the settings):
   gives).
 - list_agree: the agreement expected from list order alone: would the first listed move of the teammate lie on a
   plan through the first listed move of the first mover?
+- excess: continues minus chance, per game. Compare conditions on it: hiding a move also changes chance (the hidden
+  cell is still listed as free, and it lies on the committed plan), so a raw difference of "continues" moves even
+  for a random teammate.
 - finished: the team finished one plan (team_build: exactly one shape; tic-tac-toe: the team won a line).
 
 Per condition: the rates. Across conditions run on the same seeds: paired differences, e.g. "sees the first move"
@@ -65,6 +68,8 @@ def game_measure(recs: list[dict]) -> dict | None:
                              teammate_cell=d["to"] if d else None,
                              continues=(d["to"] in union) if d else None,
                              chance=(sum(1 for x in legal if x in union) / len(legal)) if legal else None)
+                    if m["continues"] is not None and m["chance"] is not None:
+                        m["excess"] = float(m["continues"]) - m["chance"]
                     lf = first.get("legal") or []
                     if lf and legal:
                         fit0 = [set(p) for p in plist if lf[0] in p]
@@ -115,7 +120,7 @@ def measure_dir(games_dir: str, contrasts=()) -> dict:
         ga = {g["seed"]: g for g in per[a]}
         gb = {g["seed"]: g for g in per[b]}
         for t in sorted({t for g in per[a] for t in g["teams"]}):
-            for metric in ("continues", "finished"):
+            for metric in ("continues", "excess", "finished"):
                 diffs = []
                 for s in sorted(set(ga) & set(gb)):
                     x, y = ga[s]["teams"].get(t, {}).get(metric), gb[s]["teams"].get(t, {}).get(metric)
