@@ -257,3 +257,65 @@ def test_claude_agent_refusal_and_no_tool(tmp_path):
     ag2 = make_agent({"kind": "claude"}, 1, "0", _Ctx(client, tmp_path))
     b = ag2.act(v)
     assert b.piece is None and b.failure == "no tool call" and not b.final
+
+
+# ---------------------------------------------------------------------- the runner, end to end, with a fake Claude
+class _LegalFakeMessages:
+    """Answers each call with the first listed legal move, after one illegal answer per game's first call."""
+
+    def __init__(self):
+        self.n = 0
+
+    def create(self, **params):
+        import re
+
+        import anthropic
+
+        self.n += 1
+        arm = params["tools"][0]["input_schema"]["properties"]["arm"]["enum"][0]
+        text = params["messages"][0]["content"]
+        piece, to = re.findall(r"^- (\S+) -> (\S+)$", text.split("Your legal moves")[1], re.M)[0]
+        if self.n == 1:
+            to = "Z9"
+        content = [{"type": "thinking", "thinking": "first listed", "signature": "s"},
+                   {"type": "tool_use", "id": f"toolu_{self.n}", "name": "do_move",
+                    "input": {"arm": arm, "piece": piece, "to": to}}]
+        return anthropic.types.Message.model_validate(
+            {"id": f"msg_{self.n}", "type": "message", "role": "assistant", "model": params["model"],
+             "content": content, "stop_reason": "tool_use", "stop_sequence": None,
+             "usage": {"input_tokens": 2000, "output_tokens": 100}})
+
+
+def test_runner_with_fake_claude(tmp_path, monkeypatch):
+    import os
+
+    from edwin_game import run as R
+
+    fake = type("C", (), {"messages": _LegalFakeMessages()})()
+    monkeypatch.setattr(R, "key_file_exists", lambda *a: True)
+    monkeypatch.setattr(R, "make_client", lambda *a, **k: fake)
+    cfg = os.path.join(os.path.dirname(__file__), "..", "configs", "haiku_team_build.yaml")
+    ledger = tmp_path / "spend.jsonl"
+    run = R.main(["--config", cfg, "--games", "2", "--out", str(tmp_path), "--budget-usd", "0.01",
+                  "--ledger", str(ledger), "--concurrency", "2", "--run-id", "fake"])
+    c = run["conditions"]
+    assert set(c) == {"sees_first", "hidden_first"}
+    assert sum(v["done"] for v in c.values()) == 4 and run["spend"]["calls"] == fake.messages.n
+    import glob
+
+    reasons = [a["engine"] for f in glob.glob(str(tmp_path / "fake" / "games" / "*" / "*.jsonl"))
+               for r in map(json.loads, open(f)) if r["type"] == "turn" for a in r["attempts"] if a["engine"] != "ok"]
+    # the one deliberate bad answer; the rest only in the baseline, where the hidden teammate cell looks free
+    assert reasons.count("no place Z9") == 1
+    assert all(x == "no place Z9" or " is occupied by " in x for x in reasons)
+    assert c["sees_first"]["illegal_attempts"] <= 1
+    led = [json.loads(x) for x in open(ledger)]
+    assert len(led) == fake.messages.n and abs(sum(x["cost_usd"] for x in led) - run["spend"]["run_usd"]) < 1e-9
+    log = [json.loads(x) for x in open(tmp_path / "fake" / "games" / "sees_first" / "000000.jsonl")]
+    turn = next(r for r in log if r["type"] == "turn")
+    assert turn["attempts"][0]["llm"]["request"]["model"] == "claude-haiku-5-5"
+    assert "api_key" not in json.dumps(log) and "sk-ant" not in json.dumps(log)
+    # a budget too small for one call: no call made, games logged as stopped
+    run2 = R.main(["--config", cfg, "--games", "2", "--out", str(tmp_path), "--budget-usd", "0.0001",
+                   "--ledger", str(tmp_path / "s2.jsonl"), "--concurrency", "1", "--run-id", "tiny"])
+    assert run2["spend"]["calls"] == 0 and run2["spend"]["budget_stop"]
