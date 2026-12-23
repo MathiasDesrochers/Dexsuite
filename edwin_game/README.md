@@ -43,7 +43,8 @@ a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`
 | `replay.py` | A logged game on the sim arms (`--backend sim`, clip and still) or on the text engine (`--backend text`) |
 | `measure.py` | Does the teammate continue the plan the first move committed to; per condition and paired across conditions |
 | `simcheck.py` | Text legality = sim legality on random positions (the sim's own `refuse()` on the stand-in table) |
-| `sim.py` | `SimMirror`: a game's moves on the sim arms, with a clip if asked |
+| `sim.py` | `SimMirror`: a game's moves on the sim arms, the table checked against the game, with a clip if asked |
+| `clip.py` | Captions on a game's clip |
 | `scripts/md_run.sh` | The launcher for math-desktop (above) |
 | `configs/` | The configs of S2's checks: scripted (`*_scripted.yaml`) and the paid smoke (`haiku_*.yaml`) |
 | `tests/` | `python -m pytest edwin_game/tests -q` |
@@ -135,6 +136,31 @@ python -m edwin_game.run --config edwin_game/configs/blind_connect4_haiku.yaml -
 `summary.md` then has "Where the pieces went": how often each place was chosen, next to an even spread (what picking
 evenly among the listed places gives), and how often a piece landed there. `blind_connect4_scripted.yaml` is the free
 version with random agents.
+
+## A live game on the arms, and its clip
+
+```
+~/edwin-coord/run.sh <python> -m edwin_game.run --config edwin_game/configs/live_connect4.yaml --games 1 --seed 0 \
+    --backend sim --record-dir <clips> --out <runs> --budget-usd 0.30
+```
+
+Each accepted move is played on the arms, and the whole table is compared with the game after it. The game and the
+table never drift apart: if the piece didn't get there, the arm tries again (`live.arm_retries`), and if the table
+still differs the move is not made in the game, the game stops (`status: stopped: arm`) and the log says which move was
+asked and where every piece is. A piece knocked off its place stops the game at once. Arms are at home whenever a model
+is thinking; a refusal, an answer with no move or a timeout (`timeout_s`, `max_retries` in the agent spec) only loses
+the turn. `live.fail_move: {at: <turn>, tries: <n>}` makes a grasp miss on purpose.
+
+`--record-dir` writes `<name>_raw.mp4` (the arms, with `<name>_raw.mp4.marks.json`: which frames are which turn) and
+`<name>.mp4`, captioned: per move the arm, its colour, the move and its one private sentence (agent setting
+`say_why`), in a panel under the video. To redo the captions, or to make a clip of an old game:
+
+```
+python -m edwin_game.clip <game log> --raw <name>_raw.mp4 --out <name>.mp4 --sheet <name>.png
+python -m edwin_game.replay <game log> --backend sim --record <name>_raw.mp4
+```
+
+`live_*.yaml` are the four board scenes with Haiku; `live_scripted.yaml` is the free check on the arms.
 
 ## The measure
 

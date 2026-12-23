@@ -61,13 +61,18 @@ def replay_sim(recs, record=None, still=None, still_cam="top") -> dict:
     setup, setup_moves, played = moves_of(recs)
     t0 = time.time()
     rows = []
+    turns = [r["turn"] for r in recs if r["type"] == "turn" and r.get("result") == "moved"]
     with SimMirror(setup["scene"], setup["scene_config"], setup["seed"], record=record) as sim:
         build_s = round(time.time() - t0, 1)
         for kind, ms in (("setup", setup_moves), ("move", played)):
             for m in ms:
                 t1 = time.time()
+                start = sim.n_frames
                 r = sim.do(m["arm"], m["piece"], m["to"])
                 r.update(kind=kind, call=m, wall_s=round(time.time() - t1, 1), rss_mb=rss_mb())
+                if record:                          # which frames are which turn, for edwin_game.clip
+                    key = f"setup:{len(rows)}" if kind == "setup" else f"turn:{turns[len(rows) - len(setup_moves)]}"
+                    sim.marks.append({"key": key, "from": start, "to": sim.n_frames})
                 print(json.dumps(r), flush=True)
                 rows.append(r)
         occ = sim.occupancy()

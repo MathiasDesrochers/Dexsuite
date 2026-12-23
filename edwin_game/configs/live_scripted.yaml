@@ -1,0 +1,15 @@
+\
+# Free check of live play on the arms: scripted agents build a shape (4 moves).
+# ``broken``: turn 2's grasp is made to miss on both tries, so the game must stop cleanly. One scene per process: run
+# one condition at a time (--conditions).
+name: live_scripted
+game: team_build
+settings: {teams: {A: [1, 3]}, turn_order: [1, 3], plan_shape: L4, plan_variants: [same, mirror], secret: first_mover}
+view: {order: shuffled}
+live: {arm_retries: 1}
+agents:
+  1: {kind: planner}
+  3: {kind: follower}
+conditions:
+  ok: {}
+  broken: {live: {fail_move: {at: 2, tries: 2}}}

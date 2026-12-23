@@ -58,6 +58,7 @@ def condition(cfg: dict, name: str) -> dict:
               set(cfg["agents"]) | set(c.get("agents", {}))}
     return {"name": name, "settings": deep_merge(cfg["settings"], c.get("settings")),
             "view": deep_merge(cfg["view"], c.get("view")), "agents": agents,
+            "live": deep_merge(cfg.get("live", {}), c.get("live")),
             "retries": int(c.get("retries", cfg.get("retries", 1)))}
 
 
@@ -89,7 +90,11 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
     sim = None
     os.makedirs(os.path.dirname(path), exist_ok=True)
     f = open(path, "w")
-    w = lambda rec: f.write(json.dumps(rec, default=str) + "\n")
+
+    def w(rec):                     # flushed: a job stopped from outside keeps every turn it played
+        f.write(json.dumps(rec, default=str) + "\n")
+        f.flush()
+
     w(setup)
     for ag in agents.values():
         ag.start_game(setup)
@@ -100,14 +105,27 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
             "landed": []}           # per accepted move: [arm, place]
     try:
         if backend == "sim":
-            from edwin_game.sim import SimMirror
+            from edwin_game.sim import VIEW_FOR_SCENE, SimMirror, live_settings
 
-            sim = SimMirror(game.scene, game.scene_config(), seed, record=record)
-            for m in game.setup_moves:
-                r = sim.do(m.arm, m.piece, m.to)
+            live = live_settings(cond["live"])
+            sim = SimMirror(game.scene, game.scene_config(), seed, record=record, record_every=int(live["every"]),
+                            fps=live["fps"], view=live["view"] or VIEW_FOR_SCENE.get(game.scene, "show"),
+                            res=live["res"] if record else None)
+            table = game.board0.copy()
+            diffs = sim.differences(table.on)
+            if diffs:
+                summ["status"] = "stopped: arm"
+                w({"type": "stopped", "why": "the table as built differs from the game's", "differences": diffs})
+            for k, m in enumerate(game.setup_moves if not diffs else []):
+                table.apply(m.piece, m.to)
+                r = sim.play(m.arm, m.piece, m.to, table.on, retries=live["arm_retries"], key=f"setup:{k}")
                 w({"type": "setup_sim", "move": m.call(), "sim": r})
                 summ["sim_fail"] += 0 if r["ok"] else 1
-        while not game.over():
+                if not r["agrees"]:
+                    summ["status"] = "stopped: arm"
+                    w({"type": "stopped", "why": "a setup move didn't get there", "differences": r["differences"]})
+                    break
+        while summ["status"] == "done" and not game.over():
             if ctx.fatal:
                 summ["status"] = "stopped: fatal"
                 break
@@ -166,10 +184,23 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
             summ["choices"].append([arm, first["to"] if first["piece"] is not None else None, rec["legal"]])
             if not reason:
                 mv = Move(arm, piece, act.to)
-                summ["landed"].append([arm, act.to])
                 if sim is not None:
-                    rec["sim"] = sim.do(arm, piece, act.to)
-                    summ["sim_fail"] += 0 if rec["sim"]["ok"] else 1
+                    after = game.board.copy()
+                    after.apply(piece, act.to)
+                    broken = live["fail_move"] or {}
+                    r = sim.play(arm, piece, act.to, after.on, retries=live["arm_retries"],
+                                 fail_tries=int(broken.get("tries", 0)) if broken.get("at") == game.turn else 0,
+                                 key=f"turn:{game.turn}")
+                    rec["sim"] = r
+                    summ["sim_fail"] += 0 if r["ok"] else 1
+                    if not r["agrees"]:              # the move is not made in the game: stop, say where things are
+                        summ["status"] = "stopped: arm"
+                        rec.update(result="arm_failed", move=mv.call())
+                        w(rec)
+                        w({"type": "stopped", "why": f"arm {arm} didn't get {piece} to {act.to}: {r['reason']}",
+                           "asked": r["asked"], "ended": r["ended"], "pos": r["pos"], "differences": r["differences"]})
+                        break
+                summ["landed"].append([arm, act.to])
                 game.play(mv)
                 rec.update(result="moved", move=mv.call())
                 summ["moves"] += 1
@@ -197,12 +228,21 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
         out["outcome"] = game.outcome()
         summ["outcome"] = out["outcome"]
     if sim is not None:
+        diffs = sim.differences(game.board.on)
+        out["table"] = {"agrees": not diffs, "differences": diffs, "arms_home": sim.home()}
         out["sim_occupancy"] = sim.occupancy()
         sim.close()
     summ["wall_s"] = round(time.time() - t0, 3)
     out["wall_s"] = summ["wall_s"]
     w(out)
     f.close()
+    if sim is not None and record:
+        try:
+            from edwin_game import clip
+
+            clip.compose(path, record, record[: -len("_raw.mp4")] + ".mp4")
+        except Exception as e:               # the game and the raw clip are kept either way
+            print(f"captions failed for {record}: {type(e).__name__}: {e}", flush=True)
     return summ
 
 
@@ -319,7 +359,8 @@ def main(argv=None):
     ap.add_argument("--conditions", default=None, help="comma-separated subset")
     ap.add_argument("--log", choices=("full", "lean"), default="full",
                     help="lean: no views, prompts or responses in the logs (usage and cost kept)")
-    ap.add_argument("--record-dir", default=None, help="sim backend: one mp4 per game here")
+    ap.add_argument("--record-dir", default=None,
+                    help="sim backend: per game here, <name>_raw.mp4 (the arms) and <name>.mp4 (with captions)")
     ap.add_argument("--run-id", default=None)
     a = ap.parse_args(argv)
 
@@ -350,7 +391,7 @@ def main(argv=None):
         path = os.path.join(out_dir, "games", cond["name"], f"{seed:06d}.jsonl")
         rec = None
         if a.backend == "sim" and a.record_dir:
-            rec = os.path.join(os.path.expanduser(a.record_dir), f"{run_id}_{cond['name']}_{seed}.mp4")
+            rec = os.path.join(os.path.expanduser(a.record_dir), f"{run_id}_{cond['name']}_{seed}_raw.mp4")
         return play_game(cfg, cond, seed, ctx, path, a.backend, rec)
 
     def stop_now():
