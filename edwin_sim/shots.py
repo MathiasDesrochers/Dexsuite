@@ -1,5 +1,5 @@
-"""The screenshots of a scene: the scene camera's overview and each arm's wrist D435i view, at home and above one
-of its pieces (or above the tower for Jenga).
+"""The screenshots of a scene: the overview (the ``scene`` view) with every arm at home, and with each arm above one
+of its pieces (or above the tower for Jenga). The arms carry no camera.
 
     python -m edwin_sim.shots --scene shape            # -> ~/edwin-coord/shots/shape/*.png
     python -m edwin_sim.shots --scene jenga_leaning --only overview
@@ -23,9 +23,6 @@ from edwin_sim import scenes, so101
 def save(t, cam, path, small=False):
     import imageio
 
-    c = t.cams[cam]
-    if getattr(c, "_attached_link", None) is not None:
-        c.move_to_attach()
     img = t.render(cam)
     if small and img.shape[1] > 960:
         import cv2
@@ -80,8 +77,6 @@ def main():
     done = [save(t, "scene", os.path.join(out, "overview.png"), small=True)]
     if a.only != "overview":
         for arm_id in sorted(t.arms):
-            done.append(save(t, f"wrist{arm_id}", os.path.join(out, f"wrist{arm_id}_home.png")))
-        for arm_id in sorted(t.arms):
             arm = t.arms[arm_id]
             tgt = above_point(t, arm_id)
             if tgt is None:
@@ -89,7 +84,6 @@ def main():
                 continue
             ok, why = arm.go_to(*tgt)
             t.world.step(20)
-            done.append(save(t, f"wrist{arm_id}", os.path.join(out, f"wrist{arm_id}_above.png")))
             done.append(save(t, "scene", os.path.join(out, f"arm{arm_id}_above_scene.png"), small=True))
             arm.come_back(tgt[2])
             t.world.step(20)

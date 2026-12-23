@@ -2,7 +2,8 @@
 <!-- Generated using onshape-to-robot -->
 <!-- Onshape https://cad.onshape.com/documents/7715cc284bb430fe6dab4ffd/w/4fd0791b683777b02f8d975a/e/826c553ede3b7592eb9ca800 -->
 <!-- edwin_sim: from TheRobotStudio SO-ARM100, Simulation/SO101/so101_new_calib.xml (commit 141aea7, Apache-2.0, LICENSE here).
-     Changes: jaw and palm collision boxes instead of the gripper meshes' convex hulls, a D435i body on the gripper.
+     Changes: jaw and palm collision boxes instead of the gripper meshes' convex hulls. No camera on the arm: the
+     table is watched by two fixed scene cameras (edwin_sim/layout.py, S1d).
      Joint names, limits, gains and the visual meshes unchanged. -->
 <mujoco model="so101">
   <compiler angle="radian" meshdir="assets" autolimits="true"/>
@@ -114,11 +115,6 @@
                 <geom name="palm_box" type="box" class="collision" pos="-0.0125 0.0 -0.025" size="0.0225 0.024 0.020" rgba="1 0.82 0.12 1"/>
                 <geom name="fixed_jaw_upper" type="box" class="collision" pos="-0.0215 0.0 -0.0625" size="0.0095 0.0090 0.0175" rgba="1 0.82 0.12 1"/>
                 <geom name="fixed_jaw_tip" type="box" class="collision" pos="-0.0140 0.0 -0.0920" size="0.0055 0.0070 0.0120" rgba="1 0.82 0.12 1"/>
-                <!-- edwin_sim: an Intel RealSense D435i (90 x 25 x 25 mm) on the back of the gripper, lens toward the jaw tips. -->
-                <body name="wrist_d435i" pos="-0.0500 0.0 -0.0200" quat="1 0 0 0">
-                  <inertial pos="0 0 0" mass="0.072" diaginertia="5e-5 5e-5 1e-5"/>
-                  <geom name="d435i_box" type="box" size="0.0125 0.045 0.0125" rgba="0.15 0.15 0.17 1" group="2"/>
-                </body>
                 <!-- Frame gripperframe -->
                 <site group="3" name="gripperframe" pos="-0.0079 -0.000218121 -0.0981274" quat="0.707107 -0 0.707107 -2.37788e-17"/>
                 <!-- Link moving_jaw_so101_v1 -->

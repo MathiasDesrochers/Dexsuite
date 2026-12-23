@@ -3,8 +3,8 @@
 The MJCF is TheRobotStudio's ``Simulation/SO101/so101_new_calib.xml`` (SO-ARM100 repo, commit 141aea7,
 Apache-2.0, license in ``assets/LICENSE``) with the real joint names and limits kept, so scripted joint motions
 can run on the real arms through LeRobot. Our changes, all marked ``edwin_sim`` in ``assets/so101.xml``: the
-palm and both jaws collide through boxes fitted to their meshes instead of their convex hulls, and a D435i body
-sits on the back of the gripper.
+palm and both jaws collide through boxes fitted to their meshes instead of their convex hulls. No camera on the
+arm: the table is watched by two fixed scene cameras (``edwin_sim/layout.py``).
 """
 
 from __future__ import annotations

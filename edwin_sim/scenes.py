@@ -382,20 +382,19 @@ def go_to_first(arm, picks, xy, lp):
     return None, why
 
 
-# The gripper seen from above, in its own frame (x: closing axis, moving jaw at +x; y across): the D435i box behind
-# the fixed jaw and the two finger tips. Used to keep it clear of the other arms when choosing a yaw.
-FOOTPRINT = np.array([[-0.0625, -0.045], [-0.0625, 0.045], [-0.0375, -0.045], [-0.0375, 0.045],
-                      [-0.0195, -0.009], [-0.0195, 0.009], [0.030, -0.009], [0.030, 0.009]])
+# The gripper seen from above, in its own frame (x: closing axis, moving jaw at +x; y across): the two finger tips.
+# Used to keep it clear of the other arms when choosing a yaw.
+FOOTPRINT = np.array([[-0.0195, -0.009], [-0.0195, 0.009], [0.030, -0.009], [0.030, 0.009]])
 
 
 def clearance(arm_id, center, yaw, high=False):
     """Smallest distance from the gripper's footprint (at ``center``, closing axis at ``yaw``) to the other arms:
-    their risers (always) and, when ``high`` (the camera above the 0.13 m riser tops), their shoulders."""
+    their risers (always) and, when ``high`` (the gripper body up among their shoulders), their shoulders."""
     c, s = math.cos(yaw), math.sin(yaw)
     R = np.array([[c, -s], [s, c]])
     pts = np.asarray(center)[:2] + FOOTPRINT @ R.T
     best = 1e9
-    for rc, rh in L.riser_rects():          # the arm's own riser too: a near place can put the D435i over it
+    for rc, rh in L.riser_rects():          # the arm's own riser too: a near place can put a finger at it
         best = min(best, min(L.rect_dist(p, rc, rh) for p in pts))
     if high:
         for ax in L.other_axes(arm_id):
@@ -404,17 +403,14 @@ def clearance(arm_id, center, yaw, high=False):
 
 
 def _prefer(arm_obj, yaws, center):
-    """Order yaws: most clearance from the other arms first (the D435i box sticks out 6 cm behind the fixed
-    jaw), then the closing axis across the arm's reach direction (the natural top-down grasp)."""
+    """Order yaws: most clearance from the other arms first, then the closing axis across the arm's reach
+    direction (the natural top-down grasp)."""
     pax = arm_obj.pan_axis()
     rad = math.atan2(center[1] - pax[1], center[0] - pax[0])
     high = float(np.asarray(center)[2]) > 0.06
     cl = {y: clearance(arm_obj.id, center, y, high) for y in yaws}
     # a ranking only: the planned lines are checked against the scene in MuJoCo (so101.Arm.hits)
     return sorted(yaws, key=lambda y: (-min(round(cl[y], 3), 0.03), abs(abs(so101.wrap(y - rad)) - math.pi / 2)))
-
-
-MIN_CLEAR = 0.001    # m: the gripper's footprint (D435i box included) keeps this far from every riser
 
 
 CARRY_CLEAR = 0.105   # m: a carried gripper's centre keeps this far from every other arm's pan axis
@@ -474,14 +470,14 @@ def _yaw_at(prof, s):
 
 def _profiles(pts, y0, y1):
     """Ways to turn the gripper from y0 to y1 along a carry (keyframes (fraction of the path, unwrapped yaw)): the
-    short way, the long way, and through 'camera toward the table centre' at mid-path (the D435i box behind the
-    fixed jaw then points away from every riser)."""
+    short way, the long way, and through the closing axis pointing outward at mid-path (the fixed jaw, the
+    gripper's narrower side, then faces the table's centre)."""
     d = so101.wrap(y1 - y0)
     out = [[(0.0, y0), (1.0, y0 + d)]]
     if abs(d) > 0.3:
         out.append([(0.0, y0), (1.0, y0 + d - math.copysign(2 * math.pi, d))])
     mid = _point_at(pts, _cum(pts), 0.5)
-    yc = math.atan2(mid[1], mid[0])          # closing axis pointing outward: the camera faces the centre
+    yc = math.atan2(mid[1], mid[0])          # closing axis pointing outward
     yc = y0 + so101.wrap(yc - y0)
     out.append([(0.0, y0), (0.5, yc), (1.0, yc + so101.wrap(y1 - yc))])
     return out
@@ -554,7 +550,7 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True, ac
 
     - ``straight``: waypoints keeping a distance from the other pan axes, or through a waypoint pushed away from
       the arm's own pan axis, at the given height, then rising to 0.10 or 0.15 m on the way; candidate turns of the
-      gripper on the way (``_profiles``); tried in order of the gripper footprint's clearance (D435i box included).
+      gripper on the way (``_profiles``); tried in order of the gripper footprint's clearance.
     - ``arcs`` (S1c): around the arm's own pan axis (``_arc_points``): the angle about the axis and the distance
       from it go linearly from one end to the other, so the carry stays in the ring the arm reaches pointing down
       (a straight carry between two places on either side of the arm passes next to its own axis, where a
@@ -710,8 +706,8 @@ def _arc_profiles(arm, pts, y0, y1):
             f = float(np.clip((s - sa) / max(sb - sa, 1e-9), 0.0, 1.0))
             prof.append((float(s), float(y0 + (t - th[0]) + f * dd)))
         out.append(prof)
-    # the whole turn early (in the first 30 % of the way) or late (in the last 30 %), both ways round: the D435i
-    # box behind the fixed jaw swung away from a riser before going past it
+    # the whole turn early (in the first 30 % of the way) or late (in the last 30 %), both ways round: the gripper
+    # turned away from a riser before going past it
     dw = so101.wrap(y1 - y0)
     for dd in ([dw, dw - math.copysign(2 * math.pi, dw)] if abs(dw) > 0.3 else [dw]):
         for lo in (0.0, 0.7):
@@ -841,9 +837,8 @@ def _off_centre_grasp(arm, center, cube_yaw, lp):
     """Grasp candidates for a cube a few mm too near the arm's own pan axis (a spot next to the arm's riser, the
     cube left there by another arm with its 1-2 mm placement error): the gripper's centre goes up to 5 mm further
     out than the cube's, along the jaws (closing axis across the reach direction); the jaws still close over 17 mm
-    of the cube's faces. Without it, near spots (shape A3 / C1 / E3 / C5) refused cubes 2 mm closer than the spot
-    (the wrist's D435i box within the risers' 8 mm margin). Returns (picks, the gripper's grasp centre) or
-    ([], center)."""
+    of the cube's faces. Without it, near spots (shape A3 / C1 / E3 / C5) refused cubes 2 mm closer than the spot.
+    Returns (picks, the gripper's grasp centre) or ([], center)."""
     rad = np.asarray(center[:2], float) - arm.pan_axis()
     rad = rad / max(float(np.linalg.norm(rad)), 1e-9)
     for y in _prefer(arm, _yaw_options(cube_yaw), center):
@@ -1109,9 +1104,8 @@ HELD_SHIFT = np.array([-0.0042, 0.0, 0.001])
 def held_point(lp):
     """Expected place of a gripped piece's centre in the gripper frame, for a grasp aimed at ``lp``."""
     return np.asarray(lp, float) + HELD_SHIFT
-# Cubes travel low: the grasp point this high keeps a held 22 mm cube's bottom 5 mm over the other cubes and the
-# D435i box under the risers' 0.13 m tops, where the other arms' shoulders are (measured: carrying higher, the
-# camera hit a neighbour's shoulder at the grid's corners).
+# Cubes travel low: the grasp point this high keeps a held 22 mm cube's bottom 5 mm over the other cubes, and the
+# gripper stays low beside the neighbours' shoulders (on their 0.13 m risers).
 LOW_CARRY_Z = 0.038
 SAFE_Z = 0.165        # discs (Connect Four) travel over the 0.144 m rack
 SAFE_Z_LOW = 0.11

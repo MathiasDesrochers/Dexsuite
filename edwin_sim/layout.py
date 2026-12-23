@@ -5,7 +5,7 @@ Every number here is chosen from what model_check measured on the SO-101 in sim 
   0.09 m over the arm's own base, so each arm stands on a riser and the boards sit in its best zone;
 - useful grasp width 20 to 35 mm: cubes are 22 mm;
 - jaws need about 14 mm (fixed side) and 15 mm (moving side, opened 3 mm) beside a piece: spots 40 mm apart;
-- the other arms' risers and shoulders, and a carrying gripper with its 90 mm D435i, need room: the arms stand
+- the other arms' risers and shoulders, and a carrying gripper, need room: the arms stand
   0.165 m from the centre (closer, a gripper working the grid's outer row hit the next arm's shoulder in sim).
 
 World frame: the table top is z = 0, its centre the origin. The scene camera sits on the -y side, so arm 1 is

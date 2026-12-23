@@ -72,8 +72,7 @@ class Table:
 
     # ------------------------------------------------------------------ build
     @classmethod
-    def build(cls, name: str, seed: int = 0, cameras: bool = True, wrist_res=(640, 480), scene_res=(1280, 960),
-              **config):
+    def build(cls, name: str, seed: int = 0, cameras: bool = True, scene_res=(1280, 960), **config):
         from edwin_sim import scenes
 
         t = cls(name, config)
@@ -112,27 +111,12 @@ class Table:
                                             fov=40, GUI=False)
             t.cams["top"] = sc.add_camera(res=(960, 960), pos=(0.0, 0.0, 1.30), lookat=(0.0, 0.0, 0.0),
                                           up=(0.0, 1.0, 0.0), fov=28, GUI=False)
-            for a in L.ARM_DIRS:
-                # D435i colour: 640 x 480 at the datasheet's 42 deg vertical field of view (the 69 x 42 deg of
-                # the datasheet is its 16:9 mode; 4:3 at the same height gives 54 deg across).
-                t.cams[f"wrist{a}"] = sc.add_camera(res=wrist_res, pos=(0, 0, 1), lookat=(0, 0, 0), fov=42,
-                                                    GUI=False, near=0.01, far=3.0)
         sc.build()
         for a, e in ents.items():
             bp, by = L.arm_base_pose(a)
             t.arms[a] = so101.Arm(t.world, e, a, bp, by, home=L.HOME_Q)
             e.set_dofs_position(L.HOME_Q)
             e.control_dofs_position(L.HOME_Q)
-        if cameras:
-            th = math.radians(-20.0)   # lens tilted 20 deg toward the jaw tips
-            fwd = np.array([-math.sin(th), 0.0, -math.cos(th)])
-            zc = -fwd
-            xc = np.array([0.0, 1.0, 0.0])
-            yc = np.cross(zc, xc)
-            T = np.eye(4)
-            T[:3, 0], T[:3, 1], T[:3, 2], T[:3, 3] = xc, yc, zc, (0.0, 0.0, -0.013)
-            for a, e in ents.items():
-                t.cams[f"wrist{a}"].attach(e.get_link("wrist_d435i"), T)
         scenes.after_build(t)
         t.world.step(60)
         t._initial = {pid: p.pose() for pid, p in t.pieces.items()}

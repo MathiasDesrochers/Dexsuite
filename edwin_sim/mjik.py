@@ -117,7 +117,7 @@ class SO101IK:
 
 class SceneCheck:
     """Collision check of one arm's joint pose against the fixed scene, in MuJoCo on the same collision shapes
-    Genesis uses (meshes as convex hulls, the jaw and D435i boxes): the four risers, the table top and the other
+    Genesis uses (meshes as convex hulls, the jaw and palm boxes): the four risers, the table top and the other
     three arms standing at home (whole SO-101 models attached at their base poses). Built in this arm's base frame.
     Pieces, the Connect Four rack and the Jenga tower are not in it.
 
