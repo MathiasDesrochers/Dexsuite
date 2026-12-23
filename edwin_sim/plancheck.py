@@ -4,6 +4,10 @@ no physics: MuJoCo IK and the fixed-scene check only, no Genesis. Seconds per pa
 simulated move takes, so a change to the carry planner can be tried on all pairs at once.
 
     python -m edwin_sim.plancheck --scene tictactoe [--arms 1,2] [--kinds slot] [--out f.json] [--limit 50]
+    python -m edwin_sim.plancheck --scene tictactoe --cells [--out f.json]     # per arm: which board places work
+
+``--cells`` ignores the reach table: for every arm and board place, a piece put there from one of the arm's three
+nearest supply slots and (cubes) taken back to one of them; and from every own slot, one move to the board.
 
 What it can't see: anything physical (a grasp that slips, a piece knocked over, a lagging arm grazing a riser);
 those need the 200-move check (``edwin_sim.checks``).
@@ -298,6 +302,42 @@ def pairs(t, arm_id, kinds=None):
     return out
 
 
+def cells(t, arm_id, tries=3):
+    """One arm's rows for ``--cells``: {"place", "put", "take", "why"} per board place, {"slot", "ok"} per own slot."""
+    disc = t.name == "connect4"
+    f = plan_disc if disc else plan_cube
+    arm = PlanArm(arm_id)
+    own = [pid for pid, pl in t.places.items() if pl.kind == "slot" and pl.owner == arm_id]
+    board = [pid for pid, pl in t.places.items() if pl.kind != "slot"]
+
+    def near(xy):
+        return sorted(own, key=lambda s: (float(np.linalg.norm(t.places[s].xy - np.asarray(xy))), s))[:tries]
+
+    def first(pairs_):
+        why = "out of the radius filter"
+        for s, d in pairs_:
+            stage, w = f(t, arm, s, d)
+            if stage == "":
+                return True, ""
+            why = f"{s} -> {d}: {stage}: {w}"[:200]
+        return False, why
+
+    rows = []
+    for pid in board:
+        xy = t.places[pid].xy
+        if not disc and not L.place_reach_ok(arm_id, xy):
+            rows.append({"arm": arm_id, "place": pid, "put": False, "take": False, "why": "out of the radius filter"})
+            continue
+        put, why = first([(s, pid) for s in near(xy)])
+        take, why_t = (None, "") if disc else first([(pid, s) for s in near(xy)])
+        rows.append({"arm": arm_id, "place": pid, "put": put, "take": take, "why": why or why_t})
+    for s in own:
+        mid = sorted(board, key=lambda p: abs(np.linalg.norm(t.places[p].xy - L.arm_pan_xy(arm_id)) - 0.15))[:tries]
+        ok, why = first([(s, d) for d in mid])
+        rows.append({"arm": arm_id, "slot": s, "ok": ok, "why": why})
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True)
@@ -308,6 +348,7 @@ def main():
     ap.add_argument("--pairs", default=None, help="only these pairs: 'arm:src:dst,...'")
     ap.add_argument("--out", default=None)
     ap.add_argument("--noreach", action="store_true", help="ignore the reach table (the layout's radius filter only)")
+    ap.add_argument("--cells", action="store_true", help="per arm, which board places and own slots work")
     a = ap.parse_args()
     t = PlanTable(a.scene)
     if a.noreach:
@@ -315,6 +356,23 @@ def main():
     rng = random.Random(a.seed)
     res = []
     t0 = time.time()
+    if a.cells:
+        t.reach = None
+        for arm_id in [int(x) for x in a.arms.split(",")]:
+            rows = cells(t, arm_id)
+            res += rows
+            board = [r for r in rows if "place" in r]
+            slots = [r for r in rows if "slot" in r]
+            print(json.dumps({"scene": a.scene, "arm": arm_id, "places": len(board),
+                              "put": sum(bool(r["put"]) for r in board),
+                              "put_missing": [r["place"] for r in board if not r["put"]],
+                              "take_missing": [r["place"] for r in board if r["take"] is False],
+                              "own_slots": f"{sum(r['ok'] for r in slots)}/{len(slots)}",
+                              "wall_s": round(time.time() - t0, 1)}), flush=True)
+        if a.out:
+            os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+            json.dump({"scene": a.scene, "cells": res}, open(a.out, "w"), indent=1)
+        return
     wanted = None
     if a.pairs:
         wanted = [(int(x.split(":")[0]), x.split(":")[1], x.split(":")[2]) for x in a.pairs.split(",")]
