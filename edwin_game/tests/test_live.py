@@ -214,3 +214,18 @@ def test_reason_line_is_one_short_sentence():
     assert one_line(text, "c4") == "So c4 blocks their line."
     assert one_line(text) == "Answering now with the call."
     assert len(one_line("word " * 100)) <= 170 and one_line("") == ""
+
+
+def test_every_config_loads_and_makes_its_game():
+    import glob
+
+    from edwin_game.games import make_game
+
+    paths = glob.glob(os.path.join(os.path.dirname(__file__), "..", "configs", "*.yaml"))
+    assert len(paths) >= 12
+    for path in paths:
+        cfg = R.load_config(path)
+        for name in cfg["conditions"]:
+            cond = R.condition(cfg, name)
+            game = make_game(cfg["game"], cond["settings"], 0)
+            assert set(game.active_arms) <= set(cond["agents"]), path

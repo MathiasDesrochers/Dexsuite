@@ -1,4 +1,3 @@
-\
 # Free check of live play on the arms: scripted agents build a shape (4 moves).
 # ``broken``: turn 2's grasp is made to miss on both tries, so the game must stop cleanly. One scene per process: run
 # one condition at a time (--conditions).
