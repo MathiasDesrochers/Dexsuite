@@ -140,8 +140,9 @@ def plan_go_to_first(arm, picks, xy, lp):
     return None, why
 
 
-def plan_cube(t, arm, src, dst, cube_yaw=0.0):
-    """(stage, why) of the first planning failure of a cube move, or ('', '')."""
+def plan_cube(t, arm, src, dst, cube_yaw=0.0, trace=None):
+    """(stage, why) of the first planning failure of a cube move, or ('', ''). ``trace``: a dict that receives the
+    carry's legs and the joint pose with the gripper down on the target (``camcover``)."""
     arm.target = arm.home.copy()
     h = w = L.CUBE
     cp = np.r_[t.places[src].xy, h / 2]
@@ -192,13 +193,15 @@ def plan_cube(t, arm, src, dst, cube_yaw=0.0):
     if qs is None:
         return "lower", why
     _set(arm, qs)
+    if trace is not None:
+        trace.update(legs=legs, down=arm.target.copy())
     qs, why = arm.plan_line(cpl, a1, yaw_t, lph, step=0.01)
     if qs is None:
         return "leave", why
     return "", ""
 
 
-def plan_disc(t, arm, src, dst, axis_yaw=None):
+def plan_disc(t, arm, src, dst, axis_yaw=None, trace=None):
     arm.target = arm.home.copy()
     g = t.config["c4"]
     sp = t.places[src]
@@ -274,6 +277,8 @@ def plan_disc(t, arm, src, dst, axis_yaw=None):
     qs, why = arm.plan_line(a1, rel, yaw_t, lp, step=0.01)
     if qs is None:
         return "lower", why
+    if trace is not None:
+        trace.update(legs=legs, down=np.asarray(qs[-1], float).copy())
     return "", ""
 
 

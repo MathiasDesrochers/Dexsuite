@@ -1,5 +1,5 @@
-"""The screenshots of a scene: the overview (the ``scene`` view) with every arm at home, and with each arm above one
-of its pieces (or above the tower for Jenga). The arms carry no camera.
+"""The screenshots of a scene: the overview (the ``scene`` view) and each fixed camera (``cam_a``, ``cam_b``), with
+every arm at home, and with each arm above one of its pieces (or above the tower for Jenga).
 
     python -m edwin_sim.shots --scene shape            # -> ~/edwin-coord/shots/shape/*.png
     python -m edwin_sim.shots --scene jenga_leaning --only overview
@@ -17,6 +17,7 @@ import os
 
 import numpy as np
 
+from edwin_sim import layout as L
 from edwin_sim import scenes, so101
 
 
@@ -68,13 +69,14 @@ def main():
     ap.add_argument("--scene", required=True)
     ap.add_argument("--config", default="{}")
     ap.add_argument("--out", default=None)
-    ap.add_argument("--only", default=None, help="overview: just the scene camera")
+    ap.add_argument("--only", default=None, help="overview: just the pictures with every arm at home")
     a = ap.parse_args()
     from edwin_sim.scene import Table
 
     out = a.out or os.path.expanduser(f"~/edwin-coord/shots/{a.scene}")
-    t = Table.build(a.scene, cameras=True, **json.loads(a.config))
+    t = Table.build(a.scene, cameras=True, cam_res=L.CAM_RES, **json.loads(a.config))
     done = [save(t, "scene", os.path.join(out, "overview.png"), small=True)]
+    done += [save(t, cn, os.path.join(out, f"{cn}_home.png"), small=True) for cn in L.SCENE_CAMERAS]
     if a.only != "overview":
         for arm_id in sorted(t.arms):
             arm = t.arms[arm_id]
@@ -85,6 +87,7 @@ def main():
             ok, why = arm.go_to(*tgt)
             t.world.step(20)
             done.append(save(t, "scene", os.path.join(out, f"arm{arm_id}_above_scene.png"), small=True))
+            done += [save(t, cn, os.path.join(out, f"arm{arm_id}_above_{cn}.png"), small=True) for cn in L.SCENE_CAMERAS]
             arm.come_back(tgt[2])
             t.world.step(20)
     print(json.dumps({"scene": a.scene, "files": done}))

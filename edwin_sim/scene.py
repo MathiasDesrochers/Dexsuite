@@ -72,7 +72,8 @@ class Table:
 
     # ------------------------------------------------------------------ build
     @classmethod
-    def build(cls, name: str, seed: int = 0, cameras: bool = True, scene_res=(1280, 960), **config):
+    def build(cls, name: str, seed: int = 0, cameras: bool = True, scene_res=(1280, 960), cam_res=(1280, 720),
+              **config):
         from edwin_sim import scenes
 
         t = cls(name, config)
@@ -111,6 +112,10 @@ class Table:
                                             fov=40, GUI=False)
             t.cams["top"] = sc.add_camera(res=(960, 960), pos=(0.0, 0.0, 1.30), lookat=(0.0, 0.0, 0.0),
                                           up=(0.0, 1.0, 0.0), fov=28, GUI=False)
+            # the two fixed cameras of the real setup (D435i colour; poses in layout.py)
+            for cn, c in L.SCENE_CAMERAS.items():
+                t.cams[cn] = sc.add_camera(res=cam_res, pos=c["pos"], lookat=c["lookat"], fov=L.CAM_FOV_V, GUI=False,
+                                           near=0.05, far=4.0)
         sc.build()
         for a, e in ents.items():
             bp, by = L.arm_base_pose(a)

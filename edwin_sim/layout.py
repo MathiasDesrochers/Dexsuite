@@ -8,7 +8,7 @@ Every number here is chosen from what model_check measured on the SO-101 in sim 
 - the other arms' risers and shoulders, and a carrying gripper, need room: the arms stand
   0.165 m from the centre (closer, a gripper working the grid's outer row hit the next arm's shoulder in sim).
 
-World frame: the table top is z = 0, its centre the origin. The scene camera sits on the -y side, so arm 1 is
+World frame: the table top is z = 0, its centre the origin. The ``scene`` view (clips) is from the -y side, so arm 1 is
 at the image's bottom edge and the ids go clockwise as seen from above: 1 at -y, 2 at -x, 3 at +y, 4 at +x.
 """
 
@@ -29,6 +29,21 @@ PITCH = 0.040              # m, spot pitch on the shape grid
 CUBE = 0.022               # m, cube side
 
 ARM_DIRS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}
+
+# The arms carry no camera (S1d): their moves are scripted, so what counts is where everything is in the world. Two
+# fixed cameras watch the table and film the demo: Intel RealSense D435i colour streams (datasheet 69 x 42 deg,
+# 1920 x 1080 at most) on tripods beside the table. ``pos``: the colour lens (m); ``lookat``: the point of the table
+# its image centre looks at. Chosen by measurement: ``python -m edwin_sim.camcover`` (poses filled from its search).
+CAM_FOV_H, CAM_FOV_V = 69.0, 42.0
+CAM_RES = (1920, 1080)
+SCENE_CAMERAS = {
+    "cam_a": {"pos": (-0.424, -0.424, 0.85), "lookat": (0.0, 0.0, 0.03)},
+    "cam_b": {"pos": (0.424, 0.424, 0.85), "lookat": (0.0, 0.0, 0.03)},
+}
+# A proposal for 4 printed markers (AprilTags, square, this side) flat on the table, for the real cameras to find the
+# table's frame: the free strip outside the supply corners. Centres (m). No detection code here.
+MARKER_SIZE = 0.040
+MARKERS = {"tag0": (-0.277, -0.277), "tag1": (-0.277, 0.277), "tag2": (0.277, 0.277), "tag3": (0.277, -0.277)}
 TEAMS_DEFAULT = {"A": [1, 3], "B": [2, 4]}
 
 # Home: upright over the riser, gripper up and back; nothing more than 0.042 m in front of the pan axis and
