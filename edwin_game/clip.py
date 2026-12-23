@@ -99,6 +99,11 @@ def reason_of(turn: dict) -> str:
 def result_text(recs: list[dict]) -> tuple[str, str]:
     setup, out = recs[0], recs[-1]
     stopped = next((r for r in recs if r["type"] == "stopped"), None)
+    if stopped and stopped.get("asked"):              # an arm's move failed: in plain words, the log has the sim's
+        asked, ended = stopped["asked"], stopped.get("ended")
+        fate = f"it ended on {place_words(setup['game'], ended)}" if ended else "it was left off its place"
+        return "Game stopped", (f"Arm {asked['arm']}'s piece did not get to "
+                                f"{place_words(setup['game'], asked['to'])}: {fate}.")
     if out.get("status") != "done" or "outcome" not in out:
         why = (stopped or {}).get("why", out.get("status", ""))
         return "Game stopped", one_line(why, limit=150) or why[:150]
@@ -303,7 +308,7 @@ class Painter:
                     d.ellipse(inner, fill=self.colors[arm][1])
                 elif ring and ring[:2] == (c, r) and ring[2] in self.colors:
                     d.ellipse(inner, outline=self.colors[ring[2]][1], width=max(2, int(cell * 0.14)))
-        note = "the board (no arm sees it)" if self.blind else "the board"
+        note = "the board (no arm sees it)" if self.blind else "marks: the 2 shapes" if self.plans else "the board"
         d.text((self.w - 16 * k, y0 + rows * cell + 3 * k), note, font=self.f["tiny"], fill=GREY, anchor="ra")
         return int(x0)
 
