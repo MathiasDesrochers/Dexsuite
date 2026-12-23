@@ -153,7 +153,7 @@ the turn. `live.fail_move: {at: <turn>, tries: <n>}` makes a grasp miss on purpo
 
 `--record-dir` writes `<name>_raw.mp4` (the arms, with `<name>_raw.mp4.marks.json`: which frames are which turn) and
 `<name>.mp4`, captioned: per move the arm, its colour, the move and its one private sentence (agent setting
-`say_why`), in a panel under the video. To redo the captions, or to make a clip of an old game:
+`say_why`), in a panel under the video beside a flat drawing of the board. To redo the captions, or to make a clip of an old game:
 
 ```
 python -m edwin_game.clip <game log> --raw <name>_raw.mp4 --out <name>.mp4 --sheet <name>.png
