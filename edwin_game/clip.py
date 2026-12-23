@@ -1,5 +1,6 @@
 """Captions on a game's clip: per move the arm, its colour and the move, and one short line of that arm's own private
-reasoning, in a panel under the video (nothing covers the board).
+reasoning, in a panel under the video (nothing covers the board), beside a flat drawing of the board as the game has it
+(the move under way ringed).
 
     python -m edwin_game.clip <game log.jsonl> --raw <clip>_raw.mp4 --out <clip>.mp4 [--sheet sheet.png]
 
@@ -120,13 +121,17 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
     teams = " · ".join(f"Team {k} ({colors[v[0]][0]}): arms {', '.join(map(str, v))}" for k, v in setup["teams"].items()
                        if v[0] in colors) if setup["game"] != "team_build" else \
         "Arms " + " and ".join(str(a) for a in sorted(int(x) for x in setup["agents"])) + " are one team"
+    told = [int(a) for a, v in (setup.get("secret") or {}).items() if v is not None]
+    if setup["game"] == "team_build" and len(told) == 1:
+        teams += f". Only arm {told[0]} is told which shape to build"
     out = [{"frames": None, "hold_s": INTRO_S, "arm": None, "head": TITLES.get(setup["game"], setup["game"]),
             "line": teams, "count": ""}]
     for k in range(len(setup.get("setup_moves", []))):
         m = by_key.get(f"setup:{k}")
         if m:
             out.append({"frames": [m["from"], m["to"]], "hold_s": 0, "arm": setup["setup_moves"][k]["arm"],
-                        "head": "Setting up the start position", "line": "", "count": ""})
+                        "to": setup["setup_moves"][k]["to"], "head": "Setting up the start position", "line": "",
+                        "count": ""})
     turns = [r for r in recs if r["type"] == "turn"]
     for r in turns:
         arm = r["arm"]
@@ -142,7 +147,8 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
             if r.get("result") == "arm_failed":
                 head += " · the arm didn't make it"
             out.append({"frames": [m["from"], m["to"]], "hold_s": 0, "arm": arm, "head": head, "line": line,
-                        "count": count, "quote": bool(line)})
+                        "count": count, "quote": bool(line),
+                        "to": r["move"]["to"] if r["result"] == "moved" else None})
         else:
             last = r["attempts"][-1] if r.get("attempts") else None
             asked = last and last["action"].get("to")
@@ -153,6 +159,45 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
     head, line = result_text(recs)
     out.append({"frames": None, "hold_s": END_S, "arm": None, "head": head, "line": line, "count": ""})
     return out
+
+
+def board_shape(setup: dict) -> tuple[int, int]:
+    """(columns, rows) of the flat drawing."""
+    if setup["game"] == "connect4":
+        return 7, 6
+    n = int(setup["settings"].get("n", 3)) if setup["game"] == "tictactoe" else 5
+    return n, n
+
+
+def cell_of(game: str, place: str, taken: dict) -> tuple[int, int] | None:
+    """(column, row from the bottom) of a place; a column's next free row. Row A and column 1 are the game's own:
+    row A is nearest arm 1, so at the bottom, as in the clips' views."""
+    if game == "connect4":
+        m = re.fullmatch(r"c(\d)", place or "")
+        if not m:
+            return None
+        c = int(m.group(1)) - 1
+        return c, sum(1 for cc, _ in taken if cc == c)
+    m = re.fullmatch(r"([A-Z])(\d)", place or "")
+    return (int(m.group(2)) - 1, ord(m.group(1)) - ord("A")) if m else None
+
+
+def with_boards(recs: list[dict], segs: list[dict]) -> list[dict]:
+    """Each part gets ``board`` = {cells: {(c, r): arm}, ring: (c, r, arm) or None}: the board as it is while that part
+    plays. A move's piece is ringed while the arm carries it and filled from the next part on."""
+    setup = recs[0]
+    taken: dict = {}
+    pending = None
+    for seg in segs:
+        if pending is not None:
+            taken[pending[:2]] = pending[2]
+            pending = None
+        to = seg.get("to")
+        cell = cell_of(setup["game"], to, taken) if to else None
+        if cell is not None:
+            pending = (*cell, seg["arm"])
+        seg["board"] = {"cells": dict(taken), "ring": pending if seg["frames"] else None}
+    return segs
 
 
 # ---------------------------------------------------------------------- drawing
@@ -182,15 +227,17 @@ def arm_spots(view: str, size: tuple[int, int], fov_deg: float = 40.0) -> dict:
 
 
 class Painter:
-    def __init__(self, width: int, height: int, colors: dict, spots: dict, title: str, subtitle: str, speed: float):
+    def __init__(self, width: int, height: int, colors: dict, spots: dict, title: str, subtitle: str, speed: float,
+                 grid: tuple[int, int] | None = None, plans: list | None = None, blind: bool = False):
         self.w, self.h, self.colors, self.spots = width, height, colors, spots
+        self.grid, self.plans, self.blind = grid, plans or [], blind
         self.k = width / 1280.0
         self.panel = int(math.ceil(PANEL_H * self.k / 8.0)) * 8
         self.title, self.subtitle = title, subtitle
         self.speed = f"{speed:g}× speed" if abs(speed - 1) > 1e-6 else "real time"
         self.f = {"title": font("bold", 26 * self.k), "small": font("plain", 21 * self.k),
                   "head": font("bold", 38 * self.k), "line": font("italic", 27 * self.k),
-                  "arm": font("bold", 24 * self.k)}
+                  "arm": font("bold", 24 * self.k), "tiny": font("plain", 15 * self.k)}
 
     def frame(self, video, seg: dict):
         import numpy as np
@@ -208,8 +255,11 @@ class Painter:
                       outline=INK if arm == seg["arm"] else (60, 60, 60), width=max(2, int(4 * k)))
             d.text((x, y), str(arm), font=self.f["arm"], fill=INK if sum(self.colors[arm][1]) < 450 else BG, anchor="mm")
         y0, pad = self.h, int(24 * k)
+        right = self.w - pad
+        if self.grid:
+            right = self.draw_board(d, seg.get("board") or {"cells": {}, "ring": None}) - pad
         d.text((pad, y0 + 14 * k), self.title, font=self.f["title"], fill=INK)
-        d.text((self.w - pad, y0 + 14 * k), f"{seg['count']}   {self.speed}".strip(), font=self.f["small"], fill=GREY,
+        d.text((right, y0 + 14 * k), f"{seg['count']}   {self.speed}".strip(), font=self.f["small"], fill=GREY,
                anchor="ra")
         d.text((pad, y0 + 50 * k), self.subtitle, font=self.f["small"], fill=GREY)
         x = pad
@@ -220,10 +270,40 @@ class Painter:
             x += s + int(16 * k)
         d.text((x, y0 + 88 * k), seg["head"], font=self.f["head"], fill=INK)
         line = f"“{seg['line']}”" if seg.get("quote") else seg["line"]
-        chars = max(20, int((self.w - 2 * pad) / max(1.0, d.textlength("abcdefghij", font=self.f["line"]) / 10)))
+        chars = max(20, int((right - pad) / max(1.0, d.textlength("abcdefghij", font=self.f["line"]) / 10)))
         for i, part in enumerate(textwrap.wrap(line, chars, max_lines=2, placeholder=" …")):
             d.text((pad, y0 + (142 + 34 * i) * k), part, font=self.f["line"], fill=(215, 222, 235))
         return np.asarray(img)
+
+    def draw_board(self, d, board: dict) -> int:
+        """The flat board at the panel's right. Returns its left edge."""
+        k = self.k
+        cols, rows = self.grid
+        caption_h = 20 * k
+        cell = min((self.panel - 16 * k - caption_h) / rows, 260 * k / cols)
+        x0, y0 = self.w - 16 * k - cell * cols, self.h + 8 * k
+        ring = board.get("ring")
+        for c in range(cols):
+            for r in range(rows):
+                x, y = x0 + c * cell, y0 + (rows - 1 - r) * cell
+                box = [x + 1, y + 1, x + cell - 1, y + cell - 1]
+                d.rectangle(box, fill=(44, 48, 58))
+                place = f"{chr(ord('A') + r)}{c + 1}"
+                in_plans = [i for i, p in enumerate(self.plans) if place in p]
+                for i in in_plans:                   # the candidate shapes: a mark per shape
+                    dx = x + cell * (0.2 if i == 0 else 0.62)
+                    d.rectangle([dx, y + cell * 0.72, dx + cell * 0.18, y + cell * 0.86],
+                                fill=((200, 205, 215), (120, 190, 160))[i % 2])
+                m = cell * 0.13
+                inner = [x + m, y + m, x + cell - m, y + cell - m]
+                arm = board["cells"].get((c, r))
+                if arm in self.colors:
+                    d.ellipse(inner, fill=self.colors[arm][1])
+                elif ring and ring[:2] == (c, r) and ring[2] in self.colors:
+                    d.ellipse(inner, outline=self.colors[ring[2]][1], width=max(2, int(cell * 0.14)))
+        note = "the board (no arm sees it)" if self.blind else "the board"
+        d.text((self.w - 16 * k, y0 + rows * cell + 3 * k), note, font=self.f["tiny"], fill=GREY, anchor="ra")
+        return int(x0)
 
 
 def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict:
@@ -236,7 +316,7 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
     setup = recs[0]
     with open(raw + ".marks.json") as f:
         meta = json.load(f)
-    segs = segments(recs, meta["marks"])
+    segs = with_boards(recs, segments(recs, meta["marks"]))
     fps, speed = meta["fps"], meta["speed"]
     reader = imageio.get_reader(raw)
     frames = iter(reader)
@@ -247,7 +327,10 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
     index = 0
     h, w = current.shape[:2]
     spots = arm_spots(meta["view"], (w, h)) if meta.get("view") else {}
-    paint = Painter(w, h, arm_colors(setup), spots, TITLES.get(setup["game"], setup["game"]), who_plays(setup), speed)
+    plans = next(iter((setup.get("plans") or {}).values()), []) if setup["game"] == "team_build" else []
+    paint = Painter(w, h, arm_colors(setup), spots, TITLES.get(setup["game"], setup["game"]), who_plays(setup), speed,
+                    grid=board_shape(setup) if "settings" in setup else None, plans=plans,
+                    blind=(setup.get("view") or {}).get("board") == "blind")
     writer = imageio.get_writer(out, fps=fps, codec="libx264", quality=7, macro_block_size=8,
                                 ffmpeg_log_level="error")
     n, thumbs = 0, []
