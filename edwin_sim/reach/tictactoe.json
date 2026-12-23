@@ -24,7 +24,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0016
   },
   {
    "place": "A1",
@@ -36,7 +36,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0016
   },
   {
    "place": "A1",
@@ -48,12 +48,60 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "A2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": -0.045,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "A2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": -0.045,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
    "error_m": 0.0015
   },
   {
    "place": "A2",
    "kind": "cell",
    "x": 0.0,
+   "y": -0.045,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "A2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": -0.045,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0015
+  },
+  {
+   "place": "A3",
+   "kind": "cell",
+   "x": 0.045,
    "y": -0.045,
    "owner": null,
    "arm": 1,
@@ -63,54 +111,6 @@
    "error_m": 0.0017
   },
   {
-   "place": "A2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": -0.045,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "A2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": -0.045,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "A2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": -0.045,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "A3",
-   "kind": "cell",
-   "x": 0.045,
-   "y": -0.045,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0015
-  },
-  {
    "place": "A3",
    "kind": "cell",
    "x": 0.045,
@@ -129,144 +129,144 @@
    "y": -0.045,
    "owner": null,
    "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0014
-  },
-  {
-   "place": "A3",
-   "kind": "cell",
-   "x": 0.045,
-   "y": -0.045,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "B1",
-   "kind": "cell",
-   "x": -0.045,
-   "y": 0.0,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "B1",
-   "kind": "cell",
-   "x": -0.045,
-   "y": 0.0,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "B1",
-   "kind": "cell",
-   "x": -0.045,
-   "y": 0.0,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0015
-  },
-  {
-   "place": "B1",
-   "kind": "cell",
-   "x": -0.045,
-   "y": 0.0,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "B2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": 0.0,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "B2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": 0.0,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0015
-  },
-  {
-   "place": "B2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": 0.0,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0015
-  },
-  {
-   "place": "B2",
-   "kind": "cell",
-   "x": 0.0,
-   "y": 0.0,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "B3",
-   "kind": "cell",
-   "x": 0.045,
-   "y": 0.0,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0015
-  },
-  {
-   "place": "B3",
-   "kind": "cell",
-   "x": 0.045,
-   "y": 0.0,
-   "owner": null,
-   "arm": 2,
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
    "error_m": 0.0017
   },
   {
+   "place": "A3",
+   "kind": "cell",
+   "x": 0.045,
+   "y": -0.045,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B1",
+   "kind": "cell",
+   "x": -0.045,
+   "y": 0.0,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0017
+  },
+  {
+   "place": "B1",
+   "kind": "cell",
+   "x": -0.045,
+   "y": 0.0,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B1",
+   "kind": "cell",
+   "x": -0.045,
+   "y": 0.0,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B1",
+   "kind": "cell",
+   "x": -0.045,
+   "y": 0.0,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": 0.0,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": 0.0,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0015
+  },
+  {
+   "place": "B2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": 0.0,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B2",
+   "kind": "cell",
+   "x": 0.0,
+   "y": 0.0,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0015
+  },
+  {
+   "place": "B3",
+   "kind": "cell",
+   "x": 0.045,
+   "y": 0.0,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
+   "place": "B3",
+   "kind": "cell",
+   "x": 0.045,
+   "y": 0.0,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0016
+  },
+  {
    "place": "B3",
    "kind": "cell",
    "x": 0.045,
@@ -276,7 +276,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0014
+   "error_m": 0.0015
   },
   {
    "place": "B3",
@@ -288,7 +288,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0017
+   "error_m": 0.0015
   },
   {
    "place": "C1",
@@ -324,7 +324,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0016
   },
   {
    "place": "C1",
@@ -396,7 +396,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0017
   },
   {
    "place": "C3",
@@ -408,7 +408,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0017
   },
   {
    "place": "C3",
@@ -420,7 +420,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0014
+   "error_m": 0.0016
   },
   {
    "place": "C3",
@@ -432,7 +432,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0015
   },
   {
    "place": "s1_1",
@@ -588,7 +588,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0016
   },
   {
    "place": "s1_4",
@@ -636,7 +636,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0014
   },
   {
    "place": "s1_5",
@@ -684,7 +684,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0015
   },
   {
    "place": "s1_6",
@@ -1176,7 +1176,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0016
   },
   {
    "place": "s2_7",
@@ -1224,7 +1224,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0017
   },
   {
    "place": "s2_8",
@@ -1476,7 +1476,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0015
   },
   {
    "place": "s3_4",
@@ -1567,54 +1567,6 @@
    "kind": "slot",
    "x": 0.225,
    "y": 0.135,
-   "owner": 3,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0016
-  },
-  {
-   "place": "s3_6",
-   "kind": "slot",
-   "x": 0.225,
-   "y": 0.135,
-   "owner": 3,
-   "arm": 4,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
-  },
-  {
-   "place": "s3_7",
-   "kind": "slot",
-   "x": 0.225,
-   "y": 0.18,
-   "owner": 3,
-   "arm": 1,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
-  },
-  {
-   "place": "s3_7",
-   "kind": "slot",
-   "x": 0.225,
-   "y": 0.18,
-   "owner": 3,
-   "arm": 2,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
-  },
-  {
-   "place": "s3_7",
-   "kind": "slot",
-   "x": 0.225,
-   "y": 0.18,
    "owner": 3,
    "arm": 3,
    "reachable": true,
@@ -1623,6 +1575,54 @@
    "error_m": 0.0017
   },
   {
+   "place": "s3_6",
+   "kind": "slot",
+   "x": 0.225,
+   "y": 0.135,
+   "owner": 3,
+   "arm": 4,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": 0.225,
+   "y": 0.18,
+   "owner": 3,
+   "arm": 1,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "no top-down IK (41.2 cm from the pan axis)",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": 0.225,
+   "y": 0.18,
+   "owner": 3,
+   "arm": 2,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "no top-down IK (43.0 cm from the pan axis)",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": 0.225,
+   "y": 0.18,
+   "owner": 3,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0015
+  },
+  {
    "place": "s3_7",
    "kind": "slot",
    "x": 0.225,
@@ -1668,7 +1668,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0015
   },
   {
    "place": "s3_8",
@@ -1716,7 +1716,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0016
   },
   {
    "place": "s3_9",
@@ -1968,7 +1968,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0016
+   "error_m": 0.0017
   },
   {
    "place": "s4_6",
@@ -2064,7 +2064,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0015
+   "error_m": 0.0017
   },
   {
    "place": "s4_8",
@@ -2160,7 +2160,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0014
+   "error_m": 0.0018
   }
  ]
 }
