@@ -1,4 +1,9 @@
-"""The sim side: play a text game's moves on the SO-101 arms through ``edwin_sim.api`` (one scene per process)."""
+"""The sim side: play a text game's moves on the SO-101 arms through ``edwin_sim.api`` (one scene per process).
+
+A clip is written frame by frame, never kept in memory (a move is about 1 GB of frames: that is what froze
+math-desktop on 21 Dec). Call ``close()`` in a ``finally``, or use it as ``with SimMirror(...) as sim``: the clip then
+plays even when a move fails.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +17,28 @@ class SimMirror:
         self.api, self.record = api, record
         self.tab = api.load(scene, seed=seed, cameras=True, scene_res=(800, 600) if record else (1280, 960),
                             **scene_config)
-        self.frames = []
         self.every = record_every
+        self.writer = None
+        self.n_frames = 0
         if record:
-            self.tab.world.recorders.append(
-                lambda k: self.frames.append(self.tab.render("scene")) if k % self.every == 0 else None)
+            import imageio
+
+            os.makedirs(os.path.dirname(os.path.abspath(record)), exist_ok=True)
+            fps = int(round(1.0 / (self.tab.world.dt * self.every)))
+            self.writer = imageio.get_writer(record, fps=fps, codec="libx264", quality=5, macro_block_size=8,
+                                             ffmpeg_log_level="error")
+            self.tab.world.recorders.append(self._frame)
+
+    def _frame(self, k: int):
+        if self.writer is not None and k % self.every == 0:
+            self.writer.append_data(self.tab.render("scene"))
+            self.n_frames += 1
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def do(self, arm: int, piece: str, to: str) -> dict:
         r = self.api.do_move(arm, piece, to)
@@ -34,10 +56,7 @@ class SimMirror:
         return self.tab.save(cam, path)
 
     def close(self):
-        if self.record and self.frames:
-            import imageio
-
-            os.makedirs(os.path.dirname(os.path.abspath(self.record)), exist_ok=True)
-            fps = int(round(1.0 / (self.tab.world.dt * self.every)))
-            imageio.mimsave(self.record, self.frames, fps=fps, codec="libx264", quality=5, macro_block_size=8)
-        self.frames = []
+        """Finish the clip's file. Safe to call twice."""
+        w, self.writer = self.writer, None
+        if w is not None:
+            w.close()

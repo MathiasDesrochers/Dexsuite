@@ -172,6 +172,10 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
         with ctx.lock:
             ctx.fatal = str(e)
         w({"type": "stopped", "why": str(e)})
+    except BaseException:
+        if sim is not None:
+            sim.close()        # the clip still plays up to the crash
+        raise
     out = {"type": "outcome", "status": summ["status"], "turns": game.turn, "final_on": game.board.on,
            "final_columns": game.board.cols, "board_text": game.render(game.board)}
     if summ["status"] == "done":

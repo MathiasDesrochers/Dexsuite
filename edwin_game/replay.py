@@ -46,25 +46,33 @@ def replay_text(recs) -> dict:
             "outcome_same": (g.outcome() == out.get("outcome")) if out.get("outcome") else None}
 
 
+def rss_mb():
+    """This process' memory now, in MB (Linux; None elsewhere)."""
+    try:
+        with open("/proc/self/statm") as f:
+            return round(int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1048576)
+    except OSError:
+        return None
+
+
 def replay_sim(recs, record=None, still=None, still_cam="top") -> dict:
     from edwin_game.sim import SimMirror
 
     setup, setup_moves, played = moves_of(recs)
     t0 = time.time()
-    sim = SimMirror(setup["scene"], setup["scene_config"], setup["seed"], record=record)
-    build_s = round(time.time() - t0, 1)
     rows = []
-    for kind, ms in (("setup", setup_moves), ("move", played)):
-        for m in ms:
-            t1 = time.time()
-            r = sim.do(m["arm"], m["piece"], m["to"])
-            r.update(kind=kind, call=m, wall_s=round(time.time() - t1, 1))
-            print(json.dumps(r), flush=True)
-            rows.append(r)
-    occ = sim.occupancy()
-    if still:
-        sim.still(still, still_cam)
-    sim.close()
+    with SimMirror(setup["scene"], setup["scene_config"], setup["seed"], record=record) as sim:
+        build_s = round(time.time() - t0, 1)
+        for kind, ms in (("setup", setup_moves), ("move", played)):
+            for m in ms:
+                t1 = time.time()
+                r = sim.do(m["arm"], m["piece"], m["to"])
+                r.update(kind=kind, call=m, wall_s=round(time.time() - t1, 1), rss_mb=rss_mb())
+                print(json.dumps(r), flush=True)
+                rows.append(r)
+        occ = sim.occupancy()
+        if still:
+            sim.still(still, still_cam)
     out = next(r for r in recs if r["type"] == "outcome")
     text_on = out["final_on"]
     text_cols = {k: len(v) for k, v in out["final_columns"].items()}
@@ -76,7 +84,7 @@ def replay_sim(recs, record=None, still=None, still_cam="top") -> dict:
             "moves": len(rows), "ok": sum(r["ok"] for r in rows), "rows": rows,
             "error_mm": {"mean": round(1000 * sum(errs) / len(errs), 2), "max": round(1000 * max(errs), 2)} if errs else None,
             "final_matches_text": not diff and not col_diff, "piece_diffs": diff, "column_diffs": col_diff,
-            "wall_s": round(time.time() - t0, 1)}
+            "frames": sim.n_frames, "wall_s": round(time.time() - t0, 1)}
 
 
 def main(argv=None):
