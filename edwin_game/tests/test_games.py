@@ -46,8 +46,8 @@ def test_blocked_and_occupied():
 
 def test_connect4_full_column_reach_and_rack():
     b = Board("connect4", {"discs_per_arm": 6, "teams": {"A": [1, 3], "B": [2, 4]}})
-    assert b.refuse(3, "X7", "c1") == "arm 3 can't reach c1"
-    assert b.refuse(1, "X1", "c7") == "arm 1 can't reach c7"
+    assert b.refuse(3, "X7", "c1") == ""          # without the wrist camera every arm reaches every column (S1d)
+    assert b.refuse(1, "X1", "c7") == ""
     for k, pid in enumerate(["X1", "X2", "X3", "X4", "X5", "X6"]):
         assert b.refuse(1, pid, "c4") == ""
         b.apply(pid, "c4")
@@ -144,7 +144,7 @@ def test_connect4_win_and_reach_in_rules():
         g.play(next(m for m in g.legal_moves(arm) if m.to == seq[arm]))
     o = g.outcome()
     assert o["winner"] == "A" and o["turns"] == 7
-    assert "c7" not in [m.to for m in make_game("connect4", {}, 0).legal_moves(1)]
+    assert {m.to for m in make_game("connect4", {}, 0).legal_moves(1)} == {f"c{i}" for i in range(1, 8)}
 
 
 # ---------------------------------------------------------------------- views

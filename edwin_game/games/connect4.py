@@ -1,7 +1,7 @@
 """connect4, 2 vs 2 (the sim's ``connect4`` scene): a 7-column, 6-row rack; a disc drops to the lowest free slot.
 
-Each arm drops discs from its own supply slots, only in the columns it reaches (the sim's reach table: 5 of the 7
-per arm; each team covers all 7). Four of a team's discs in a row, a column or a diagonal win. Placeholder rules.
+Each arm drops discs from its own supply slots, only in the columns it reaches (the sim's reach table: all 7 per arm
+since the wrist cameras came off, S1d). Four of a team's discs in a row, a column or a diagonal win. Placeholder rules.
 """
 
 from __future__ import annotations
@@ -101,7 +101,8 @@ class Connect4(Game):
             f"Team A (X) is arms {' and '.join(map(str, self.teams['A']))}; team B (O) is arms "
             f"{' and '.join(map(str, self.teams['B']))}. You are team {t}.",
             f"Turns go round in this order: {order}. On its turn an arm drops one disc from its own supply.",
-            f"Each arm reaches only some columns: you (arm {arm}) reach {', '.join(reach)}.",
+            (f"Every arm reaches all {COLS} columns." if len(reach) == COLS
+             else f"Each arm reaches only some columns: you (arm {arm}) reach {', '.join(reach)}."),
             f"A team wins with {self.k} of its discs in a row, a column or a diagonal. A full rack is a draw.",
         ])
 
