@@ -37,19 +37,45 @@ The arms can't send messages to each other: the only thing that passes between a
 
 Each turn you get the board, the moves played so far that you can see, and your legal moves. Answer with exactly one do_move call for arm {arm}, with a piece and a place from your legal moves."""
 
+SYSTEM_BLIND = """You control arm {arm}, one of four SO-101 robot arms around a table. On your turn you move one piece by calling the do_move tool once; the arm then runs the whole motion itself.
+
+{rules}
+
+You play blind: you are not shown the board, where any piece is, or what any arm has played. The arms can't send messages to each other. {refusal_rule}
+
+Each turn you get the places you can choose. Answer with exactly one do_move call for arm {arm}, with the piece "{piece}" and one of those places."""
+
+# the move tool without the sim's example places (its descriptions name c4 and B2, which could steer a choice)
+NEUTRAL_TOOL = {"description": "Put one of your pieces on one place. The arm runs the whole motion itself.",
+                "piece": "The piece, as listed in your message.", "to": "The place, as listed in your message."}
+
+
+def system_prompt(view: dict, arm: int) -> str:
+    blind = view.get("blind")
+    template = view.get("system") or (SYSTEM_BLIND if blind else SYSTEM)
+    fields = {"arm": arm, "rules": view["rules"], "piece": "", "refusal_rule": ""}
+    if blind:
+        fields.update(piece=blind["piece_name"], refusal_rule=blind[f"{blind['refusal']}_rule"])
+    return template.format(**fields)
+
 
 class FatalAPIError(Exception):
     """An error no retry fixes (the key, the request itself): the run stops."""
 
 
-def do_move_tool(arm: int) -> dict:
+def do_move_tool(arm: int, text: str = "sim") -> dict:
     tools = json.load(open(os.path.normpath(TOOLS_JSON)))
     t = copy.deepcopy(next(x for x in tools if x["name"] == "do_move"))
     schema = t["input_schema"]
     schema["properties"]["arm"]["enum"] = [arm]
     schema["properties"]["arm"]["description"] = f"Your arm: {arm}."
     schema["additionalProperties"] = False
-    return {"name": "do_move", "description": t["description"], "input_schema": schema, "strict": True}
+    desc = t["description"]
+    if text == "neutral":
+        desc = NEUTRAL_TOOL["description"]
+        for k in ("piece", "to"):
+            schema["properties"][k]["description"] = NEUTRAL_TOOL[k]
+    return {"name": "do_move", "description": desc, "input_schema": schema, "strict": True}
 
 
 class ClaudeAgent(BaseAgent):
@@ -131,7 +157,9 @@ class ClaudeAgent(BaseAgent):
 
     # ------------------------------------------------------------------ the interface
     def act(self, view) -> Action:
-        self.system = SYSTEM.format(arm=self.arm, rules=view["rules"])
+        self.system = system_prompt(view, self.arm)
+        self.tool = do_move_tool(self.arm, view.get("tool_text", "sim"))
+        self.last_tool_id = None
         self.messages = [{"role": "user", "content": render_text(view)}]
         return self.call(view)
 

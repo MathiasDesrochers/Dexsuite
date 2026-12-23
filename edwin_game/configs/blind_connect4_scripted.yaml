@@ -1,0 +1,12 @@
+# Blind Connect Four with random agents: the free check of the blind view and of the count.
+name: blind_connect4_scripted
+game: connect4
+settings: {teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4], discs_per_arm: 6}
+view: {board: blind, order: shuffled}
+agents:
+  1: {kind: random}
+  2: {kind: random}
+  3: {kind: random}
+  4: {kind: random}
+conditions:
+  blind: {}

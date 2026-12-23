@@ -27,6 +27,7 @@ from edwin_game.agents import make_agent
 from edwin_game.agents.claude import FatalAPIError
 from edwin_game.games import deep_merge, make_game
 from edwin_game.games.base import Move
+from edwin_game.board import natural
 from edwin_game.spend import LEDGER, BudgetExceeded, Spender, key_file_exists, ledger_total, make_client
 from edwin_game.views import build_view
 
@@ -94,7 +95,9 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
         ag.start_game(setup)
     summ = {"condition": cond["name"], "seed": seed, "game_id": game_id, "status": "done", "moves": 0, "passes": 0,
             "attempts": 0, "illegal": 0, "failures": {}, "llm_calls": 0, "llm_moves": 0, "input_tokens": 0,
-            "output_tokens": 0, "cost_usd": 0.0, "latencies": [], "sim_fail": 0}
+            "output_tokens": 0, "cost_usd": 0.0, "latencies": [], "sim_fail": 0,
+            "choices": [],          # per decision: [arm, the place chosen (None: no answer), the places listed]
+            "landed": []}           # per accepted move: [arm, place]
     try:
         if backend == "sim":
             from edwin_game.sim import SimMirror
@@ -116,7 +119,9 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                    "attempts": []}
             if ctx.log_mode == "full":
                 rec["view"] = {k: v for k, v in view.items() if k != "_game_id"}
-            if not view["legal_moves"]:
+            blind = view["blind"]
+            # blind, the listed places never run out: an arm with no real move left is passed without a call
+            if not view["legal_moves"] or (blind and not game.legal_moves(arm)):
                 game.pass_turn(arm, "no legal move")
                 rec.update(result="passed", why="no legal move", decision=None)
                 summ["passes"] += 1
@@ -124,9 +129,12 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                 continue
             agent = agents[arm]
             act = agent.act(view)
-            reason = ""
+            reason, piece = "", None
             for k in range(cond["retries"] + 1):
-                reason = act.failure if act.piece is None else game.check(arm, act.piece, act.to)
+                piece = act.piece
+                if blind and piece is not None:
+                    piece = game.supply(arm)[0]     # "next": whatever it is called, the arm's next piece
+                reason = act.failure if act.piece is None else game.check(arm, piece, act.to)
                 att = {"action": act.record(), "engine": reason or "ok"}
                 if act.llm:
                     att["llm"] = act.llm if ctx.log_mode == "full" else _lean_llm(act.llm)
@@ -147,13 +155,20 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                     summ["illegal"] += 1
                 if not reason or k == cond["retries"] or act.final:
                     break
-                act = agent.retry(view, act, reason)
+                told = reason
+                if blind and act.piece is not None:     # the sim's refusal text would say where a piece is
+                    if blind["refusal"] == "lose":
+                        break
+                    told = blind["refused_text"]
+                act = agent.retry(view, act, told)
             first = rec["attempts"][0]["action"]
             rec["decision"] = {"piece": first["piece"], "to": first["to"]} if first["piece"] is not None else None
+            summ["choices"].append([arm, first["to"] if first["piece"] is not None else None, rec["legal"]])
             if not reason:
-                mv = Move(arm, act.piece, act.to)
+                mv = Move(arm, piece, act.to)
+                summ["landed"].append([arm, act.to])
                 if sim is not None:
-                    rec["sim"] = sim.do(arm, act.piece, act.to)
+                    rec["sim"] = sim.do(arm, piece, act.to)
                     summ["sim_fail"] += 0 if rec["sim"]["ok"] else 1
                 game.play(mv)
                 rec.update(result="moved", move=mv.call())
@@ -196,6 +211,33 @@ def _pct(x, n):
     return round(100.0 * x / n, 1) if n else None
 
 
+def where_pieces_went(games: list[dict]) -> dict:
+    """A plain count of the places chosen (each turn's first answer) and of where pieces landed, next to an even
+    spread: what picking evenly among the places listed would have given."""
+    def count(rows, landed):
+        chosen, even, got = {}, {}, {}
+        answered = 0
+        for _, to, listed in rows:
+            if to is None:
+                continue
+            answered += 1
+            chosen[to] = chosen.get(to, 0) + 1
+            for p in listed:
+                even[p] = even.get(p, 0.0) + 1.0 / len(listed)
+        for _, to in landed:
+            got[to] = got.get(to, 0) + 1
+        return {"decisions": answered, "no_answer": len(rows) - answered,
+                "places": {p: {"chosen": chosen.get(p, 0), "even": round(even.get(p, 0.0), 1), "landed": got.get(p, 0)}
+                           for p in sorted(set(chosen) | set(even) | set(got), key=natural)}}
+
+    rows = [c for g in games for c in g["choices"]]
+    landed = [x for g in games for x in g["landed"]]
+    out = count(rows, landed)
+    out["by_arm"] = {a: count([c for c in rows if c[0] == a], [x for x in landed if x[0] == a])["places"]
+                     for a in sorted({c[0] for c in rows})}
+    return out
+
+
 def summarize(game_name: str, games: list[dict]) -> dict:
     out = {}
     for cname in sorted({g["condition"] for g in games}):
@@ -233,8 +275,18 @@ def summarize(game_name: str, games: list[dict]) -> dict:
                      latency_s={"mean": round(statistics.mean(lat), 2), "median": round(statistics.median(lat), 2),
                                 "p90": round(lat[int(0.9 * (len(lat) - 1))], 2), "max": round(lat[-1], 2)})
         s["wall_s_per_game"] = round(statistics.mean(g["wall_s"] for g in gs), 4) if gs else None
+        s["where"] = where_pieces_went(gs)
         out[cname] = s
     return out
+
+
+def where_table(name: str, where: dict) -> list[str]:
+    places = where["places"]
+    out = [f"`{name}`: {where['decisions']} choices, {where['no_answer']} turns with no answer.", "",
+           "| | " + " | ".join(places) + " |", "|---|" + "---|" * len(places)]
+    for label, key in (("chosen", "chosen"), ("even spread", "even"), ("landed", "landed")):
+        out.append(f"| {label} | " + " | ".join(str(v[key]) for v in places.values()) + " |")
+    return out + [""]
 
 
 def write_md(path, run):
@@ -243,7 +295,12 @@ def write_md(path, run):
              f"concurrency {run['concurrency']}", f"- wall time {run['wall_s']} s",
              f"- spend this run ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
              f"ledger ${run['spend']['ledger_after_usd']:.4f} (cap ${run['spend']['ledger_cap_usd']})", "",
-             "## Per condition", "", "```json", json.dumps(run["conditions"], indent=1), "```", "", "## Measure", "",
+             "## Where the pieces went", ""]
+    for name, c in run["conditions"].items():
+        lines += where_table(name, c["where"])
+    lines += ["## Per condition", "", "```json",
+             json.dumps({n: {k: v for k, v in c.items() if k != "where"} for n, c in run["conditions"].items()},
+                        indent=1), "```", "", "## Measure", "",
              "```json", json.dumps(run["measure"], indent=1), "```"]
     open(path, "w").write("\n".join(lines) + "\n")
 

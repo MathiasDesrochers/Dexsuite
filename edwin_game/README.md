@@ -119,6 +119,23 @@ them is what froze math-desktop on 21 Dec), and its file is closed even when a m
 new recorder must do the same: `imageio.get_writer`, `append_data` per frame, `close()` in a `finally`. Each row of
 `--out` gives the move's result, its error in m and the process' memory (`rss_mb`).
 
+## A blind game
+
+`view: {board: blind}`: the agent isn't told where any piece is. No board, no history, no supply count, no turn number;
+the places listed are those the arm could use on an empty board (a full column stays listed); the piece is called
+`next` and the runner takes the arm's next piece. A place that can't take the piece loses the turn and the agent isn't
+told. What is still shown and what happens then are settings under `view.blind` (`views.BLIND_DEFAULTS`):
+`show_turn`, `show_moves_left`, `refusal: lose | generic`, and the wording.
+
+```
+python -m edwin_game.run --config edwin_game/configs/blind_connect4_haiku.yaml --games 20 --seed 0 \
+    --budget-usd 0.50 --concurrency 4
+```
+
+`summary.md` then has "Where the pieces went": how often each place was chosen, next to an even spread (what picking
+evenly among the listed places gives), and how often a piece landed there. `blind_connect4_scripted.yaml` is the free
+version with random agents.
+
 ## The measure
 
 `python -m edwin_game.measure <run>/games --contrast sees_first,hidden_first`. Per team with candidate plans:
