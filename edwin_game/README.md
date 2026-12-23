@@ -7,7 +7,28 @@ Rules, turns, teams, what each agent sees and which model plays are **settings**
 are placeholders for a pilot, and Edwin's answers change the settings, not the code.
 
 Run everything from the worktree root with the agents worktree first on the path; on math-desktop:
-`~/edwin-coord/py_agents.sh -m <module> ...` (it keeps ROS out and sets `PYTHONPATH` to `~/edwin-coord/wt/agents`).
+`~/edwin-coord/py_agents.sh -m <module> ...` (it keeps ROS out and sets `PYTHONPATH` to `~/edwin-coord/wt/agents`),
+always through the launcher below.
+
+## On math-desktop: always through the launcher
+
+```
+~/edwin-coord/run.sh ~/edwin-coord/py_agents.sh -m pytest edwin_game/tests -q
+```
+
+`~/edwin-coord/run.sh` is a copy of `edwin_game/scripts/md_run.sh` (change it there, then copy it). The machine has
+30 GB of RAM and no swap, so a job that grows freezes it for hours, and PTL-BlindGrasp's jobs go first. The launcher:
+- **refuses** (nothing starts) while a BlindGrasp job runs or its `gpu.lock` is held (exit 70), under 12 GB of memory
+  available (71), under 8 GB of disk free (72), or beside another run of ours (73);
+- **caps** the job at 6 GB with no swap: over it, the kernel kills our job alone (137);
+- **gives way**: every 30 s it looks again and stops our job if a BlindGrasp job has appeared (75);
+- stops the job after 30 minutes (124); prints the peak memory; writes the memory curve to
+  `~/edwin-coord/logs/mem/<unit>.tsv` (seconds, the job's own MB, the same with the file cache) and one line per run to
+  `~/edwin-coord/logs/runs.tsv`.
+
+`EDWIN_MAX_MIN`, `EDWIN_MEM_CAP_MB`, `EDWIN_MIN_MEM_GB`, `EDWIN_MIN_DISK_GB` and `EDWIN_POLL_S` can only make it
+stricter. BlindGrasp's always-on demo page (`blindgrasp-page.service`) and idle shells don't count as jobs. To wait for
+a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`.
 
 ## What is where
 
@@ -22,6 +43,8 @@ Run everything from the worktree root with the agents worktree first on the path
 | `replay.py` | A logged game on the sim arms (`--backend sim`, clip and still) or on the text engine (`--backend text`) |
 | `measure.py` | Does the teammate continue the plan the first move committed to; per condition and paired across conditions |
 | `simcheck.py` | Text legality = sim legality on random positions (the sim's own `refuse()` on the stand-in table) |
+| `sim.py` | `SimMirror`: a game's moves on the sim arms, with a clip if asked |
+| `scripts/md_run.sh` | The launcher for math-desktop (above) |
 | `configs/` | The configs of S2's checks: scripted (`*_scripted.yaml`) and the paid smoke (`haiku_*.yaml`) |
 | `tests/` | `python -m pytest edwin_game/tests -q` |
 
@@ -90,6 +113,11 @@ dollars per call, per move and per game, latency; the measure), `config.json`.
 python -m edwin_game.replay <game log> --backend sim --record out.mp4 --still out.png --out result.json
 python -m edwin_game.replay <game log> --backend text
 ```
+
+One replay at a time. The clip is written frame by frame as the arms move (a move is about 1 GB of raw frames: keeping
+them is what froze math-desktop on 21 Dec), and its file is closed even when a move fails, so it plays up to there. A
+new recorder must do the same: `imageio.get_writer`, `append_data` per frame, `close()` in a `finally`. Each row of
+`--out` gives the move's result, its error in m and the process' memory (`rss_mb`).
 
 ## The measure
 
