@@ -4,13 +4,13 @@ yes = IK at the approach and grasp poses AND a scripted pick-and-place there wor
 
 | place | kind | arm 1 | arm 2 | arm 3 | arm 4 |
 |---|---|---|---|---|---|
-| c1 | column | yes | yes | no: no top-down IK (24.0 cm from the pan axis) | no: no top-down IK (24.0 cm from the pan axis) |
-| c2 | column | yes | yes | no: no top-down IK (21.3 cm from the pan axis) | no: no top-down IK (21.3 cm from the pan axis) |
+| c1 | column | yes | yes | yes | yes |
+| c2 | column | yes | yes | yes | yes |
 | c3 | column | yes | yes | yes | yes |
 | c4 | column | yes | yes | yes | yes |
 | c5 | column | yes | yes | yes | yes |
-| c6 | column | no: no top-down IK (21.3 cm from the pan axis) | no: no top-down IK (21.3 cm from the pan axis) | yes | yes |
-| c7 | column | no: no top-down IK (24.0 cm from the pan axis) | no: no top-down IK (24.0 cm from the pan axis) | yes | yes |
+| c6 | column | yes | yes | yes | yes |
+| c7 | column | yes | yes | yes | yes |
 | s1_1 | slot | yes | yes (IK) | no: no top-down IK (35.0 cm from the pan axis) | no: no top-down IK (37.0 cm from the pan axis) |
 | s1_2 | slot | yes | no: behind the shoulder_pan's reach (114 deg, limit 110) | no: no top-down IK (37.5 cm from the pan axis) | no: no top-down IK (41.3 cm from the pan axis) |
 | s1_3 | slot | yes | yes (IK) | no: no top-down IK (41.2 cm from the pan axis) | no: no top-down IK (43.0 cm from the pan axis) |
