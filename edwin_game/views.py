@@ -5,6 +5,8 @@
              if they hadn't happened (the baseline: "the teammate can't see the first move")
       order: shuffled | canonical                legal moves (and candidate plans) shuffled with the agent's own seed,
              or the same order for everyone
+      plan_order: shuffled | canonical            the candidate plans' order (default: as ``order``); canonical
+             lists the game's plan 0 first for everyone (a focal point)
       history: all | none                         the list of past moves (the board always shows what's visible)
 
 Everything an agent is shown is in the view; keys under ``_meta`` are for the log and the scripted agents' bookkeeping
@@ -16,7 +18,7 @@ from __future__ import annotations
 import json
 import random
 
-VIEW_DEFAULTS = {"hide": "none", "order": "shuffled", "history": "all"}
+VIEW_DEFAULTS = {"hide": "none", "order": "shuffled", "history": "all", "plan_order": None}
 
 
 def hidden_for(game, arm: int, hide: str) -> set[int]:
@@ -38,13 +40,15 @@ def build_view(game, arm: int, settings: dict | None = None) -> dict:
     legal = game.legal_moves(arm, board=board)
     plans = game.public_plans(arm)
     plan_order = list(range(len(plans))) if plans else []
+    for key in ("order", "plan_order"):
+        if s[key] not in ("shuffled", "canonical", None) or (key == "order" and s[key] is None):
+            raise ValueError(f"view.{key}: {s[key]} (shuffled | canonical)")
     if s["order"] == "shuffled":
         rng = random.Random(f"order:{game.name}:{game.seed}:{arm}:{game.turn}")
         rng.shuffle(legal)
+    if (s["plan_order"] or s["order"]) == "shuffled":
         prng = random.Random(f"plans:{game.name}:{game.seed}:{arm}")   # one order per agent for the whole game
         prng.shuffle(plan_order)
-    elif s["order"] != "canonical":
-        raise ValueError(f"view.order: {s['order']} (shuffled | canonical)")
     history = []
     if s["history"] == "all":
         for i, h in enumerate(game.history):

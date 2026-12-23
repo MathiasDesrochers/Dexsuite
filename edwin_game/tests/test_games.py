@@ -94,6 +94,19 @@ def test_team_build_rules():
     assert len(g.blocked) == 2
 
 
+def test_team_build_block_plan_and_plan_order():
+    g = make_game("team_build", {"block_plan": 1}, 4)
+    assert len(g.blocked) == 1 and g.blocked[0] in g._plans[1] and g.blocked[0] not in g._plans[0]
+    assert g.check(1, "red1", g.blocked[0]) == f"{g.blocked[0]} is blocked"
+    h = make_game("team_build", {}, 4)
+    for arm in (1, 3):
+        v = build_view(h, arm, {"order": "shuffled", "plan_order": "canonical"})
+        assert [p["cells"] for p in v["plans"]] == h._plans and v["_meta"]["plan_label_to_index"]["shape 1"] == 0
+    labels = {tuple(map(tuple, (p["cells"] for p in build_view(make_game("team_build", {}, s), 1, {})["plans"])))
+              for s in range(20)}
+    assert len(labels) > 1
+
+
 def test_team_build_same_seed_same_setup():
     a, b = make_game("team_build", {}, 42), make_game("team_build", {}, 42)
     assert a._plans == b._plans and a._secret == b._secret

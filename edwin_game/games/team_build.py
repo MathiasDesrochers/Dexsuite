@@ -45,6 +45,7 @@ class TeamBuild(Game):
         "plans_reach_all": True,       # every plan cell reachable by every arm of the team
         "blocked": [],
         "random_blocked": 0,           # extra blocked cells off every plan, seeded
+        "block_plan": None,            # index of a plan made impossible: one of its own cells (seeded) is blocked
         "secret": "first_mover",       # none | first_mover | team
         "moves": None,                 # moves for the team in all; None = the plan's size
         "only_plan_cells": True,       # a cube may go only on a cell of some candidate plan
@@ -68,6 +69,10 @@ class TeamBuild(Game):
         used = {c for p in self._plans for c in p}
         free = [_cell(r, c) for r in range(N) for c in range(N) if _cell(r, c) not in used and _cell(r, c) not in blocked]
         blocked += sorted(self.rng.sample(free, int(s["random_blocked"])), key=natural)
+        if s["block_plan"] is not None:
+            only = [c for c in self._plans[int(s["block_plan"])]
+                    if not any(c in p for i, p in enumerate(self._plans) if i != int(s["block_plan"]))]
+            blocked.append(self.rng.choice(only))
         self.blocked = sorted(set(blocked), key=natural)
         k = self.rng.randrange(len(self._plans))
         first = self.order[0]
