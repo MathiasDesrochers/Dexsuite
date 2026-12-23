@@ -33,7 +33,8 @@ ARM_DIRS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}
 # The arms carry no camera (S1d): their moves are scripted, so what counts is where everything is in the world. Two
 # fixed cameras watch the table and film the demo: Intel RealSense D435i colour streams (datasheet 69 x 42 deg,
 # 1920 x 1080 at most) on tripods beside the table. ``pos``: the colour lens (m); ``lookat``: the point of the table
-# its image centre looks at. Chosen by measurement: ``python -m edwin_sim.camcover`` (poses filled from its search).
+# its image centre looks at. PROVISIONAL, NOT MEASURED: the two poses below are placeholders until
+# ``python -m edwin_sim.camcover --search`` has run (S1d stopped before it did). Do not build from them.
 CAM_FOV_H, CAM_FOV_V = 69.0, 42.0
 CAM_RES = (1920, 1080)
 SCENE_CAMERAS = {
