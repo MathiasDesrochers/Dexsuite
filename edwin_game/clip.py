@@ -133,6 +133,8 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
                         "to": setup["setup_moves"][k]["to"], "head": "Setting up the start position", "line": "",
                         "count": ""})
     turns = [r for r in recs if r["type"] == "turn"]
+    while turns and turns[-1].get("result") == "passed" and not turns[-1].get("attempts"):
+        turns = turns[:-1]           # arms with nothing left to play after the last move: no dead time before the end
     for r in turns:
         arm = r["arm"]
         name = colors.get(arm, ("", None))[0]

@@ -229,3 +229,15 @@ def test_every_config_loads_and_makes_its_game():
             cond = R.condition(cfg, name)
             game = make_game(cfg["game"], cond["settings"], 0)
             assert set(game.active_arms) <= set(cond["agents"]), path
+
+
+def test_clip_has_no_dead_time_after_the_last_move():
+    from edwin_game import clip
+    moved = {"type": "turn", "turn": 0, "arm": 1, "result": "moved", "move": {"arm": 1, "piece": "X1", "to": "c4"},
+             "attempts": [{"action": {"to": "c4", "why": "The middle."}}]}
+    idle = [{"type": "turn", "turn": t, "arm": 2 + t - 1, "result": "passed", "why": "no legal move", "attempts": []}
+            for t in (1, 2)]
+    setup = {"type": "setup", "game": "connect4", "teams": {"A": [1, 3], "B": [2, 4]}, "agents": dict.fromkeys("1234"), "settings": {},
+             "setup_moves": []}
+    segs = clip.segments([setup, moved, *idle], [{"key": "turn:0", "from": 0, "to": 10}])
+    assert [s["head"] for s in segs if s["arm"]] == ["Arm 1 · red · column 4"]
