@@ -73,8 +73,9 @@ def build() -> dict:
         "supply_slots_xy": {str(a): {k: v for k, v in slots["shape"].items() if tables["shape"].places[k].owner == a}
                             for a in L.ARM_DIRS},
         "connect4_supply": {
-            "how": "each disc stands on its edge between two small blocks, its axis along x for arms 1 and 3, along y for "
-                   "arms 2 and 4; the blocks are in front of and behind its rim",
+            "how": "each disc stands on its edge between two small blocks, one at each end of its rim, its flat side to its "
+                   "arm: axis along " + ", ".join(f"{'x' if tables['connect4'].places[f's{a}_1'].extra['axis_x'] else 'y'} "
+                                                  f"for arm {a}" for a in L.ARM_DIRS),
             "block_along_axis": mm(chock[0])[0], "block_thickness": mm(chock[1])[0], "block_height": mm(chock[2])[0],
             "block_middle_from_disc_middle": mm(chock[3])[0]},
         "camera_on_the_gripper": {
