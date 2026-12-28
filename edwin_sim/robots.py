@@ -21,6 +21,15 @@ def robot_of(config: dict | None) -> str:
     return r
 
 
+def layout_of(robot: str):
+    """The robot's table: where the arms stand, the places, the pieces' sizes (``layout.py`` or its sibling)."""
+    if robot == DEFAULT:
+        from edwin_sim import layout as L
+    else:
+        from edwin_sim import layout_gen3_lite as L
+    return L
+
+
 def reach_path(robot: str, scene: str) -> str:
     """The reach table of a scene: ``reach/<scene>.json`` for the SO-101, ``reach/<robot>/<scene>.json`` otherwise."""
     d = os.path.join(os.path.dirname(__file__), "reach")

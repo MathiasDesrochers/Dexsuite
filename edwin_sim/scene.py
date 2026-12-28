@@ -1,9 +1,10 @@
-"""One table, four SO-101, one game scene: build it, read its state, run one scripted move.
+"""One table, four arms, one game scene: build it, read its state, run one scripted move.
 
     from edwin_sim.scene import Table
     t = Table.build("shape")            # or "tictactoe", "tictactoe4", "connect4", "jenga", "jenga_leaning"
     t.get_state()                       # dict, JSON-ready
     t.do_move(2, "R1", "C3")            # {"ok", "reason", "state_after"}
+    t = Table.build("shape", robot="gen3_lite")     # the same on 4 Kinova Gen3 lite instead of 4 SO-101
 
 Pieces are known by id and their poses come from the sim (state-based, no vision). Places are the spots, cells,
 columns or slots a move can involve. Moves run one at a time: the other three arms wait at home.
@@ -20,7 +21,7 @@ import numpy as np
 
 from edwin_sim import layout as L
 from edwin_sim import so101
-from edwin_sim.robots import reach_path, robot_of
+from edwin_sim.robots import layout_of, reach_path, robot_of
 from edwin_sim.world import World
 
 PLACE_TOL = 0.005     # m: a placed piece more than this off its target (in the table plane) makes ok false
@@ -63,6 +64,10 @@ class Table:
         self.name = name
         self.config = config
         self.robot = robot_of(config)    # "so_101" (default) or "gen3_lite"
+        self.L = layout_of(self.robot)
+        self.solids: dict = {}           # name -> the scene's fixed parts, for the Gen3 lite's planner
+        self.path: dict | None = None    # the last move's joint path (Gen3 lite), as written to ``paths``
+        self.paths: str | None = os.environ.get("EDWIN_JOINT_PATHS")    # a folder: each move's joint path is written there
         self.world: World | None = None
         self.arms: dict[int, so101.Arm] = {}
         self.pieces: dict[str, Piece] = {}
@@ -81,20 +86,19 @@ class Table:
         from edwin_sim import scenes
 
         t = cls(name, config)
-        if t.robot != "so_101":
-            raise NotImplementedError(f"{t.robot} can't be built yet")
+        L, so = t.L, t.robot == "so_101"
         t.world = World(seed=seed)
         gs = t.world.gs
         sc = t.world.scene
         # table and risers
         names = t.world.names
-        e = sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=(0.32, 0.33, 0.35)))
+        e = sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=L.LOOK["floor"]))
         names[e.idx] = "floor"
         e = sc.add_entity(gs.morphs.Box(size=(L.TABLE_SIZE, L.TABLE_SIZE, L.TABLE_THICK), pos=(0, 0, -L.TABLE_THICK / 2),
                                         fixed=True), surface=gs.surfaces.Default(color=(0.86, 0.84, 0.80)))
         names[e.idx] = "table"
         # the floor plane sits under the table's underside
-        for a in L.ARM_DIRS:
+        for a in L.ARM_DIRS if so else ():
             rp, rs = L.riser_pose(a)
             e = sc.add_entity(gs.morphs.Box(size=rs, pos=tuple(rp), fixed=True),
                               surface=gs.surfaces.Default(color=riser_color(name, config, t.teams, a)))
@@ -102,8 +106,13 @@ class Table:
         ents = {}
         for a in L.ARM_DIRS:
             bp, by = L.arm_base_pose(a)
-            ents[a] = sc.add_entity(gs.morphs.MJCF(file=so101.model_path(), pos=tuple(bp),
-                                                   euler=(0.0, 0.0, math.degrees(by))))
+            if so:
+                ents[a] = sc.add_entity(gs.morphs.MJCF(file=so101.model_path(), pos=tuple(bp),
+                                                       euler=(0.0, 0.0, math.degrees(by))))
+            else:       # the camera's collar carries the colour the SO-101's risers have
+                from edwin_sim.gen3lite_arm import add_arm
+
+                ents[a] = add_arm(gs, sc, bp, by, riser_color(name, config, t.teams, a))
             names[ents[a].idx] = f"arm {a}"
         n_before = len(sc.entities)
         # the game: places and pieces
@@ -114,10 +123,8 @@ class Table:
         # cameras
         if cameras:
             # high and steep so arm 1's upright home body doesn't hide the board; arm 1 at the image's bottom edge
-            t.cams["scene"] = sc.add_camera(res=scene_res, pos=(0.0, -0.36, 1.18), lookat=(0.0, -0.01, 0.0),
-                                            fov=40, GUI=False)
-            t.cams["top"] = sc.add_camera(res=(960, 960), pos=(0.0, 0.0, 1.30), lookat=(0.0, 0.0, 0.0),
-                                          up=(0.0, 1.0, 0.0), fov=28, GUI=False)
+            t.cams["scene"] = sc.add_camera(res=scene_res, GUI=False, **L.VIEWS["scene"])
+            t.cams["top"] = sc.add_camera(res=(960, 960), GUI=False, **L.VIEWS["top"])
             # the two fixed cameras of the real setup (D435i colour; poses in layout.py)
             for cn, c in L.SCENE_CAMERAS.items():
                 t.cams[cn] = sc.add_camera(res=cam_res, pos=c["pos"], lookat=c["lookat"], fov=L.CAM_FOV_V, GUI=False,
@@ -127,6 +134,11 @@ class Table:
         sc.build()
         for a, e in ents.items():
             bp, by = L.arm_base_pose(a)
+            if not so:
+                from edwin_sim.gen3lite_arm import Arm
+
+                t.arms[a] = Arm(t, e, a)
+                continue
             t.arms[a] = so101.Arm(t.world, e, a, bp, by, home=L.HOME_Q)
             e.set_dofs_position(L.HOME_Q)
             e.control_dofs_position(L.HOME_Q)
@@ -143,6 +155,9 @@ class Table:
 
         scenes.unweld(self)
         for a, arm in self.arms.items():
+            if self.robot != "so_101":
+                arm.snap_home()
+                continue
             arm.ent.set_dofs_position(arm.home)
             arm.ent.zero_all_dofs_velocity()
             arm.ent.control_dofs_position(arm.home)
@@ -183,6 +198,14 @@ class Table:
         sc.add_entity(gs.morphs.Box(size=(size[0], size[1], h), pos=(xy[0], xy[1], z), fixed=True, collision=False),
                       surface=gs.surfaces.Default(color=color))
 
+    def solid(self, name, size, pos, yaw_deg=0.0):
+        """Note a fixed box of the scene (the rack, a chock) for the planner; the builder adds it to Genesis itself."""
+        if self.robot != "so_101":
+            from edwin_sim.gen3lite import rotz
+            from edwin_sim.gen3lite_plan import Solid
+
+            self.solids[name] = Solid("box", tuple(size), np.asarray(pos, float), rotz(math.radians(yaw_deg)))
+
     def piece_place(self, pid):
         """Id of the place a piece rests on, or None."""
         p = self.pieces[pid]
@@ -212,8 +235,8 @@ class Table:
         arms = []
         for a, arm in self.arms.items():
             team = next((k for k, v in self.teams.items() if a in v), None)
-            arms.append({"id": a, "team": team, "home": [round(float(x), 3) for x in arm.home[:5]],
-                         "at_home": bool(np.max(np.abs(arm.q()[:5] - arm.home[:5])) < 0.05)})
+            arms.append({"id": a, "team": team, "home": [round(float(x), 3) for x in arm.home[:arm.n]],
+                         "at_home": bool(np.max(np.abs(arm.q()[:arm.n] - arm.home[:arm.n])) < 0.05)})
         on = {pid: self.piece_place(pid) for pid in self.pieces}
         pieces = []
         for pid, p in self.pieces.items():
@@ -239,18 +262,48 @@ class Table:
     def can_reach(self, arm: int, place_id: str) -> bool:
         if self.reach is not None and (arm, place_id) in self.reach:
             return self.reach[(arm, place_id)]
-        return L.place_reach_ok(arm, self.places[place_id].xy)
+        return self.L.place_reach_ok(arm, self.places[place_id].xy)
 
     def do_move(self, arm: int, piece: str, target: str) -> dict:
         from edwin_sim import scenes
 
         t0 = self.world.t
+        gen3 = self.robot != "so_101" and arm in self.arms
+        if gen3:
+            self.arms[arm].start_path()
         res = self._do_move(arm, piece, target)
         res["sim_s"] = round((self.world.t - t0) * self.world.dt, 2)
+        if gen3:
+            self._keep_path(arm, piece, target, res)
         res["state_after"] = self.get_state()
         self.log.append({"arm": arm, "piece": piece, "to": target, "ok": res["ok"], "reason": res["reason"],
                          "error_m": res.get("error_m"), "sim_s": res["sim_s"]})
         return res
+
+    def _keep_path(self, arm, piece, target, res):
+        """The move's joint path, for the real arm: ``self.path``, and a file in ``self.paths`` if that is set."""
+        from edwin_sim import gen3lite as G
+
+        a = self.arms[arm]
+        if not a.path:
+            self.path = None
+            return
+        t0 = a.path[0][0]
+        span = G.GRIP_OPEN - G.GRIP_CLOSED
+        self.path = {"robot": self.robot, "arm": arm, "piece": piece, "to": target, "joints": G.JOINTS,
+                     "t_s": [round(t - t0, 3) for t, _, _ in a.path],
+                     "q_rad": [[round(float(x), 5) for x in q] for _, q, _ in a.path],
+                     "grip": [round((G.GRIP_OPEN - g) / span, 4) for _, _, g in a.path]}
+        q = np.array([q for _, q, _ in a.path])
+        res["qd_max"] = np.round(np.max(np.abs(np.diff(q, axis=0)), axis=0) / self.world.dt, 3).tolist() if len(q) > 1 else []
+        # what the joints did in the sim: the fastest each went, the farthest from 0, and how far off the path
+        res["qd_seen"], res["reach_deg"] = np.round(a.qd_seen, 3).tolist(), np.round(a.reach_deg, 1).tolist()
+        res["lag_rad"] = round(a.lag, 4)
+        if self.paths:
+            os.makedirs(self.paths, exist_ok=True)
+            k = len(self.log) + 1
+            with open(os.path.join(self.paths, f"{k:03d}_arm{arm}_{piece}_{target}.json"), "w") as f:
+                json.dump(self.path, f)
 
     def _do_move(self, arm, piece, target):
         from edwin_sim import scenes
@@ -288,7 +341,8 @@ class Table:
         for a, q0 in before.items():
             if a == moving:
                 continue
-            dq = np.abs(self.arms[a].q()[:5] - q0[:5])
+            n = self.arms[a].n
+            dq = np.abs(self.arms[a].q()[:n] - q0[:n])
             if float(np.max(dq)) > tol:
                 bad.append(f"{a} ({float(np.max(dq)):.2f} rad at joint {int(np.argmax(dq))})")
         return bad

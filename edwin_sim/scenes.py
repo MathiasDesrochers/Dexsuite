@@ -34,12 +34,14 @@ ARM_PIECE = {1: "red", 2: "blue", 3: "green", 4: "yellow"}
 
 # ====================================================================== builders
 def _supply(t, gs, sc, n_per_arm, colour_of, prefix_of, team_of=None):
+    L, m = t.L, t.L.SIZES["slot_mark"]
     slots = L.corner_slots()
     for a, sl in slots.items():
         for k, xy in enumerate(sl):
             sid = f"s{a}_{k + 1}"
             t.places[sid] = so101_place(sid, "slot", xy, owner=a)
-            t.add_marker(gs, sc, xy, (0.030, 0.030), color=tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35))
+            tint = tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35)
+            t.add_marker(gs, sc, xy, (m, m), color=L.LOOK["slot"] or tint)
         for k in range(min(n_per_arm, len(sl))):
             xy = sl[k]
             pid = f"{prefix_of(a)}{_count(t, prefix_of(a)) + 1}"
@@ -60,16 +62,18 @@ def so101_place(pid, kind, xy, z=0.0, owner=None, blocked=False, extra=None):
 def _block_spot(t, gs, sc, sid):
     pl = t.places[sid]
     pl.blocked = True
-    t.add_piece(gs, sc, f"tile_{sid}", "tile", "black", (0.030, 0.030, 0.004), (pl.xy[0], pl.xy[1], 0.002),
+    tile = t.L.SIZES["tile"]
+    t.add_piece(gs, sc, f"tile_{sid}", "tile", "black", tile, (pl.xy[0], pl.xy[1], tile[2] / 2),
                 movable=False)
 
 
 def build_shape(t, gs, sc, n=5, colors="per_arm", target="L", blocked=(), cubes_per_arm=6, **_):
+    L, m = t.L, t.L.SIZES["spot_mark"]
     spots = L.grid(n)
     tgt = set(SHAPES.get(target, target) if isinstance(target, str) else (target or []))
     for sid, xy in spots.items():
         t.places[sid] = so101_place(sid, "spot", xy)
-        t.add_marker(gs, sc, xy, (0.032, 0.032), color=(0.55, 0.80, 0.55) if sid in tgt else (0.70, 0.70, 0.68))
+        t.add_marker(gs, sc, xy, (m, m), color=L.LOOK["target"] if sid in tgt else L.LOOK["spot"])
     t.config["target_shape"] = sorted(tgt)
     for sid in blocked:
         _block_spot(t, gs, sc, sid)
@@ -84,14 +88,15 @@ def build_shape(t, gs, sc, n=5, colors="per_arm", target="L", blocked=(), cubes_
 def build_tictactoe(t, gs, sc, n=None, blocked=(), pieces_per_arm=None, **_):
     if n is None:
         n = 4 if t.name == "tictactoe4" else 3
-    pitch = 0.045
+    L, S = t.L, t.L.SIZES
+    pitch, m = S["ttt_pitch"][n], S["cell_mark"][n]
     cells = L.grid(n, pitch=pitch)
     # board: a light square with darker cells
-    span = n * pitch + 0.012
+    span = n * pitch + S["board_rim"]
     t.add_marker(gs, sc, (0, 0), (span, span), color=(0.25, 0.25, 0.27), z=0.0004, h=0.0008)
     for cid, xy in cells.items():
         t.places[cid] = so101_place(cid, "cell", xy)
-        t.add_marker(gs, sc, xy, (0.040, 0.040), color=(0.93, 0.93, 0.90), z=0.0009, h=0.0008)
+        t.add_marker(gs, sc, xy, (m, m), color=(0.93, 0.93, 0.90), z=0.0009, h=0.0008)
     for cid in blocked:
         _block_spot(t, gs, sc, cid)
     team = {a: k for k, v in t.teams.items() for a in v}
@@ -118,16 +123,21 @@ C4 = {
 }
 
 
+def c4_sizes(t=None) -> dict:
+    """The rack's and the discs' sizes: the layout's own, or C4 above (the SO-101's)."""
+    return getattr(t.L, "C4", C4) if t is not None else C4
+
+
 def c4_frame(t=None):
-    c = (t.config["c4"] if t is not None else C4)
+    c = (t.config.get("c4") or c4_sizes(t)) if t is not None else C4
     a = math.radians(c["angle_deg"])
     u = np.array([math.cos(a), math.sin(a)])       # along the rack
     n = np.array([-math.sin(a), math.cos(a)])      # the rack's normal (a disc's axis when it drops)
     return u, n
 
 
-def c4_geometry():
-    c = C4
+def c4_geometry(c=None):
+    c = c or C4
     pitch = c["cell_w"] + c["sep"]
     height = c["base_h"] + c["rows"] * c["disc_d"] + c["top_margin"]
     offs = [(i - (c["cols"] - 1) / 2.0) * pitch for i in range(c["cols"])]
@@ -135,25 +145,29 @@ def c4_geometry():
 
 
 def build_connect4(t, gs, sc, discs_per_arm=6, **_):
-    c = C4
-    pitch, height, offs = c4_geometry()
-    u, n = c4_frame()
+    L, c = t.L, c4_sizes(t)
+    pitch, height, offs = c4_geometry(c)
+    u, n = c4_frame(t)
     width = c["cols"] * pitch + c["sep"]
+    foot = c.get("foot", (0.024, 0.09, 0.006))
     ang = c["angle_deg"]
-    col = (0.30, 0.45, 0.85)
+    col, wall = L.LOOK["rack"], L.LOOK["rack_wall"]
     for s in (-1, 1):   # the two walls, see-through
         p = n * s * (c["gap"] / 2 + c["wall_t"] / 2)
+        t.solid(f"the rack's wall {s}", (width, c["wall_t"], height), (p[0], p[1], height / 2), ang)
         sc.add_entity(gs.morphs.Box(size=(width, c["wall_t"], height), pos=(p[0], p[1], height / 2), euler=(0, 0, ang),
-                                    fixed=True), surface=gs.surfaces.Default(color=col + (0.35,)))
+                                    fixed=True), surface=gs.surfaces.Default(color=wall))
     for i in range(c["cols"] + 1):
         p = u * ((i - c["cols"] / 2.0) * pitch)
+        t.solid(f"the rack's divider {i}", (c["sep"], c["gap"], height), (p[0], p[1], height / 2), ang)
         sc.add_entity(gs.morphs.Box(size=(c["sep"], c["gap"], height), pos=(p[0], p[1], height / 2), euler=(0, 0, ang),
                                     fixed=True), surface=gs.surfaces.Default(color=col))
     sc.add_entity(gs.morphs.Box(size=(width, c["gap"] + 2 * c["wall_t"], c["base_h"]), pos=(0, 0, c["base_h"] / 2),
                                 euler=(0, 0, ang), fixed=True), surface=gs.surfaces.Default(color=col))
     for s in (-1, 1):   # feet
-        p = u * s * (width / 2 - 0.012)
-        sc.add_entity(gs.morphs.Box(size=(0.024, 0.09, 0.006), pos=(p[0], p[1], 0.003), euler=(0, 0, ang), fixed=True),
+        p = u * s * (width / 2 - foot[0] / 2)
+        t.solid(f"the rack's foot {s}", foot, (p[0], p[1], foot[2] / 2), ang)
+        sc.add_entity(gs.morphs.Box(size=foot, pos=(p[0], p[1], foot[2] / 2), euler=(0, 0, ang), fixed=True),
                       surface=gs.surfaces.Default(color=col))
     for i, o in enumerate(offs):
         cid = f"c{i + 1}"
@@ -163,6 +177,8 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
     team = {a: k for k, v in t.teams.items() for a in v}
     slots = L.corner_slots()
     r = c["disc_d"] / 2
+    # chocks: along the disc's axis, thick, high, their middle's distance from the disc's
+    ch = c.get("chock", (0.016, 0.004, 0.006, r + 0.004))
     for a, sl in slots.items():
         axis_x = abs(L.ARM_DIRS[a][1]) > 0.5          # arms 1 and 3 reach along y: disc axis along x
         for k, xy in enumerate(sl):
@@ -170,9 +186,10 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
             t.places[sid] = so101_place(sid, "slot", xy, owner=a, extra={"disc": True, "axis_x": axis_x})
             for s in (-1, 1):   # chocks in the disc's plane, 2 mm off its rim, shorter than the disc is thick
                 d = np.array([0.0, 1.0]) if axis_x else np.array([1.0, 0.0])
-                p = np.asarray(xy) + d * s * (r + 0.004)
-                size = (0.016, 0.004, 0.006) if axis_x else (0.004, 0.016, 0.006)
-                sc.add_entity(gs.morphs.Box(size=size, pos=(p[0], p[1], 0.003), fixed=True),
+                p = np.asarray(xy) + d * s * ch[3]
+                size = ch[:3] if axis_x else (ch[1], ch[0], ch[2])
+                t.solid(f"a chock of {sid} {s}", size, (p[0], p[1], ch[2] / 2))
+                sc.add_entity(gs.morphs.Box(size=size, pos=(p[0], p[1], ch[2] / 2), fixed=True),
                               surface=gs.surfaces.Default(color=(0.4, 0.4, 0.4)))
         for k in range(min(discs_per_arm, len(sl))):
             xy = sl[k]
@@ -751,6 +768,10 @@ def _lift_to(pts, zreq, slope=1.0):
 
 
 def run_move(t, arm_id, pid, target):
+    if t.robot == "gen3_lite":
+        from edwin_sim import moves_gen3
+
+        return moves_gen3.run_move(t, arm_id, pid, target)
     p = t.pieces[pid]
     if p.kind == "cube":
         return move_cube(t, arm_id, pid, target)

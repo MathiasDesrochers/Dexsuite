@@ -27,6 +27,9 @@ PAN_OFFSET = 0.0388        # m, base origin to the shoulder_pan axis (so101.xml,
 
 PITCH = 0.040              # m, spot pitch on the shape grid
 CUBE = 0.022               # m, cube side
+# Sizes the scene builders ask of a layout: the marks on the table, a blocking tile, the tic-tac-toe boards.
+SIZES = {"spot_mark": 0.032, "slot_mark": 0.030, "tile": (0.030, 0.030, 0.004), "ttt_pitch": {3: 0.045, 4: 0.045},
+         "cell_mark": {3: 0.040, 4: 0.040}, "board_rim": 0.012}
 
 ARM_DIRS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}
 
@@ -45,6 +48,14 @@ SCENE_CAMERAS = {
 # table's frame: the free strip outside the supply corners. Centres (m). No detection code here.
 MARKER_SIZE = 0.040
 MARKERS = {"tag0": (-0.277, -0.277), "tag1": (-0.277, 0.277), "tag2": (0.277, 0.277), "tag3": (0.277, -0.277)}
+LOOK = {      # colours; slot: None = a pale tint of the owner's pieces
+    "floor": (0.32, 0.33, 0.35), "spot": (0.70, 0.70, 0.68), "target": (0.55, 0.80, 0.55), "slot": None,
+    "rack": (0.30, 0.45, 0.85), "rack_wall": (0.30, 0.45, 0.85, 0.35),
+}
+VIEWS = {     # the pictures' cameras: high and steep, so arm 1's upright home body doesn't hide the board
+    "scene": {"pos": (0.0, -0.36, 1.18), "lookat": (0.0, -0.01, 0.0), "fov": 40},
+    "top": {"pos": (0.0, 0.0, 1.30), "lookat": (0.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "fov": 28},
+}
 TEAMS_DEFAULT = {"A": [1, 3], "B": [2, 4]}
 
 # Home: upright over the riser, gripper up and back; nothing more than 0.042 m in front of the pan axis and
