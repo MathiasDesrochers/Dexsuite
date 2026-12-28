@@ -221,8 +221,11 @@ def as_board(scene: str, config: dict | None, board) -> Board:
     return b
 
 
-def _marks(bk: _Book, b: Board, visible) -> tuple[dict, list]:
-    """{place: mark} for a grid, or {(column, row from 0): mark} for the rack; and the marks used, in order."""
+MARKS = ("m_empty", "m_blocked", "m_unseen", "m_you", "m_across", "m_left", "m_right", "m_your_team", "m_other_team")
+
+
+def _marks(bk: _Book, b: Board, visible) -> tuple[dict, set]:
+    """{place: mark} for a grid, or {(column, row from 0): mark} for the rack; and the marks used."""
     w = bk.w
     seen = (lambda i: True) if visible is None else set(visible).__contains__
 
@@ -249,12 +252,10 @@ def _marks(bk: _Book, b: Board, visible) -> tuple[dict, list]:
                 out[c, r] = mark(discs[r])
             else:                               # under a disc it sees there must be another one, seen or not
                 out[c, r] = "m_unseen" if r < top or not seen(c) else "m_empty"
-    used = [m for m in ("m_empty", "m_blocked", "m_unseen", "m_you", "m_across", "m_left", "m_right", "m_your_team",
-                        "m_other_team") if m in out.values() or m == "m_empty"]
-    return {k: w[m] for k, m in out.items()}, used
+    return {k: w[m] for k, m in out.items()}, {"m_empty", *out.values()}
 
 
-def _key(bk: _Book, b: Board, used: list) -> str:
+def _key(bk: _Book, b: Board, used: set) -> str:
     """What the marks mean."""
     w = bk.w
     kinds = {pc.kind for pc in b.pieces.values() if pc.movable}
@@ -262,19 +263,19 @@ def _key(bk: _Book, b: Board, used: list) -> str:
     says = {"m_empty": "empty", "m_blocked": "blocked", "m_unseen": "not in view",
             "m_you": w["your_piece"].format(kind=kind), "m_your_team": w["your_team"], "m_other_team": w["other_team"]}
     says.update({"m_" + s: w["a_piece_of"].format(kind=kind, arm=w[s]) for s in ("across", "left", "right")})
-    return ", ".join(f"{w[m]} {says[m]}" for m in used)
+    return ", ".join(f"{w[m]} {says[m]}" for m in MARKS if m in used)
 
 
 def describe(scene: str, arm: int, board, config: dict | None = None, visible=None, words: dict | None = None,
              supply: bool = True, all_marks: tuple = ()) -> str:
     """The whole board as the arm sees it from its side: the drawing (far row on top, nearest at the bottom), what the
-    marks mean and, with ``supply``, what stands on the supply slots. With ``visible`` (ids of places and pieces), only
+    marks mean and, with ``supply``, what lies beside it: how the rack stands, what the supply slots hold. With ``visible`` (ids of places and pieces), only
     those: a place not in it is drawn '?', a piece not in it is left out. ``all_marks``: marks to explain even when
     none is on the board."""
     bk, b = book(scene, arm, config, words), as_board(scene, config, board)
     w = bk.w
     marks, used = _marks(bk, b, visible)
-    used += [m for m in all_marks if m not in used]
+    used |= set(all_marks)
     if bk.columns:
         n_rows = max(b.places[c].extra.get("rows", 6) for c in bk.columns)
         rows = ["      " + "   ".join(str(k + 1) for k in range(len(bk.columns)))]
@@ -288,7 +289,7 @@ def describe(scene: str, arm: int, board, config: dict | None = None, visible=No
             rows.append(f"  {r} " + " ".join(marks[bk.at[r, c]] for c in range(1, n_cols + 1)) + side)
         key = w["grid_key"]
     out = rows + [f"({key}; {_key(bk, b, used)})"]
-    if bk.columns:
+    if supply and bk.columns:
         out.append(w["rack_left_near" if bk.left_end_near else "rack_right_near"])
     if supply:
         seen = (lambda i: True) if visible is None else set(visible).__contains__
