@@ -146,3 +146,16 @@ def test_the_text_says_which_supply_slots_are_out_of_view(monkeypatch):
     assert {b.split(":")[0] for b in C.against_supplies(t, look, old, board)} == {"s4_2", "s2_3"}
     wrong = text.replace(f"cubes on {k['s4_1']}.", f"cubes on {k['s4_3']}.")
     assert {b.split(":")[0] for b in C.against_supplies(t, look, wrong, board)} == {"s4_1", "s4_3"}
+
+
+def test_the_shared_text_has_the_discs_of_the_rack(monkeypatch):
+    """``get_state`` says ``on: None`` for them."""
+    import json
+    from types import SimpleNamespace
+
+    state = {"pieces": [{"id": "X1", "on": None}, {"id": "O1", "on": "s2_1"}, {"id": "X2", "on": None}]}
+    monkeypatch.setattr(V, "where", lambda _: {"X1": "c4", "O1": "s2_1", "X2": None})
+    v = V.Views()
+    v.t = SimpleNamespace(get_state=lambda: state)
+    on = {p["id"]: p["on"] for p in json.loads(v.get_view(1, "world_text")["text"])["pieces"]}
+    assert on == {"X1": "c4", "O1": "s2_1", "X2": None}

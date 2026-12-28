@@ -374,7 +374,10 @@ class Views:
         if kind == "world_picture":
             return dict(out, picture=self.world_picture())
         if kind == "world_text":
-            return dict(out, text=json.dumps(self.t.get_state()))
+            state, at = self.t.get_state(), where(self.t)
+            for p in state["pieces"]:                       # get_state gives no place for a disc in the rack
+                p["on"] = p["on"] or at.get(p["id"])
+            return dict(out, text=json.dumps(state))
         stamp, last = self._last.get(arm, (None, None))
         if stamp != self._stamp():
             last = self.look(arm, drive)
