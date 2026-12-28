@@ -41,6 +41,10 @@ SIZES = {
     "ttt_pitch": {3: 0.110, 4: 0.085}, "cell_mark": {3: 0.102, 4: 0.077}, "board_rim": 0.012,
 }
 
+# Colours (S5c's asks, for a clear picture): nothing on the table has an arm's or a team's colour but the pieces.
+LOOK = {"floor": (0.85, 0.85, 0.86), "spot": (0.74, 0.74, 0.73), "target": (0.74, 0.60, 0.90), "slot": (0.80, 0.80, 0.79),
+        "rack": (0.78, 0.80, 0.82, 0.35), "rack_wall": (0.78, 0.80, 0.82, 0.12)}
+
 # Connect Four: discs of 36 mm, 18 thick, in a rack on the table's diagonal.
 C4 = {
     "cols": 7, "rows": 6,
@@ -79,17 +83,19 @@ def grid(n: int, pitch: float | None = None, center=(0.0, 0.0)):
 
 
 def corner_slots(pitch: float | None = None, inner: float | None = None):
-    """Supply slots: a 3 x 3 block in each table corner, split between the corner's two arms as on the SO-101's table
-    (9 slots an arm). Each arm's list starts with the slots its own camera sees with the board: the ones farthest in
-    front of it. Returns {arm: [(x, y), ...]}."""
-    from edwin_sim import layout as so
+    """Supply slots, 9 an arm, the same for the four seats: {arm: [(x, y), ...]}.
 
-    out = so.corner_slots(pitch or PITCH, inner or SLOT_INNER)
-    for a, sl in out.items():
-        d = np.array(ARM_DIRS[a])
-        side = np.array([-d[1], d[0]])
-        sl.sort(key=lambda p: (round(float(np.dot(p, d)), 3), abs(round(float(np.dot(p, side)), 3)),
-                               float(np.dot(p, side))))
+    Seen from an arm: a row of 7 along the board's near side (one on each side of the middle, then out to the corners;
+    the corner's own slot goes to the arm that has it on its left), then one more behind it at each end. The first five are the
+    ones its camera sees best together with the board (S5c), then the two nearest its middle, then the two behind."""
+    p, i = pitch or PITCH, inner or SLOT_INNER
+    row = [(-i, 0), (-i - p, 0), (i + p, 0), (-i - 2 * p, 0), (i + 2 * p, 0), (-i + p, 0), (i - p, 0),
+           (-i - 2 * p, p), (i + 2 * p, p)]                       # (to the arm's left (-) or right, behind the row)
+    out = {}
+    for a, d in ARM_DIRS.items():
+        d = np.array(d, float)                                    # from the centre to the arm
+        right = np.array([-d[1], d[0]])                           # the arm's right hand, facing the centre
+        out[a] = [tuple(float(x) for x in d * (i + back) + right * side) for side, back in row]
     return out
 
 

@@ -67,7 +67,7 @@ class Table:
         self.L = layout_of(self.robot)
         self.solids: dict = {}           # name -> the scene's fixed parts, for the Gen3 lite's planner
         self.path: dict | None = None    # the last move's joint path (Gen3 lite), as written to ``paths``
-        self.paths: str | None = None    # a folder: each move's joint path is written there
+        self.paths: str | None = os.environ.get("EDWIN_JOINT_PATHS")    # a folder: each move's joint path is written there
         self.world: World | None = None
         self.arms: dict[int, so101.Arm] = {}
         self.pieces: dict[str, Piece] = {}
@@ -92,7 +92,7 @@ class Table:
         sc = t.world.scene
         # table and risers
         names = t.world.names
-        e = sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=(0.32, 0.33, 0.35)))
+        e = sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=L.LOOK["floor"]))
         names[e.idx] = "floor"
         e = sc.add_entity(gs.morphs.Box(size=(L.TABLE_SIZE, L.TABLE_SIZE, L.TABLE_THICK), pos=(0, 0, -L.TABLE_THICK / 2),
                                         fixed=True), surface=gs.surfaces.Default(color=(0.86, 0.84, 0.80)))
