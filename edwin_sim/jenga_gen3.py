@@ -17,7 +17,8 @@ The blocks' heights differ a little, at random from the scene's seed, so the loo
     do_move(arm, block, "out")          # the arm pushes; it, or an arm on the far side, pulls
     do_move(arm, block, "top:<slot>")   # 0..2: completes the top layer, or starts a new one across it
     python -m edwin_sim.jenga_gen3 --paper           # every block, no physics: which arm can push, pull, lay down
-    python -m edwin_sim.jenga_gen3 --takes 0:24      # takes in physics, a fresh tower each time
+    python -m edwin_sim.jenga_gen3 --takes L10b:1,L7a:2 [--top] [--clip DIR]    # takes in physics, a fresh tower each
+    python -m edwin_sim.jenga_gen3 --still 30        # the tower alone: how far its blocks move by themselves
     python -m edwin_sim.jenga_gen3 --game            # one tower played for as long as it stands
 """
 
@@ -846,9 +847,137 @@ def paper(a):
             json.dump({"rows": rows, "top": top, "wall_s": round(time.time() - t0, 1)}, f, indent=1)
 
 
+class Clip:
+    """Frames of the scene while the sim runs, into one mp4: ``every`` steps of 10 ms between frames, played at 25 a second."""
+
+    def __init__(self, t, path, every=8, cam="scene"):
+        import imageio
+
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.t, self.cam, self.every, self.n, self.on = t, cam, every, 0, True
+        self.w = imageio.get_writer(path, fps=25, codec="libx264", quality=7, macro_block_size=8)
+        t.world.recorders.append(self.frame)
+
+    def frame(self, k):
+        if self.on and k % self.every == 0:
+            self.w.append_data(np.asarray(self.t.render(self.cam))[..., :3])
+            self.n += 1
+
+    def close(self):
+        self.t.world.recorders.remove(self.frame)
+        self.w.close()
+
+
+def look_at(t, pos, at, fov=30):
+    t.cams["scene"].set_pose(pos=tuple(pos), lookat=tuple(at))
+
+
+def build(a, cameras=False):
+    from edwin_sim.scene import Table
+
+    t0 = time.time()
+    t = Table.build(a.scene, robot="gen3_lite", seed=a.seed, cameras=cameras, scene_res=(1280, 960), **json.loads(a.config))
+    print(f"built in {time.time() - t0:.0f} s; tower {max(s.pos[2] + s.size[2] / 2 for s in blocks_now(t).values()) * 1000:.0f} mm high", flush=True)
+    return t
+
+
+def still(a):
+    """Check 2: the tower alone, arms at home."""
+    t = build(a, cameras=bool(a.clip))
+    if a.clip:
+        t.save("scene", os.path.join(a.clip, f"{a.scene}_{a.seed}_start.png"))
+    eye, curve = Eye(t), []
+    w0, s0 = time.time(), t.world.t
+    while len(curve) * 2 < a.still:
+        t.world.step(200)
+        m, k = eye.moved()
+        curve.append([round(m * 1000, 3), k])
+    out = {"scene": a.scene, "seed": a.seed, "still_s": a.still, "moved_mm": curve[-1][0], "block": curve[-1][1], "curve": curve,
+           "wall_per_sim_s": round((time.time() - w0) / ((t.world.t - s0) * t.world.dt), 2), "config": {k: v for k, v in jcfg(t).items()}}
+    if a.clip:
+        t.save("scene", os.path.join(a.clip, f"{a.scene}_{a.seed}_end.png"))
+    print(json.dumps(out), flush=True)
+    dump(a.out, out)
+
+
+def dump(path, d):
+    if path:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path + ".new", "w") as f:
+            json.dump(d, f, indent=1)
+        os.replace(path + ".new", path)
+
+
+def one_take(t, pid, arm, who, top=None):
+    """A take on the tower as it stands, and the block laid on top after it. A row for the results."""
+    w0 = time.time()
+    snap = Eye(t, (pid,))
+    b = blocks_now(t)[pid]
+    jcfg(t)["who"] = who
+    r = t.do_move(arm, pid, "out")
+    t.world.step(100)
+    m, k = snap.moved()
+    push, pull = r.get("push") or {}, r.get("pull") or {}
+    row = {"scene": t.name, "seed": jcfg(t)["block_seed"], "block": pid, "layer": t.pieces[pid].layer + 1, "slot": "abc"[t.pieces[pid].slot],
+           "height_off_mm": round((b.size[2] - jcfg(t)["h"]) * 1000, 3), "arm": arm, "who": who, "puller": r.get("puller"),
+           "out": bool(r["ok"]), "standing": bool(m <= FALL_TOL), "others_mm": round(m * 1000, 2), "most": k, "reason": r["reason"],
+           "push": {k_: v for k_, v in push.items() if k_ not in ("d", "moved", "ok")}, "pull": {k_: v for k_, v in pull.items() if k_ not in ("moved", "ok")},
+           "sim_s": r["sim_s"], "qd_seen": r.get("qd_seen"), "reach_deg": r.get("reach_deg"), "lag_rad": r.get("lag_rad"),
+           "puller_joints": r.get("puller_joints")}
+    if top is not None and row["out"] and row["standing"]:
+        slot, arms = top
+        snap = Eye(t, (pid,))
+        tried = []
+        for x in arms:
+            rt = t.do_move(x, pid, f"top:{slot}")
+            if rt["moved"]:
+                break
+            tried.append(rt["reason"])
+        t.world.step(100)
+        m, k = snap.moved()
+        row["top"] = {"arm": x, "slot": slot, "ok": bool(rt["ok"]), "reason": rt["reason"], "refused": tried, "standing": bool(m <= FALL_TOL),
+                      "others_mm": round(m * 1000, 2), "error_mm": round(1000 * rt["error_m"], 1) if rt.get("error_m") is not None else None,
+                      "by_stage": rt.get("others_mm"), "sim_s": rt["sim_s"], "qd_seen": rt.get("qd_seen"), "reach_deg": rt.get("reach_deg")}
+    row["wall_s"] = round(time.time() - w0, 1)
+    return row
+
+
+def takes(a):
+    """Checks 3 and 4: takes on a fresh tower each, "L10b:1" (block : arm that pushes), a top slot after it if asked."""
+    t = build(a, cameras=bool(a.clip))
+    rows = []
+    for i, item in enumerate(a.takes.split(",")):
+        pid, arm = item.split(":")
+        arm = int(arm)
+        reset_tower(t)
+        clip = Clip(t, os.path.join(a.clip, f"{t.name}_{jcfg(t)['block_seed']}_{pid}_arm{arm}.mp4"), a.every) if a.clip else None
+        top = None
+        if a.top:
+            order = [x for x in (3, 4, 1, 2)]
+            top = ((i + a.seed) % 3, order[i % 4:] + order[:i % 4])
+        try:
+            row = one_take(t, pid, arm, a.who, top)
+        except Exception as e:                        # the solver gave up: say so, and leave
+            row = {"block": pid, "arm": arm, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+        finally:
+            if clip:
+                clip.close()
+        rows.append(row)
+        print(json.dumps(row), flush=True)
+        dump(a.out, {"config": jcfg(t), "rows": rows})
+        if "error" in row:
+            raise SystemExit(4)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--paper", action="store_true")
+    ap.add_argument("--still", type=float, default=None)
+    ap.add_argument("--takes", default=None)
+    ap.add_argument("--who", default="two", help="two: another arm pulls; alone: the arm that pushed does it all")
+    ap.add_argument("--top", action="store_true", help="and lay the block on top")
+    ap.add_argument("--clip", default=None, help="a folder for the clips")
+    ap.add_argument("--every", type=int, default=8)
     ap.add_argument("--scene", default="jenga")
     ap.add_argument("--config", default="{}")
     ap.add_argument("--seed", type=int, default=0)
@@ -858,6 +987,10 @@ def main():
     a = ap.parse_args()
     if a.paper:
         paper(a)
+    if a.still:
+        still(a)
+    if a.takes:
+        takes(a)
 
 
 if __name__ == "__main__":

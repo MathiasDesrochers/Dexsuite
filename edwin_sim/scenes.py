@@ -243,9 +243,9 @@ JENGA = {"l": 0.076, "w": 0.025, "h": 0.020, "layers": 6, "gap": 0.0005, "yaw_de
 # blocks' heights differ (standard deviation, m), drawn from the seed; ``friction``: wood on wood; ``settle``: s, the
 # blocks find their seats before anything is played.
 JENGA_GEN3 = {"l": 0.075, "w": 0.025, "h": 0.015, "layers": 18, "gap": 0.0004, "yaw_deg": 45.0, "stand": 0.0,
-              "lean": 0.003, "lean_dir_deg": 0.0, "spread": 0.0001, "friction": 0.35, "settle": 8.0}
+              "lean": 0.003, "lean_dir_deg": 0.0, "spread": 0.0001, "friction": 0.35, "settle": 2.0}
 # A tall tower of loose blocks needs finer contacts than the other scenes, or it creeps and falls by itself.
-JENGA_GEN3_WORLD = {"precision": "64", "box_box_detection": True, "iterations": 100}
+JENGA_GEN3_WORLD = {"precision": "64", "box_box_detection": True, "iterations": 50}
 JENGA_GEN3_IMPEDANCE = 0.999
 
 
