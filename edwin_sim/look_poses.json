@@ -1,5 +1,13 @@
 {
   "what": "The look pose of each game, as joint angles in rad, the same for the four arms (edwin_sim/armview.py). A scene's name, or * for the scenes not named.",
-  "so_101": {"*": [0.0, -1.5, 1.1, 1.6, -1.5708]},
+  "gen3_lite": {
+    "tictactoe": [0.392, 1.1662, 1.755, 1.2997, 1.8404, 1.7927],
+    "tictactoe4": [0.3721, 0.8568, 1.1989, 1.301, 2.1618, 1.7182],
+    "shape": [0.3721, 0.8568, 1.1989, 1.301, 2.1618, 1.7182],
+    "connect4": [0.1911, 1.1821, 1.2262, 1.3853, 2.1383, 1.5808]
+  },
+  "so_101": {
+    "*": [0.0, -1.5, 1.1, 1.6, -1.5708]
+  },
   "so_101_note": "MADE UP: the SO-101 has no camera. Only to build the code on scenes that exist; publish nothing from it."
 }
