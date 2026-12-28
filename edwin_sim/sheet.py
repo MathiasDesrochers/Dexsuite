@@ -125,7 +125,11 @@ def moment(log: str, after: int):
     moves = list(setup.get("setup_moves", [])) + [r["move"] for r in turns]
     board = {m["piece"]: m["to"] for m in moves[:len(moves) - len(turns) + after]}
     nxt = f", then it's arm {turns[after]['arm']}'s turn" if after < len(turns) else ": the end"
-    return setup["scene"], setup["scene_config"], board, f"A scripted game after {after} moves{nxt}."
+    more = {"connect4": " The rack's two clear walls aren't drawn."}.get(setup["scene"], "")
+    if setup["game"] == "team_build":
+        who = " and ".join(str(a) for a in sorted(int(a) for a in setup["agents"]))
+        more = f" Arms {who} are one team. Violet: the two shapes they may build."
+    return setup["scene"], setup["scene_config"], board, f"A scripted game after {after} moves{nxt}.{more}"
 
 
 def main():
