@@ -48,10 +48,15 @@ class SelfCheck:
                 g.contype, g.conaffinity, g.group = 1, 1, 3
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
+        self._one = threading.Lock()                  # several arms, several threads, one model
         self.adr = [self.m.jnt_qposadr[mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_JOINT, n)] for n in model.JOINTS]
 
     def hits(self, q, grip: float = 0.0) -> list[str]:
         """What touches what in the pose ``q`` (rad), the gripper at ``grip`` (0 open, 1 closed). Empty: nothing."""
+        with self._one:
+            return self._hits(q, grip)
+
+    def _hits(self, q, grip) -> list[str]:
         mj, m, d = self.mj, self.m, self.d
         shape.set_fingers(m, d, shape.OPEN + float(np.clip(grip, 0, 1)) * (shape.CLOSED - shape.OPEN))
         for a, v in zip(self.adr, q):
