@@ -1,0 +1,10 @@
+# For Python 3.11, in an environment of its own: Kinova's API needs this old protobuf, and other packages upgrade it.
+# Then Kinova's API itself, without its own pins (protobuf 3.5.1 doesn't run on Python 3.10 or later):
+#   pip install --no-deps kortex_api-2.3.0.post34-py3-none-any.whl
+# from https://artifactory.kinovaapps.com/artifactory/generic-public/kortex/API/2.3.0/
+#   sha256 1cffd7ca2afe4dfbe71bc9c22379c69a8d04ff197676a6902aee06a191868805
+protobuf==3.20.3
+deprecated==1.2.7
+numpy
+mujoco==3.3.7
+pytest
