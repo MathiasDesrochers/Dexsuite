@@ -155,8 +155,9 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
     for s in (-1, 1):   # the two walls, see-through
         p = n * s * (c["gap"] / 2 + c["wall_t"] / 2)
         t.solid(f"the rack's wall {s}", (width, c["wall_t"], height), (p[0], p[1], height / 2), ang)
+        # alpha 0: not drawn. A see-through wall hides the see-through dividers behind it, not the same ones from each seat
         sc.add_entity(gs.morphs.Box(size=(width, c["wall_t"], height), pos=(p[0], p[1], height / 2), euler=(0, 0, ang),
-                                    fixed=True), surface=gs.surfaces.Default(color=wall))
+                                    fixed=True, visualization=wall[3] > 0), surface=gs.surfaces.Default(color=wall))
     for i in range(c["cols"] + 1):
         p = u * ((i - c["cols"] / 2.0) * pitch)
         t.solid(f"the rack's divider {i}", (c["sep"], c["gap"], height), (p[0], p[1], height / 2), ang)

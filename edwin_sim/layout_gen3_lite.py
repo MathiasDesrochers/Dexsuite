@@ -43,7 +43,7 @@ SIZES = {
 
 # Colours (S5c's asks, for a clear picture): nothing on the table has an arm's or a team's colour but the pieces.
 LOOK = {"floor": (0.85, 0.85, 0.86), "spot": (0.74, 0.74, 0.73), "target": (0.74, 0.60, 0.90), "slot": (0.80, 0.80, 0.79),
-        "rack": (0.78, 0.80, 0.82, 0.35), "rack_wall": (0.78, 0.80, 0.82, 0.12)}
+        "rack": (0.62, 0.65, 0.68, 0.45), "rack_wall": (0.78, 0.80, 0.82, 0.0)}
 
 # Connect Four: discs of 36 mm, 18 thick, in a rack on the table's diagonal.
 C4 = {
