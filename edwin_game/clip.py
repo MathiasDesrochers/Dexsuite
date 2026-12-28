@@ -445,7 +445,7 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
     from PIL import Image
 
     from edwin_game.sim import SimMirror
-    from edwin_sim.armview import Views, to_pixels
+    from edwin_sim.armview import Views, disc_in_cell, to_pixels, where
     from edwin_sim.robots import robot_of
     from edwin_sim.showcase import parse_view
 
@@ -479,9 +479,14 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
             name = f"turn_{r['turn']:02d}_arm{m['arm']}.png"
             Image.fromarray(look.rgb).save(os.path.join(folder, name))
             pl = sim.tab.places[m["to"]]
-            uv, _ = to_pixels(look.T, [[*pl.xy, pl.z], [pl.xy[0] + 0.02, pl.xy[1], pl.z], [pl.xy[0], pl.xy[1] + 0.02, pl.z]])
             w, h = look.rgb.shape[1], look.rgb.shape[0]
-            wide = float(np.linalg.norm(uv[1:] - uv[0], axis=1).max()) / w
+            if pl.kind == "column":                                         # the ring goes where the disc will lie
+                ring, _ = to_pixels(look.T, disc_in_cell(sim.tab, pl.id, list(where(sim.tab).values()).count(pl.id)))
+                uv = [ring.mean(0)]
+                wide = float(np.linalg.norm(ring - uv[0], axis=1).max()) / w
+            else:
+                uv, _ = to_pixels(look.T, [[*pl.xy, pl.z], [pl.xy[0] + 0.02, pl.xy[1], pl.z], [pl.xy[0], pl.xy[1] + 0.02, pl.z]])
+                wide = float(np.linalg.norm(uv[1:] - uv[0], axis=1).max()) / w
             sim.marks.append({"key": f"look:{r['turn']}", "from": start, "to": sim.n_frames, "shot": shot[0],
                               "own": name, "look_s": look.seconds,
                               "pick": [round(float(uv[0][0]) / w, 4), round(float(uv[0][1]) / h, 4), round(1.3 * wide, 4)]})

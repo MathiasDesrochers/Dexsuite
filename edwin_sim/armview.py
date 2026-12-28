@@ -154,6 +154,17 @@ def rack_cells(t, eye, n=5):
     return out
 
 
+def disc_in_cell(t, place, k):
+    """The outline points of a disc in row ``k`` (0 = bottom) of a column of the rack."""
+    g = t.config["c4"]
+    a = math.radians(g["angle_deg"])
+    u, v = np.array([math.cos(a), math.sin(a), 0.0]), np.array([-math.sin(a), math.cos(a), 0.0])
+    w = np.linspace(0, 2 * math.pi, 32, endpoint=False)[:, None]
+    mid, r = np.r_[t.places[place].xy, g["base_h"] + (k + 0.5) * g["disc_d"]], g["disc_d"] / 2
+    ring = mid + r * (np.cos(w) * u + np.sin(w) * np.array([0.0, 0.0, 1.0]))
+    return np.concatenate([ring + s * g["disc_t"] / 2 * v for s in (-1, 1)])
+
+
 # ====================================================================== the cameras
 class Look:
     """One picture and what it shows."""

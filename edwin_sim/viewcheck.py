@@ -123,17 +123,6 @@ def read_text(text: str, scene: str, arm: int, config: dict, cols: int, rack: bo
     return out
 
 
-def disc_in_cell(t, place, k):
-    """The outline points of a disc in row ``k`` (0 = bottom) of a column of the rack."""
-    g = t.config["c4"]
-    a = math.radians(g["angle_deg"])
-    u, v = np.array([math.cos(a), math.sin(a), 0.0]), np.array([-math.sin(a), math.cos(a), 0.0])
-    w = np.linspace(0, 2 * math.pi, 32, endpoint=False)[:, None]
-    mid, r = np.r_[t.places[place].xy, g["base_h"] + (k + 0.5) * g["disc_d"]], g["disc_d"] / 2
-    ring = mid + r * (np.cos(w) * u + np.sin(w) * np.array([0.0, 0.0, 1.0]))
-    return np.concatenate([ring + s * g["disc_t"] / 2 * v for s in (-1, 1)])
-
-
 def elsewhere(t, look):
     """The picture's pixels inside the outline of any piece (a piece in the looked-at cell is reported before)."""
     import cv2
@@ -173,7 +162,7 @@ def against_colours(t, look, text, board) -> list:
         if mark in ".#":
             if pid is not None:
                 bad.append(f"{place}.{k}: the text says empty, but {pid} stands there")
-            uv, _ = V.to_pixels(look.T, disc_in_cell(t, place, k) if rack else V.footprint(t, t.places[place]))
+            uv, _ = V.to_pixels(look.T, V.disc_in_cell(t, place, k) if rack else V.footprint(t, t.places[place]))
             if share_in(any_hue & ~taken if rack else any_hue, uv) > 0.5:
                 bad.append(f"{place}.{k}: the text says empty, the picture shows a piece's colour")
             continue
