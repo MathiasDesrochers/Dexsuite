@@ -32,7 +32,7 @@ class Connect4(Game):
         self.max_turns = int(self.settings["max_turns"] or COLS * ROWS)
 
     def scene_config(self) -> dict:
-        return {"discs_per_arm": int(self.settings["discs_per_arm"]), "teams": self.teams}
+        return {"discs_per_arm": int(self.settings["discs_per_arm"]), "teams": self.teams, **self.robot_config()}
 
     def place_start(self):
         moves, nxt = [], {t: 0 for t in self.teams}

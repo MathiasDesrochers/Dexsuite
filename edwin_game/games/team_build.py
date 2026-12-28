@@ -59,7 +59,7 @@ class TeamBuild(Game):
     # ------------------------------------------------------------------ setup
     def prepare(self):
         s = self.settings
-        reach_t = stand_in("shape", {"cubes_per_arm": s["cubes_per_arm"]})
+        reach_t = stand_in("shape", {"cubes_per_arm": s["cubes_per_arm"], **self.robot_config()})
         team_arms = sorted(set(self.order))
         blocked = list(s["blocked"])
         if s["plans"]:
@@ -113,7 +113,7 @@ class TeamBuild(Game):
 
     def scene_config(self) -> dict:
         return {"blocked": self.blocked, "target": sorted({c for p in self._plans for c in p}, key=natural),
-                "cubes_per_arm": self.settings["cubes_per_arm"], "colors": "per_arm"}
+                "cubes_per_arm": self.settings["cubes_per_arm"], "colors": "per_arm", **self.robot_config()}
 
     # ------------------------------------------------------------------ plans
     def plans(self) -> dict:

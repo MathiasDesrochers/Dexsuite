@@ -67,6 +67,10 @@ class Game:
     def scene_config(self) -> dict:
         raise NotImplementedError
 
+    def robot_config(self) -> dict:
+        """The ``robot`` setting for the scene's config; nothing when it isn't set (the SO-101, as before)."""
+        return {"robot": self.settings["robot"]} if self.settings.get("robot") else {}
+
     def place_start(self) -> list[Move]:
         return []
 

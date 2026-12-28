@@ -1,0 +1,21 @@
+{
+  "what": "The Intel RealSense D435i and its printed collar on a Kinova Gen3 lite's gripper, the same on the four arms. The only place these numbers are written: read it through edwin_sim/gen3lite_camera.py.",
+  "source": "STAND-IN, 28 Dec 2026, until the collar's part card has the real numbers",
+  "frame": "Kinova's gripper_base_link: origin at the last joint, on its axis; z toward the fingertips (the gripper's centre at z = 130); y along the fingers' opening; x out of a broad side. mm, degrees, grams.",
+  "lens_mm": [90, 0, 30],
+  "tilt_deg": 20,
+  "tilt_is": "the view starts along +z and turns by tilt_deg toward the fingers (toward -x); the picture's wide side is along y",
+  "camera": {
+    "size_mm": {"wide": 90, "high": 25, "deep": 25},
+    "lens_off_middle_mm": 32.5,
+    "bar_goes_toward_y": 1,
+    "bar_note": "the colour lens is 32.5 off the middle of the bar (D435i card) and sits on its front face; which side the long end goes (+y or -y) is a guess until the collar is designed",
+    "mass_g": 75
+  },
+  "collar": {
+    "ring_r_mm": 41, "ring_z_mm": [2, 35],
+    "arm_x_mm": [38, 80], "arm_y_mm": [-15, 15], "arm_z_mm": [5, 30],
+    "note": "a ring on the round barrel (65.4 across) and a short arm to the camera: guesses, no design yet",
+    "mass_g": 70
+  }
+}

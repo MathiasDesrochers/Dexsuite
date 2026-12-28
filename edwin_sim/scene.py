@@ -20,6 +20,7 @@ import numpy as np
 
 from edwin_sim import layout as L
 from edwin_sim import so101
+from edwin_sim.robots import reach_path, robot_of
 from edwin_sim.world import World
 
 PLACE_TOL = 0.005     # m: a placed piece more than this off its target (in the table plane) makes ok false
@@ -61,6 +62,7 @@ class Table:
     def __init__(self, name: str, config: dict):
         self.name = name
         self.config = config
+        self.robot = robot_of(config)    # "so_101" (default) or "gen3_lite"
         self.world: World | None = None
         self.arms: dict[int, so101.Arm] = {}
         self.pieces: dict[str, Piece] = {}
@@ -73,10 +75,14 @@ class Table:
     # ------------------------------------------------------------------ build
     @classmethod
     def build(cls, name: str, seed: int = 0, cameras: bool = True, scene_res=(1280, 960), cam_res=(1280, 720),
-              **config):
+              before_build=None, **config):
+        """``before_build``: a function f(table, gs, scene) called just before the scene is built, to add cameras or
+        anything else to it. ``config``: the scene's own settings, ``robot`` among them."""
         from edwin_sim import scenes
 
         t = cls(name, config)
+        if t.robot != "so_101":
+            raise NotImplementedError(f"{t.robot} can't be built yet")
         t.world = World(seed=seed)
         gs = t.world.gs
         sc = t.world.scene
@@ -116,6 +122,8 @@ class Table:
             for cn, c in L.SCENE_CAMERAS.items():
                 t.cams[cn] = sc.add_camera(res=cam_res, pos=c["pos"], lookat=c["lookat"], fov=L.CAM_FOV_V, GUI=False,
                                            near=0.05, far=4.0)
+        if before_build is not None:
+            before_build(t, gs, sc)
         sc.build()
         for a, e in ents.items():
             bp, by = L.arm_base_pose(a)
@@ -150,7 +158,7 @@ class Table:
         self.world.step(settle)
 
     def _load_reach(self):
-        path = os.path.join(os.path.dirname(__file__), "reach", f"{self.name}.json")
+        path = reach_path(self.robot, self.name)
         if os.path.exists(path):
             d = json.load(open(path))
             self.reach = {(int(r["arm"]), r["place"]): bool(r["reachable"]) for r in d["rows"]}

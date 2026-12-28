@@ -59,7 +59,8 @@ class TicTacToe(Game):
         return out
 
     def scene_config(self) -> dict:
-        return {"blocked": self.blocked, "pieces_per_arm": self.pieces_per_arm, "teams": self.teams}
+        return {"blocked": self.blocked, "pieces_per_arm": self.pieces_per_arm, "teams": self.teams,
+                **self.robot_config()}
 
     def place_start(self):
         moves, nxt = [], {t: 0 for t in self.teams}
