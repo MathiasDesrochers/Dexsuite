@@ -177,6 +177,7 @@ def main():
     ap.add_argument("--boards", type=int, default=50)
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--config", default="{}")
+    ap.add_argument("--robot", default="gen3_lite")
     ap.add_argument("--out", required=True)
     ap.add_argument("--pictures", default=None, help="a folder for the first board's pictures and texts")
     ap.add_argument("--drive", action="store_true", help="also time the four real looks")
@@ -189,7 +190,7 @@ def main():
 
     t0 = time.time()
     views = V.Views()
-    t = Table.build(a.scene, before_build=views.before_build, **json.loads(a.config))
+    t = Table.build(a.scene, robot=a.robot, before_build=views.before_build, **json.loads(a.config))
     print(f"built, {time.time() - t0:.0f} s", flush=True)
     res = {"scene": a.scene, "robot": views.robot, "config": a.config, "boards": a.boards, "pictures": 4 * a.boards,
            "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {}}
@@ -239,7 +240,7 @@ def main():
     if a.drive:
         t.reset()
         res["look_seconds"] = {str(n): views.look(n).seconds for n in t.arms}
-        res["touching_after"] = {str(n): arm.touching() for n, arm in t.arms.items()}
+        res["touching_after"] = {str(n): t.world.touching(arm.ent) for n, arm in t.arms.items()}
     size = np.array([v[2] for v in res["board_px"].values()])
     res["seats_differ_pct"] = round(100 * float(size.max() / size.min() - 1), 2)
     seen = np.array([x[1:] for x in res.pop("others_supply_seen")], float)

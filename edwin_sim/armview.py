@@ -209,6 +209,25 @@ class Views:
         out[: len(q)] = q
         return out
 
+    def _ways(self, arm: int, q):
+        """The Gen3 lite's way to its look pose and back, timed inside Kinova's limits: (there, back). It goes around
+        the pieces and the other arms; the gripper stays closed."""
+        from edwin_sim.moves_gen3 import around
+
+        a, pl = self.t.arms[arm], self.t.arms[arm].planner
+        pl.hold(None)
+        pl.set_pieces(around(self.t, None))
+        path, why = pl.connect(a.home, q, a.g)
+        if path is None:
+            raise RuntimeError(f"arm {arm} can't get to its look pose: {why}")
+        out = []
+        for p in (path, path[::-1]):
+            tr, why = pl.timed([p], a.g)
+            if tr is None:
+                raise RuntimeError(f"arm {arm}'s way to its look pose: {why}")
+            out.append(tr)
+        return out
+
     # ------------------------------------------------------------------ the picture
     def look(self, arm: int, drive: bool = True, on_shot=None) -> Look:
         """The arm goes to its look pose, takes its picture and comes back home. ``drive=False``: the picture only, the
@@ -216,7 +235,17 @@ class Views:
         the moment of the picture."""
         a = self.t.arms[arm]
         q, t0 = self.look_q(arm), self.t.world.t
-        if drive:
+        if drive and self.robot != "so_101":
+            there, back = self._ways(arm, q)
+            for tr, shoot in ((there, True), (back, False)):
+                ok, why = a.run(tr)
+                if not ok:
+                    raise RuntimeError(f"arm {arm} on its way {'to' if shoot else 'back from'} its look pose: {why}")
+                if shoot:
+                    shot = self._shoot(arm)
+                    if on_shot:
+                        on_shot(shot)
+        elif drive:
             hit = a.hits(q)
             if hit:
                 raise RuntimeError(f"arm {arm}'s look pose touches {', '.join(hit)}")
@@ -227,7 +256,9 @@ class Views:
             a.go_home()
         else:
             was = a.ent.get_dofs_position().cpu().numpy().copy()
-            a.ent.set_dofs_position(q)
+            put = was.copy()
+            put[a.ja if self.robot != "so_101" else slice(len(q))] = q
+            a.ent.set_dofs_position(put)
             shot = self._shoot(arm)
             a.ent.set_dofs_position(was)
         shot.seconds = round((self.t.world.t - t0) * self.t.world.dt, 2)
@@ -347,9 +378,7 @@ class Views:
 
 
 def table_size(t) -> float:
-    from edwin_sim import layout
-
-    return float(getattr(getattr(t, "layout", None) or layout, "TABLE_SIZE"))
+    return float(t.L.TABLE_SIZE)
 
 
 def _np(x):

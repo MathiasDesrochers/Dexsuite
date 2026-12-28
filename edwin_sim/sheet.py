@@ -91,9 +91,7 @@ def paragraph(d, at, text, f, width, fill):
 
 def arm_colours(t) -> dict:
     """{arm: (colour name, rgb)}: the colour of that arm's own pieces."""
-    from edwin_sim import layout as L
-
-    out = {}
+    L, out = t.L, {}
     for a in t.arms:
         c = next((p.color for p in t.pieces.values() if p.owner == a), None)
         if c is None:                                      # Jenga: nobody owns a block
@@ -119,6 +117,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="a random board")
     ap.add_argument("--board", default=None, help="this board instead: {piece: place}, a column from the bottom up")
     ap.add_argument("--config", default="{}")
+    ap.add_argument("--robot", default="gen3_lite")
     ap.add_argument("--note", default="")
     ap.add_argument("--single", action="store_true", help="also save the five pictures alone, full size")
     a = ap.parse_args()
@@ -129,7 +128,7 @@ def main():
     from edwin_sim.viewcheck import put, random_board
 
     v = Views()
-    t = Table.build(a.scene, before_build=v.before_build, **json.loads(a.config))
+    t = Table.build(a.scene, robot=a.robot, before_build=v.before_build, **json.loads(a.config))
     put(t, json.loads(a.board) if a.board else random_board(t, a.seed))
     im = sheet(v, note=a.note)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

@@ -32,7 +32,8 @@ from edwin_game.measure import read_log
 PANEL_H = 216                       # px under a 1280-wide video
 FILM = {"size": (1920, 1080), "video": (1280, 832), "every": 12, "fps": 25}      # the layout with the arm's own view
 LOOK_HOLD_S = 1.0                   # the clip stands still this long on a new picture
-FILM_VIEWS = {"so_101": {"connect4": "rack", "*": "show"}}          # {robot: {scene: view}}, as edwin_sim.showcase's
+FILM_VIEWS = {"so_101": {"connect4": "rack", "*": "show"},          # {robot: {scene: view}}, as edwin_sim.showcase's
+              "gen3_lite": {"connect4": "0.80,-0.80,1.25,0,0,0.08", "*": "0.45,-0.95,1.35,0,0,0.06"}}
 INTRO_S, NO_MOVE_S, END_S = 2.5, 2.0, 3.5
 BG, INK, GREY = (18, 20, 24), (245, 245, 245), (165, 170, 180)
 FONTS = {
