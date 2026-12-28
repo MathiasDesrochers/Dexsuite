@@ -171,7 +171,7 @@ class Arm:
         from kortex_api.SessionManager import SessionManager
         from kortex_api.TCPTransport import TCPTransport
 
-        _quiet_kortex_threads(self)
+        _quiet_kortex(self)
         try:
             socket.create_connection((self.ip, self.port), timeout=3.0).close()
         except OSError as e:
@@ -275,10 +275,13 @@ class Arm:
         except KServerException as e:
             raise ArmError(f"the arm refused {f.__name__}: {e}".strip()) from e
         except (OSError, KClientException) as e:
+            if isinstance(e, OSError):               # broken for good: Kinova's receiving thread would spin on it
+                self.link = False
+                self._transport.event.set()
             raise LinkLost(f"the link to the arm broke ({f.__name__}: {e})") from e
 
     def log(self, kind: str, **kw):
-        if self._log:
+        if self._log and not self._log.closed:
             self._log.write(json.dumps({"t": round(time.time(), 3), "what": kind, **kw}, default=_plain) + "\n")
 
     def _need_go(self, what: str):
@@ -369,8 +372,10 @@ class Arm:
             self.guards.require(Path(t, send.at(t), p.name), now, grip, send)
         return fine, send
 
-    def follow(self, p: Path, speed: float = 1.0, what: str = "", stop_after: float | None = None) -> Report:
-        """Follow a joint path, slowly, watched all the way. ``stop_after``: stop on purpose after that many seconds."""
+    def follow(self, p: Path, speed: float = 1.0, what: str = "", stop_after: float | None = None,
+               quick: bool = False) -> Report:
+        """Follow a joint path, slowly, watched all the way. ``stop_after``: stop on purpose after that many seconds
+        (``quick``: with the emergency stop)."""
         what = what or p.name or "path"
         s = self.read()
         self._ready(s)
@@ -395,7 +400,7 @@ class Arm:
             self._watch(fine, rep, low, stop_after)
         except BaseException as e:
             self.log("trouble", error=repr(e))
-            self._halt(str(e) or type(e).__name__, quick=not isinstance(e, _OnPurpose))
+            self._halt(str(e) or type(e).__name__, quick=quick or not isinstance(e, _OnPurpose))
             if isinstance(e, _OnPurpose):
                 rep.sent = True
                 return rep
@@ -422,7 +427,7 @@ class Arm:
             if d > OFF_PATH:
                 raise ArmError(f"it's {d / DEG:.1f} deg off its path")
             h = float(self.guards.lowest(s.q)[0][0])
-            if h < min(low, self.guards.margin) - TOO_LOW:
+            if h < low - TOO_LOW or h < min(low - 0.002, 0.003):
                 raise ArmError(f"it's too low: {1000 * h:.0f} mm above the table")
             ended = [e for e in self._events if e[0] in ("END", "ABORT")]
             if ended and ended[-1][0] == "ABORT":
@@ -537,7 +542,8 @@ class Arm:
             self.say(f"note: this arm's {name} is {off / DEG:.0f} deg from Kinova's usual one; going to the arm's own")
         return self.go_to(q, speed, f"to {name}")
 
-    def joint(self, number: int, degrees: float, speed: float = 1.0, stop_after: float | None = None) -> Report:
+    def joint(self, number: int, degrees: float, speed: float = 1.0, stop_after: float | None = None,
+              quick: bool = False) -> Report:
         """Turn one joint by a few degrees from where it is."""
         if number not in range(1, 7):
             raise Refused(f"joints go from 1 to 6, not {number}")
@@ -545,7 +551,7 @@ class Arm:
         to = q.copy()
         to[number - 1] += degrees * DEG
         what = f"joint {number} by {degrees:+.0f} deg"
-        return self.follow(line(q, to, what), speed, what, stop_after)
+        return self.follow(line(q, to, what), speed, what, stop_after, quick)
 
     def gripper(self, ratio: float, wait: float = 6.0) -> dict:
         """Open (0) to closed (1). Returns where it stopped, and if it holds something: it stopped before it was asked to."""
@@ -612,11 +618,13 @@ class Arm:
         self.log("tool", kg=new.tool_mass, at=c)
         self.say(f"the arm now counts {1000 * new.tool_mass:.0f} g on its hand (it had {1000 * m0:.0f})")
 
-    def table_zone(self, radius: float = 0.9):
-        """A zone in the arm itself that its hand can't enter: the table's top. Taken away on closing.
+    def table_zone(self, height: float = 0.025, radius: float = 0.9, keep: bool = False):
+        """A zone in the arm itself that its hand can't enter: a disc ``height`` m over the table. Taken away on closing,
+        unless ``keep``: then it stays, for somebody who drives the arm with the pad, until ``drop_zones``.
 
         It only works when the arm is driven in straight lines (the Xbox pad, Kinova's web page), not in the joint
-        moves above: those have ``guards.py``. The arm watches the gripper's centre, about 3 cm above the fingertips."""
+        moves above: those have ``guards.py``. The arm watches the gripper's centre, 28 mm above the closed fingertips:
+        at 25 mm these can touch the table and press on it by about 3 mm, no more."""
         from kortex_api.autogen.messages import Base_pb2 as B
 
         self._need_go("setting the table's zone")
@@ -628,20 +636,27 @@ class Arm:
         z.name, z.is_enabled = ZONE_NAME, True
         z.shape.shape_type = B.CYLINDER              # a disc: the one shape whose origin can't be read two ways
         z.shape.origin.x, z.shape.origin.y = 0.0, 0.0
-        z.shape.origin.z = float(fl.point @ fl.up / fl.up[2])
+        z.shape.origin.z = float(fl.point @ fl.up / fl.up[2]) + height
         z.shape.dimensions.extend([radius, 0.0])
         z.shape.orientation.row1.column1 = z.shape.orientation.row2.column2 = z.shape.orientation.row3.column3 = 1.0
         h = self._ask(self.base.CreateProtectionZone, z, wait=3.0)
-        self._undo.append(("the table's zone", lambda: self._ask(self.base.DeleteProtectionZone, h, wait=3.0)))
+        if not keep:
+            self._undo.append(("the table's zone", lambda: self._ask(self.base.DeleteProtectionZone, h, wait=3.0)))
         self.log("zone", z=z.shape.origin.z, radius=radius)
-        self.say(f"the arm's own table zone is on, {1000 * z.shape.origin.z:.0f} mm from the base's underside")
+        self.say(f"the arm's own table zone is on: driven with the pad, the gripper's centre stays over "
+                 f"{1000 * z.shape.origin.z:.0f} mm from the base's underside" + (", until 'zone off'" if keep else ""))
 
-    def drop_zones(self):
-        """Take away a table zone a crashed run of ours left behind. Never touches anybody else's zones."""
-        for z in self._ask(self.base.ReadAllProtectionZones).protection_zones:
-            if z.name == ZONE_NAME:
-                self._need_go("removing our old table zone")
-                self._ask(self.base.DeleteProtectionZone, z.handle, wait=3.0)
+    def zone_left(self) -> list:
+        """Our own table zones in the arm. Anybody else's are never looked at nor touched."""
+        return [z for z in self._ask(self.base.ReadAllProtectionZones).protection_zones if z.name == ZONE_NAME]
+
+    def drop_zones(self) -> int:
+        """Take away our table zone, also one a crashed run left behind. Returns how many."""
+        ours = self.zone_left()
+        for z in ours:
+            self._need_go("removing our old table zone")
+            self._ask(self.base.DeleteProtectionZone, z.handle, wait=3.0)
+        return len(ours)
 
     def _undo_file(self, name: str, value: dict) -> dict:
         """The setting as it was before we ever touched it: kept in a file, so a crash can't make us lose it."""
@@ -761,8 +776,21 @@ def _term_as_ctrl_c():
     return signal.signal(signal.SIGTERM, term)
 
 
-def _quiet_kortex_threads(arm: "Arm"):
-    """Kinova's two helper threads end with a long trace when the link breaks: write it in the log instead."""
+def _quiet_kortex(arm: "Arm"):
+    """When the link breaks, Kinova's library prints without end and its two helper threads finish with a long trace,
+    over our own warning. All of it goes in the log instead, each thing once."""
+    from kortex_api import RouterClient, SessionManager, TCPTransport
+
+    last = [None]
+
+    def tell(*a, **_):
+        text = " ".join(str(x) for x in a)
+        if text != last[0]:
+            last[0] = text
+            arm.log("kortex", text=text)
+
+    for m in (RouterClient, SessionManager, TCPTransport):
+        m.print = tell
     if getattr(threading.excepthook, "_edwin", False):
         return
     old = threading.excepthook

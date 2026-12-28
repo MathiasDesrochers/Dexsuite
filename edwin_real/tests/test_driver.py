@@ -136,7 +136,7 @@ def test_a_stop_in_the_middle_of_a_path(arm_on):
         assert r.sent and 5 < q[0] < 55, q
         assert "Stop" in s.calls and not s.faults and arm.last_stop["how"] == "stop"
         time.sleep(0.3)
-        assert np.allclose(s.q, q), "it still moves"
+        assert np.allclose(s.q, q, atol=0.05), "it still moves"        # still: under 0.5 deg/s, so a hair may be left
     assert s.sessions_closed == 1
 
 
@@ -211,19 +211,54 @@ def test_somebody_else_is_driving(arm_on):
             arm.home()
 
 
+def test_the_stop_test_with_the_emergency_stop(arm_on):
+    with arm_on(q=M.HOME, rate=3) as (s, arm):
+        arm.joint(1, 60, stop_after=0.5, quick=True)
+        assert arm.last_stop["how"] == "quick stop" and "Stop" not in s.calls and s.path is None and arm.read().faults
+
+
+def test_stop_from_another_terminal(arm_on, make_guards):
+    """A second program can stop what the first one started; the first one says it was stopped."""
+    with arm_on(q=M.HOME, rate=2) as (s, arm):
+        def other():
+            with Arm(s.ip, ("a", "b"), make_guards(), port=s.port, say=lambda *_: None) as b:
+                b.stop()
+
+        on_the_way(s, other)
+        with pytest.raises(ArmError, match="gave up|before the end"):
+            arm.joint(1, 60)
+        assert s.path is None and not s.slowing
+
+
+def test_the_zone_can_stay_for_the_pad(arm_on, make_guards):
+    with arm_on() as (s, arm):
+        arm.table_zone(keep=True)
+        arm.table_zone(0.015, keep=True)                  # again: the old one goes
+        assert len(s.zones) == 1 and len(arm.zone_left()) == 1
+        arm.close()
+        assert len(s.zones) == 1
+        with Arm(s.ip, ("a", "b"), make_guards(), go=True, port=s.port, say=lambda *_: None) as b:
+            assert b.drop_zones() == 1 and not s.zones
+
+
 # ---- the link breaks ---------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("how", ("mute", "cut"))
-def test_the_cable_comes_out(arm_on, how):
+def test_the_cable_comes_out(make_guards, how, capfd):
     """The driver says so and comes back; the arm stops by itself (as the stand-in reads Kinova's setting)."""
     said = []
-    t0 = time.time()
-    with pytest.raises(LinkLost):
-        with arm_on(rate=1, said=said) as (s, arm):
-            on_the_way(s, getattr(s, how))
-            arm.home(speed=0.5)
-    assert time.time() - t0 < 15
+    with StandIn(rate=1) as s:                                    # it outlives the driver, as a real arm does
+        t0 = time.time()
+        with pytest.raises(LinkLost):
+            with Arm(s.ip, ("a", "b"), make_guards(), go=True, port=s.port, say=said.append) as arm:
+                on_the_way(s, getattr(s, how))
+                arm.home(speed=0.5)
+        assert time.time() - t0 < 15
+        t0 = time.time()
+        while s.path is not None and time.time() - t0 < 3:
+            time.sleep(0.02)
+        assert s.path is None and s.stopped_alone == 1 and time.time() - t0 < 1.5
     assert any("can't stop the arm" in x for x in said), said
-    assert s.path is None and s.stopped_alone == 1
+    assert capfd.readouterr() == ("", ""), "Kinova's library wrote over our warning"
 
 
 def test_the_program_is_killed(tmp_path):
