@@ -18,6 +18,11 @@ Per board, for each of the four arms (the others at home): a picture, what it sh
 - the view from above by the same rules, on every board;
 - once, on the last board: the four arms really look. What each touches (every 5 steps of the sim), how near its joints
   come to Kinova's limits, and the time it adds.
+
+**Jenga** (``--scene jenga``) has its own check, on towers part-way through a game: 0 to 12 blocks taken out below the top
+and put on top, only where a layer still stands (its middle block, or both side ones). Per tower and arm: which blocks it
+sees (at least half of one of a block's faces shows), which end of each, and how that differs from seat to seat. (Written
+before the first picture of a tower.)
 """
 
 from __future__ import annotations
@@ -79,6 +84,102 @@ def put(t, board: dict):
         p.ent.set_pos(np.asarray(pos))
         p.ent.set_quat(np.asarray(quat))
         p.ent.zero_all_dofs_velocity()
+
+
+# ====================================================================== towers part-way through a game
+def random_tower(j: dict, seed: int, moves: int | None = None) -> tuple[dict, dict]:
+    """({(layer, slot): block}, {moved block: (layer, slot)}) after some moves, layers counted from 0."""
+    rng = random.Random(f"jenga:{seed}")
+    at = {(k, s): f"L{k + 1}{'abc'[s]}" for k in range(j["layers"]) for s in range(3)}
+    moved: dict = {}
+    for _ in range(rng.randint(0, 12) if moves is None else moves):
+        top = max(k for k, _ in at)
+        full = top if all((top, s) in at for s in range(3)) else top - 1              # the last whole layer
+        can = []
+        for (k, s) in at:
+            left = {q for q in range(3) if (k, q) in at} - {s}
+            if k < full and (1 in left or left == {0, 2}):
+                can.append((k, s))
+        spot = (top + 1, 0) if full == top else (top, min(q for q in range(3) if (top, q) not in at))
+        if not can:
+            break
+        k = rng.choice(sorted(can))
+        pid = at.pop(k)
+        at[spot] = pid
+        moved[pid] = spot
+    return at, moved
+
+
+def block_pose(j: dict, layer: int, slot: int, top: float):
+    """Where a block put on the tower lies: (its middle, its turn). ``top``: how high the tower was built."""
+    psi = j["yaw"] + (layer % 2) * math.pi / 2
+    perp = np.array([-math.sin(psi), math.cos(psi)])
+    xy = np.asarray(j["center"], float) + perp * (slot - 1) * (j["w"] + j["gap"])
+    up = layer - j["layers"]                                                  # 0: the first layer above the built ones
+    return np.r_[xy, top + (up + 0.5) * j["h"] + 2e-4 * (up + 1)], np.array([math.cos(psi / 2), 0.0, 0.0, math.sin(psi / 2)])
+
+
+def put_tower(t, moved: dict):
+    """The tower as built, with those blocks on top. No time passes."""
+    top = max(float(pos[2]) + t.pieces[p].size[2] / 2 for p, (pos, _) in t._initial.items())
+    for pid, (pos, quat) in t._initial.items():
+        p = t.pieces[pid]
+        if pid in moved:
+            pos, quat = block_pose(t.config["jenga"], *moved[pid], top)
+        p.ent.set_pos(np.asarray(pos))
+        p.ent.set_quat(np.asarray(quat))
+        p.ent.zero_all_dofs_velocity()
+
+
+def end_seen(faces: dict):
+    """The end of a block that shows (at least half of it): "end+", "end-", or None."""
+    return next((e for e in ("end+", "end-") if faces[e] >= V.FACE_SHARE), None)
+
+
+def tower_check(views, t, a, res):
+    """Fills ``res`` with what each seat sees of the towers."""
+    import imageio
+
+    order, pairs = sorted(t.arms), {}
+    res.update(missed={str(n): {} for n in order}, seen_per_tower={str(n): [] for n in order}, no_end_seen={str(n): 0 for n in order},
+               world_seen_per_tower=[], blocks=len(t.pieces), moved=[], pairs=pairs, face_px={})
+    for k in range(a.first, a.first + a.boards):
+        _, moved = random_tower(t.config["jenga"], k)
+        put_tower(t, moved)
+        res["moved"].append(len(moved))
+        looks = {n: views.look(n, drive=False) for n in order}
+        ends = {n: {p: end_seen(f) for p, f in looks[n].faces.items()} for n in order}
+        for n in order:
+            seen = {p for p in t.pieces if p in looks[n].seen}
+            res["seen_per_tower"][str(n)].append(len(seen))
+            res["no_end_seen"][str(n)] += sum(e is None for e in ends[n].values())
+            for p in set(t.pieces) - seen:
+                m = res["missed"][str(n)].setdefault(p, [0, 1.0])
+                m[0], m[1] = m[0] + 1, round(min(m[1], looks[n].pieces[p][0]), 2)
+        for i, n in enumerate(order):
+            for m in order[i + 1:]:
+                d = pairs.setdefault(f"{n}-{m}", {"same end": 0, "other end": 0, "seen by one only": 0})
+                for p in t.pieces:
+                    if (p in looks[n].seen) != (p in looks[m].seen):
+                        d["seen by one only"] += 1
+                    elif ends[n][p] and ends[m][p]:
+                        d["same end" if ends[n][p] == ends[m][p] else "other end"] += 1
+        w = views.world_look()
+        res["world_seen_per_tower"].append(sum(p in w.seen for p in t.pieces))
+        if k == a.first and a.pictures:
+            os.makedirs(a.pictures, exist_ok=True)
+            for n in order:
+                imageio.imwrite(os.path.join(a.pictures, f"{a.scene}_arm{n}.png"), looks[n].rgb)
+            imageio.imwrite(os.path.join(a.pictures, f"{a.scene}_world.png"), w.rgb)
+        if (k - a.first) % 10 == 0:
+            print(f"tower {k}", flush=True)
+    from edwin_sim.lookfind import tower_points
+
+    for n in order:                                       # how big the two near sides are in the picture
+        _, face = tower_points(t, t.arms[n].base_pos)
+        res["face_px"][str(n)] = round(math.sqrt(V.hull_area(V.to_pixels(looks[n].T, face)[0])), 1)
+    px = list(res["face_px"].values())
+    res["seats_differ_pct"] = round(100 * (max(px) / min(px) - 1), 2)
 
 
 # ====================================================================== the second reading: colours
@@ -227,6 +328,33 @@ def board_px(t, look) -> list:
     return [round(float(w), 1), round(float(h), 1), round(math.sqrt(V.hull_area(uv)), 1)]
 
 
+def drive_check(views, t, res):
+    """The four arms really look: what each touches, how near its joints come to the limits, the time."""
+    res["look_seconds"], res["look_touches"], res["look_limit_deg"] = {}, {}, {}
+    for n, arm in t.arms.items():
+        seen, near = set(), [180.0]
+
+        def watch(step, arm=arm):
+            if step % 5 == 0:
+                seen.update(t.world.touching(arm.ent))
+                if t.robot == "gen3_lite":
+                    from edwin_sim.gen3lite import GUIDE_LIMIT_DEG
+
+                    near[0] = min(near[0], float(np.min(GUIDE_LIMIT_DEG - np.abs(np.degrees(arm.q())))))
+
+        t.world.recorders.append(watch)
+        res["look_seconds"][str(n)] = views.look(n).seconds
+        t.world.recorders.remove(watch)
+        res["look_touches"][str(n)], res["look_limit_deg"][str(n)] = sorted(seen), round(near[0], 1)
+
+
+def save(res, out, t0):
+    res["wall_s"] = round(time.time() - t0, 1)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w") as f:
+        json.dump(res, f, indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scene", required=True)
@@ -248,6 +376,14 @@ def main():
     views = V.Views()
     t = Table.build(a.scene, robot=a.robot, before_build=views.before_build, **json.loads(a.config))
     print(f"built, {time.time() - t0:.0f} s", flush=True)
+    if "jenga" in t.config:
+        res = {"scene": a.scene, "robot": views.robot, "config": a.config, "boards": a.boards, "pictures": 4 * a.boards}
+        tower_check(views, t, a, res)
+        if a.drive:
+            drive_check(views, t, res)
+        save(res, a.out, t0)
+        print(json.dumps({k: v for k, v in res.items() if k != "missed"}))
+        return
     res = {"scene": a.scene, "robot": views.robot, "config": a.config, "boards": a.boards, "pictures": 4 * a.boards,
            "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {},
            "unused_slots_not_seen": {}, "world_not_seen": {}}
@@ -301,32 +437,14 @@ def main():
         if (k - a.first) % 10 == 0:
             print(f"board {k}, {time.time() - t0:.0f} s", flush=True)
     if a.drive:
-        res["look_seconds"], res["look_touches"], res["look_limit_deg"] = {}, {}, {}
-        for n, arm in t.arms.items():
-            seen, near = set(), [180.0]
-
-            def watch(step, arm=arm):
-                if step % 5 == 0:
-                    seen.update(t.world.touching(arm.ent))
-                    if t.robot == "gen3_lite":
-                        from edwin_sim.gen3lite import GUIDE_LIMIT_DEG
-
-                        near[0] = min(near[0], float(np.min(GUIDE_LIMIT_DEG - np.abs(np.degrees(arm.q())))))
-
-            t.world.recorders.append(watch)
-            res["look_seconds"][str(n)] = views.look(n).seconds
-            t.world.recorders.remove(watch)
-            res["look_touches"][str(n)], res["look_limit_deg"][str(n)] = sorted(seen), round(near[0], 1)
+        drive_check(views, t, res)
     size = np.array([v[2] for v in res["board_px"].values()])
     res["seats_differ_pct"] = round(100 * float(size.max() / size.min() - 1), 2)
     seen = np.array([x[1:] for x in res.pop("others_supply_seen")], float)
     res["others_supply_seen_share"] = round(float(seen[:, 0].sum() / max(1.0, seen[:, 1].sum())), 3)
     res["n_text_wrong"] = len(res["text_wrong"])
     res["text_wrong"] = res["text_wrong"][:40]
-    res["wall_s"] = round(time.time() - t0, 1)
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w") as f:
-        json.dump(res, f, indent=1)
+    save(res, a.out, t0)
     print(json.dumps({k: v for k, v in res.items() if k != "text_wrong"}))
     print("\n".join(res["text_wrong"][:12]))
 
