@@ -11,6 +11,8 @@ nearest supply slots and (cubes) taken back to one of them; and from every own s
 
 What it can't see: anything physical (a grasp that slips, a piece knocked over, a lagging arm grazing a riser);
 those need the 200-move check (``edwin_sim.checks``).
+
+``--robot gen3_lite``: the same questions on the Kinova arms (``plancheck_gen3``, which has more options).
 """
 
 from __future__ import annotations
@@ -354,7 +356,15 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--noreach", action="store_true", help="ignore the reach table (the layout's radius filter only)")
     ap.add_argument("--cells", action="store_true", help="per arm, which board places and own slots work")
+    ap.add_argument("--robot", default="so_101")
+    ap.add_argument("--crowded", action="store_true", help="Gen3 lite: a piece on every other place")
+    ap.add_argument("--set", action="append", help="Gen3 lite: another value of the layout, NAME=value")
+    ap.add_argument("--jobs", type=int, default=4, help="Gen3 lite: arms worked out side by side")
     a = ap.parse_args()
+    if a.robot != "so_101":
+        from edwin_sim.plancheck_gen3 import main as gen3
+
+        return gen3(a)
     t = PlanTable(a.scene)
     if a.noreach:
         t.reach = None

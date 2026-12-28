@@ -2,6 +2,7 @@
 
 - ``random``: a random legal move.
 - ``list_first``: always the first legal move listed (the Werewolf report's habit: copying the list order).
+- ``first_shape``: always builds the first candidate shape listed, in the order its places are listed (a habit too).
 - ``planner``: plays its own plan: its secret goal if it has one, else a plan it picks at random (logged as its note).
 - ``follower``: continues the plan its teammates' visible moves point to (the plans that hold their first visible
   move), else plays at random.
@@ -42,6 +43,18 @@ class ListFirstAgent(BaseAgent):
         if not legal:
             return Action(None, None, failure="no legal move", final=True)
         return Action(legal[0]["piece"], legal[0]["to"], note="first move listed")
+
+
+class FirstShapeAgent(BaseAgent):
+    kind = "first_shape"
+
+    def act(self, view):
+        legal = view["legal_moves"]
+        if not legal:
+            return Action(None, None, failure="no legal move", final=True)
+        first = set(view["plans"][0]["cells"]) if view.get("plans") else set()
+        m = next((m for m in legal if m["to"] in first), legal[0])
+        return Action(m["piece"], m["to"], note="the first shape listed")
 
 
 class PlannerAgent(BaseAgent):
@@ -86,4 +99,4 @@ class FollowerAgent(BaseAgent):
         return Action(m["piece"], m["to"], note="no teammate move seen: random")
 
 
-KINDS = {c.kind: c for c in (RandomAgent, ListFirstAgent, PlannerAgent, FollowerAgent)}
+KINDS = {c.kind: c for c in (RandomAgent, ListFirstAgent, FirstShapeAgent, PlannerAgent, FollowerAgent)}

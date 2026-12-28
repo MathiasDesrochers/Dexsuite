@@ -53,9 +53,19 @@ def cost_usd(model: str, usage) -> float:
     return (inp * ri + cr * ri * CACHE_READ_X + cw * ri * CACHE_WRITE_X + out * ro) / 1e6
 
 
+# The most one picture can cost, in input tokens: ceil(width / 28) * ceil(height / 28) after the API's own resize, at most
+# 4,784 on the high-resolution models (Claude 4.7 and later, Haiku 5.5 among them). A 1920 x 1080 picture is 2,691.
+# Source: https://platform.claude.com/docs/en/build-with-claude/vision, read live 2026-12-28.
+PICTURE_MAX_TOKENS = 4784
+
+
 def worst_case_usd(params: dict) -> float:
-    """An upper bound for one call: every 2 characters of the request a token, and all of max_tokens used."""
-    n_in = len(json.dumps(params, default=str)) / 2.0
+    """An upper bound for one call: every 2 characters of the request a token, a picture at its most, and all of
+    max_tokens used."""
+    pictures = [b for m in params.get("messages", []) if isinstance(m.get("content"), list)
+                for b in m["content"] if isinstance(b, dict) and b.get("type") == "image"]
+    n_in = (len(json.dumps(params, default=str)) - sum(len(b["source"].get("data", "")) for b in pictures)) / 2.0
+    n_in += PICTURE_MAX_TOKENS * len(pictures)
     return cost_usd(params["model"], {"input_tokens": n_in, "output_tokens": params["max_tokens"]})
 
 

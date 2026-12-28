@@ -12,6 +12,9 @@ the arm's own supply slots (each a source and a destination). Every test starts 
 Outputs per scene (``--merge``): ``reach/<scene>.json`` (read by Table to refuse unreachable moves),
 ``reach/<scene>.csv``, ``reach/<scene>.md`` and a top-down image ``shots/<scene>/reach_top.png`` where each
 place is coloured by which arms reach it.
+
+With ``--config '{"robot": "gen3_lite"}'``: the same for the Kinova arms, the table in ``reach/gen3_lite/``. Part (1) is
+then the whole move planned with a piece on every other place (``moves_gen3.reachable``).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import numpy as np
 
 from edwin_sim import layout as L
 from edwin_sim import scenes, so101
+from edwin_sim.robots import reach_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOARD_KINDS = ("spot", "cell", "column")
@@ -38,6 +42,10 @@ def ik_check(t, arm_id, place_id):
     pl = t.places[place_id]
     if pl.kind in ("top", "out"):
         return None, "Jenga place: see the Jenga test"
+    if t.robot != "so_101":
+        from edwin_sim.moves_gen3 import reachable
+
+        return reachable(t, arm_id, place_id)
     if pl.kind == "column":
         # the disc's release over the column's top, as move_disc does it
         g = t.config["c4"]
@@ -208,7 +216,7 @@ def merge(scene, files, shots_dir):
             rows.append({"place": plid, "kind": pl.kind, "x": round(float(pl.xy[0]), 4), "y": round(float(pl.xy[1]), 4),
                          "owner": pl.owner, "arm": a, "reachable": reach, "checked_by": how, "why": why,
                          "error_m": (sim or {}).get("error_m")})
-    outdir = os.path.join(HERE, "reach")
+    outdir = os.path.dirname(reach_path(t.robot, scene))
     os.makedirs(outdir, exist_ok=True)
     json.dump({"scene": scene, "config": config, "rows": rows}, open(os.path.join(outdir, f"{scene}.json"), "w"), indent=1)
     import csv
@@ -249,6 +257,7 @@ def merge(scene, files, shots_dir):
 
 
 def project_top(xyz, res=960, h=1.30, fov=28.0):
+    """Where a point falls in the ``top`` picture: a camera ``h`` above the table's centre, looking straight down."""
     f = (res / 2) / math.tan(math.radians(fov / 2))
     x, y, z = xyz
     return int(round(res / 2 + f * x / (h - z))), int(round(res / 2 - f * y / (h - z)))
@@ -262,7 +271,8 @@ def draw_reach(t, by, arms):
     for plid, d in by.items():
         pl = t.places[plid]
         z = pl.z if pl.kind != "column" else pl.z
-        u, v = project_top((pl.xy[0], pl.xy[1], z))
+        top = t.L.VIEWS["top"]
+        u, v = project_top((pl.xy[0], pl.xy[1], z), h=top["pos"][2], fov=top["fov"])
         rad = 17 if pl.kind != "column" else 12
         for i, a in enumerate(arms):
             r = d.get(a)

@@ -1,13 +1,26 @@
 """What each agent sees, built per agent per turn from the view settings.
 
     view settings (a config's ``view``, overridable per condition):
+      kind:  world_text | own_text | world_picture | own_picture
+             world_text (default): everyone gets the same board with the same names. own_text: each arm is told the game
+             from its own side of the table, in its own words (``seats.py``, ``own_text.py``), answers in them, and
+             ``real_move`` finds the real place. *_picture: a picture of the table instead of the drawn board, from
+             straight above or from the arm's own camera
+      own_words: {<key>: <words>}                own kinds: replaces any name (``seats.WORDS``) or sentence
+                                                 (``own_text.TEXT``)
+      arm_numbers: false | true                  own kinds: also give the arms their shared numbers (default false)
+      picture: <path>                            picture kinds: the picture's path; may hold {arm} {turn} {seed} {game}.
+                                                 The runner's ``pictures`` hook, if set, gives it instead
       hide:  none | teammate_first | teammates   which teammate moves this agent doesn't see; the board is shown as
              if they hadn't happened (the baseline: "the teammate can't see the first move")
       order: shuffled | canonical                legal moves (and candidate plans) shuffled with the agent's own seed,
              or the same order for everyone
-      plan_order: shuffled | canonical            the candidate plans' order (default: as ``order``); canonical
-             lists the game's plan 0 first for everyone (a focal point)
-      history: all | none                         the list of past moves (the board always shows what's visible)
+             (own kinds: the arm's own reading order, nearest row first, from its left)
+      plan_order: shuffled | canonical | game     the candidate plans' order (default: as ``order``); canonical
+             lists the game's plan 0 first for everyone (a focal point); in the own kinds, the shape that comes first
+             in the arm's own reading order. game: plan 0 first for everyone in every kind
+      history: all | none                         the list of past moves (the board always shows what's visible);
+                                                  default all, and none with a picture, which it would give away
 
       board: seen | blind                        blind: the agent isn't told where any piece is (settings under
              ``blind``, below). No board, no history, no supply count; the places listed are those the arm could use on
@@ -32,10 +45,15 @@ from __future__ import annotations
 import json
 import random
 
+from edwin_game import own_text
 from edwin_game.games.base import Move
 
-VIEW_DEFAULTS = {"hide": "none", "order": "shuffled", "history": "all", "plan_order": None,
-                 "board": "seen", "blind": None, "tool_text": None, "system": None}
+KINDS = ("world_text", "own_text", "world_picture", "own_picture")
+VIEW_DEFAULTS = {"hide": "none", "order": "shuffled", "history": None, "plan_order": None,
+                 "board": "seen", "blind": None, "tool_text": None, "system": None,
+                 "kind": "world_text", "own_words": None, "arm_numbers": False, "picture": None}
+WORLD_PICTURE = ("Board: the picture shows the table from straight above: arm 1 is at the bottom, arm 2 on the left, arm 3 "
+                 "at the top, arm 4 on the right. {colours}")
 BLIND_DEFAULTS = {
     "show_turn": False,
     "show_moves_left": False,
@@ -76,12 +94,33 @@ def hidden_for(game, arm: int, hide: str) -> set[int]:
     raise ValueError(f"view.hide: {hide} (none | teammate_first | teammates)")
 
 
-def build_view(game, arm: int, settings: dict | None = None) -> dict:
+def check_kind(s: dict) -> tuple[bool, bool]:
+    """(the arm's own side, with a picture) for the view's kind, after checking what goes together."""
+    kind = s["kind"]
+    if kind not in KINDS:
+        raise ValueError(f"view.kind: {kind} ({' | '.join(KINDS)})")
+    own, pic = kind.startswith("own"), kind.endswith("picture")
+    if not own and (s["own_words"] or s["arm_numbers"]):
+        raise ValueError(f"view.own_words and view.arm_numbers go with an own kind, not {kind}")
+    if own and s["tool_text"] == "sim":
+        raise ValueError(f"view.tool_text: the sim's own text names shared places (c4, B2), so not with {kind}")
+    if pic and (s["board"] == "blind" or s["hide"] != "none"):
+        raise ValueError(f"view.kind {kind}: a picture shows every piece, so no blind board and no hidden move")
+    return own, pic
+
+
+def build_view(game, arm: int, settings: dict | None = None, picture: str | None = None) -> dict:
     s = dict(VIEW_DEFAULTS, **(settings or {}))
+    own, pic = check_kind(s)
+    teller = own_text.Teller(game, arm, s["own_words"], s["arm_numbers"]) if own else None
     blind = blind_settings(s)
-    tool_text = s["tool_text"] or ("neutral" if blind else "sim")
+    tool_text = s["tool_text"] or ("neutral" if blind or own else "sim")
     if tool_text not in ("sim", "neutral"):
         raise ValueError(f"view.tool_text: {tool_text} (sim | neutral)")
+    if pic:
+        picture = picture or (s["picture"] or "").format(arm=arm, turn=game.turn, seed=game.seed, game=game.name)
+        if not picture:
+            raise ValueError(f"view.kind {s['kind']}: no picture (view.picture, or the runner's pictures hook)")
     if blind:
         # nothing of the game so far: the places the arm could ever use, from the empty board
         hidden = {i for i, h in enumerate(game.history) if h["kind"] == "move"}
@@ -94,9 +133,14 @@ def build_view(game, arm: int, settings: dict | None = None) -> dict:
         legal = game.legal_moves(arm, board=board)
     plans = game.public_plans(arm)
     plan_order = list(range(len(plans))) if plans else []
-    for key in ("order", "plan_order"):
-        if s[key] not in ("shuffled", "canonical", None) or (key == "order" and s[key] is None):
-            raise ValueError(f"view.{key}: {s[key]} (shuffled | canonical)")
+    if s["order"] not in ("shuffled", "canonical"):
+        raise ValueError(f"view.order: {s['order']} (shuffled | canonical)")
+    if s["plan_order"] not in ("shuffled", "canonical", "game", None):
+        raise ValueError(f"view.plan_order: {s['plan_order']} (shuffled | canonical | game)")
+    if own:                      # the shared order would give the shared map away
+        legal.sort(key=lambda m: teller.rank(m.to))
+        if (s["plan_order"] or s["order"]) == "canonical":
+            plan_order.sort(key=lambda i: sorted(teller.rank(c) for c in plans[i]))
     if s["order"] == "shuffled":
         rng = random.Random(f"order:{game.name}:{game.seed}:{arm}:{game.turn}")
         rng.shuffle(legal)
@@ -104,7 +148,8 @@ def build_view(game, arm: int, settings: dict | None = None) -> dict:
         prng = random.Random(f"plans:{game.name}:{game.seed}:{arm}")   # one order per agent for the whole game
         prng.shuffle(plan_order)
     history = []
-    if s["history"] == "all" and not blind:
+    show_history = (s["history"] or ("none" if pic else "all")) == "all" and not blind
+    if show_history:
         for i, h in enumerate(game.history):
             if i in hidden:
                 continue
@@ -125,8 +170,12 @@ def build_view(game, arm: int, settings: dict | None = None) -> dict:
         "blind": blind,
         "tool_text": tool_text,
         "system": s["system"],
-        "board_text": None if blind else game.render(board),
-        "board": None if blind else game.board_json(board),
+        "kind": s["kind"],
+        "robot": game.settings.get("robot") or "so_101",
+        "picture": picture if pic else None,
+        "history_shown": show_history,
+        "board_text": None if blind or pic else game.render(board),
+        "board": None if blind or pic else game.board_json(board),
         "my_pieces": None if blind else game.supply(arm, board),
         "history": history,
         "legal_moves": [{"piece": m.piece, "to": m.to} for m in legal],
@@ -137,11 +186,57 @@ def build_view(game, arm: int, settings: dict | None = None) -> dict:
         view["plans"] = [{"label": f"shape {k + 1}", "cells": plans[i]} for k, i in enumerate(plan_order)]
         view["_meta"]["plan_label_to_index"] = {f"shape {k + 1}": i for k, i in enumerate(plan_order)}
         view["secret_plan"] = None if secret is None else f"shape {plan_order.index(secret) + 1}"
+    if own:
+        view.update(own_words=s["own_words"], arm_numbers=s["arm_numbers"])
+        return teller.tell(view, board, plans, plan_order)
+    if pic:
+        view["picture_text"] = WORLD_PICTURE.format(colours=world_colours(game))
     return view
 
 
+def world_colours(game) -> str:
+    """Whose pieces have which colour, with the shared names: only said beside a picture."""
+    pieces = [p for p in game.board.pieces.values() if p.movable]
+    of = {a: next(p.color for p in pieces if p.owner == a) for a in game.active_arms}
+    if any(p.team is not None for p in pieces):
+        return " ".join(f"Team {k}'s pieces are {of[v[0]]}." for k, v in game.teams.items())
+    return " ".join(f"Arm {a}'s {pieces[0].kind}s are {c}." for a, c in of.items())
+
+
+def is_own(view: dict) -> bool:
+    return str(view.get("kind", "world_text")).startswith("own")
+
+
+def real_move(game, view: dict, piece, to) -> tuple:
+    """The real (piece, place) behind an answer, and '' or why its words fit none (then that one is None). In the world
+    kinds the answer is already in the real names."""
+    if not is_own(view):
+        return piece, to, ""
+    return _teller(game, view).real(piece, to, blind=bool(view["blind"]))
+
+
+def refusal_for(game, view: dict, reason: str, piece, to) -> str:
+    """A refusal as the agent is told it: the game's own text, or the same in the arm's own words."""
+    return _teller(game, view).refusal(reason, piece, to) if is_own(view) else reason
+
+
+def _teller(game, view: dict):
+    return own_text.Teller(game, view["_meta"]["arm"], view["own_words"], view["arm_numbers"])
+
+
+def board_lines(view: dict) -> list[str]:
+    """The board as the message gives it: the drawing and its JSON, or what the picture beside it shows."""
+    if is_own(view):
+        return own_text.board_lines(view)
+    if view.get("picture"):
+        return [view["picture_text"]]
+    return ["Board:", view["board_text"], "", "Board as JSON: " + json.dumps(view["board"], separators=(",", ":"))]
+
+
 def render_text(view: dict) -> str:
-    """The view as the user message of a prompt (no ``_meta``)."""
+    """The view as the user message of a prompt (no real name from ``_meta``)."""
+    if is_own(view):
+        return own_text.message_text(view)
     blind = view.get("blind")
     turn = "" if blind and not blind["show_turn"] else f"Turn {view['turn']}. "
     out = [f"{turn}You are arm {view['arm']}"
@@ -150,9 +245,7 @@ def render_text(view: dict) -> str:
     if view.get("moves_left") is not None:
         out.append(f"Moves left for your team, this one included: {view['moves_left']}.")
     if not blind:
-        out += ["", "Board:", view["board_text"], "",
-                "Board as JSON: " + json.dumps(view["board"], separators=(",", ":"))]
-        out.append("")
+        out += ["", *board_lines(view), ""]
     if blind:
         pass                                  # no word on what has been played
     elif view["history"]:
@@ -160,6 +253,8 @@ def render_text(view: dict) -> str:
         for h in view["history"]:
             out.append(f"- turn {h['turn']}: arm {h['arm']} passed" if h.get("passed")
                        else f"- turn {h['turn']}: arm {h['arm']} put {h['piece']} on {h['to']}")
+    elif view.get("picture") and not view["history_shown"]:
+        pass                                  # the picture shows what has been played
     else:
         out.append("No moves have been played yet.")
     if view.get("plans"):
