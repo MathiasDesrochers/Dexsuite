@@ -234,7 +234,7 @@ class Planner:
 
     def hits(self, q, g: float, skip=(), extra: float = 0.0) -> list:
         """What the arm at joint pose ``q``, driven finger at ``g``, touches or comes too near to; [] if nothing.
-        ``skip``: piece ids that don't count; ``extra``: this much more air than MARGIN everywhere but at the table."""
+        ``skip``: pieces and fixed parts that don't count; ``extra``: this much more air than MARGIN everywhere but at the table."""
         q = np.asarray(q, float)
         if np.any(q[:6] < self.lo) or np.any(q[:6] > self.hi):
             return ["a joint limit"]
@@ -256,7 +256,7 @@ class Planner:
                 need = MARGIN["held-table"] if w2 == "table" else max(MARGIN["held"], MARGIN["arm"] if w2 == "arm" else 0.0)
             else:
                 need = MARGIN[w2]
-            if w2 == "piece" and self.link[g2] in skip:
+            if w2 in ("piece", "fixed") and self.link[g2] in skip:
                 continue
             if c.dist < need + (0.0 if w2 == "table" else extra):
                 out.add(f"{self.link[g1]} - {self.link[g2]}")
