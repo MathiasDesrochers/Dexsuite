@@ -419,7 +419,7 @@ class Arm:
         finally:
             self._moving = False
         rep.sent = True
-        self.log("done", **rep.__dict__)
+        self.log("done", motion=rep.what, **{k: v for k, v in rep.__dict__.items() if k != "what"})
         self.say(str(rep))
         return rep
 
