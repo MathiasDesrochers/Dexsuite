@@ -181,6 +181,8 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
     ch = c.get("chock", (0.016, 0.004, 0.006, r + 0.004))
     for a, sl in slots.items():
         axis_x = abs(L.ARM_DIRS[a][1]) > 0.5          # arms 1 and 3 reach along y: disc axis along x
+        if getattr(L, "DISCS_FACE_ARM", False):       # a quarter turn: the disc's flat side to its arm
+            axis_x = not axis_x
         for k, xy in enumerate(sl):
             sid = f"s{a}_{k + 1}"
             t.places[sid] = so101_place(sid, "slot", xy, owner=a, extra={"disc": True, "axis_x": axis_x})
