@@ -126,8 +126,10 @@ printf 's\tjob_mb\twith_file_cache_mb\n' > "$CURVE"
 say "start $U | slot $slot of $SLOTS | $mem GB available, $disk GB of disk free | cap $CAP MB, $MAXMIN min | $*"
 t0=$(date +%s)
 # In the scope: the command, then the scope's own peak and cap-kill count. RuntimeMaxSec is only the backstop for a
-# launcher that died.
-systemd-run --user --scope --quiet --collect --unit="$U" -p MemoryMax="${CAP}M" -p MemorySwapMax=0 \
+# launcher that died. From systemd 253 on (abu), a scope is stopped whole when the kernel kills one of its processes,
+# before the peak is written: OOMPolicy=continue leaves that to us, as on math-desktop's older one.
+oomp=(); [ "$(systemctl --version | awk 'NR==1{print int($2)}')" -lt 253 ] || oomp=(-p OOMPolicy=continue)
+systemd-run --user --scope --quiet --collect --unit="$U" "${oomp[@]}" -p MemoryMax="${CAP}M" -p MemorySwapMax=0 \
   -p RuntimeMaxSec=$(( MAXMIN * 60 + 120 )) nice -n 19 ionice -c 3 \
   bash -c 'F=$1; shift; "$@"; r=$?; d=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
     { cat "$d/memory.peak"; awk "/^oom_kill /{print \$2}" "$d/memory.events"; } > "$F" 2>/dev/null; exit $r' \
