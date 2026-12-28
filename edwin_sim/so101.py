@@ -133,6 +133,8 @@ class Arm:
     while this arm moves; the other arms hold their last targets.
     """
 
+    n = 5              # joints, the gripper not counted
+
     def __init__(self, world, entity, arm_id: int, base_pos, base_yaw: float, home=None):
         self.world = world
         self.ent = entity
