@@ -9,7 +9,10 @@ every piece, the table, the rack, the arm's own body). ``viewcheck`` then checks
 A pose counts when, from each of the four seats:
 - the whole board is in the picture (every place with a piece on it; the rack's 8 corners), 3 % of each half side free;
 - every piece of the arm's own supply is in it, and nothing of the arm hides any of this;
-- the joints stay 5 deg inside Kinova's limits, nothing is touched, and there is a way there from home.
+- the joints stay 5 deg inside Kinova's limits, nothing is touched, and there is a way there from home;
+- the view is from the arm's own side: at most 65 deg steep (90 = straight down), from the board's centre. Steeper, the
+  board is a little bigger in the picture (11 % wider at best), but it's nearly the view from above, turned: the pieces
+  show only their tops and the arm's own shadow falls on the board.
 The best one has the board biggest in the picture; among those within 5 % of it, the one the arm reaches soonest.
 If no pose shows the whole supply, the most pieces of it come first; the file says how many.
 """
@@ -31,6 +34,7 @@ from edwin_sim.gen3lite import GRIP_CLOSED, rotz
 KEEP = 0.97                        # of each half side of the picture
 NEAR = 0.95                        # as good as the best: at least this share of its board size
 ENOUGH = 40                        # poses worked out before choosing
+STEEP = 65.0                       # deg, at most
 
 
 def seen_from(t, arm):
@@ -83,12 +87,14 @@ def size_in_picture(R, lens, face):
     return hull_area(xy) / 4.0
 
 
-def candidates(seats, D, grid, pitch_step):
+def candidates(seats, D, grid, pitch_step, steep=STEEP):
     """Every camera place whose picture holds the board from the four seats: [(own pieces in it, board's size, x, z,
     pitch, flip)], the best first."""
     out = []
     for x in np.arange(D - 0.56, D + 0.021, grid):
         for z in np.arange(0.30, 0.95, grid):
+            if math.degrees(math.atan2(z, D - x)) > steep:
+                continue
             for p in np.arange(30.0, 90.1, pitch_step):
                 R, lens = P.camera_axes(p, False), np.array([x, 0.0, z])
                 if not all(P.in_picture(R, lens, s[0], KEEP).all() for s in seats.values()):
@@ -99,7 +105,7 @@ def candidates(seats, D, grid, pitch_step):
     return sorted(out, key=lambda c: (-c[0], -c[1]))
 
 
-def find(t, grid=0.02, pitch_step=2.5, say=print):
+def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, say=print):
     from edwin_sim.gen3lite_arm import table_solid
     from edwin_sim.gen3lite_plan import Planner
 
@@ -112,7 +118,7 @@ def find(t, grid=0.02, pitch_step=2.5, say=print):
         pl.hold(None)
         pl.set_pieces(solids(t))
     home = np.asarray(L.HOME_Q, float)
-    cs = candidates(seats, L.D_ARM, grid, pitch_step)
+    cs = candidates(seats, L.D_ARM, grid, pitch_step, steep)
     n_own = min(len(s[2]) for s in seats.values())
     say(f"{len(cs)} camera places hold the board, {sum(c[0] == n_own for c in cs)} with all {n_own} own pieces "
         f"({time.time() - t0:.0f} s)")
@@ -171,11 +177,12 @@ def main():
     ap.add_argument("--config", default="{}")
     ap.add_argument("--grid", type=float, default=0.02)
     ap.add_argument("--pitch", type=float, default=2.5)
+    ap.add_argument("--steep", type=float, default=STEEP)
     ap.add_argument("--out")
     ap.add_argument("--write", action="store_true", help="put the pose in look_poses.json")
     a = ap.parse_args()
     t = stand_in(a.scene, {"robot": "gen3_lite", **json.loads(a.config)})
-    best, why = find(t, a.grid, a.pitch, say=lambda s: print(s, flush=True))
+    best, why = find(t, a.grid, a.pitch, a.steep, say=lambda s: print(s, flush=True))
     out = {"scene": a.scene, "base_mm": round(1000 * t.L.D_ARM), "pose": best, "refused": why}
     print(json.dumps(out, indent=1))
     if a.out:
