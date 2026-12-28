@@ -7,6 +7,8 @@ Kinematics only: nothing is simulated.
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 
 from edwin_real import model, shape

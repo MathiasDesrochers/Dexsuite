@@ -200,7 +200,7 @@ def take_seat(kind: str, serials: list[str], seat: int, name: str = "", replace:
     """Seat the one robot plugged in that has none yet (or the only one plugged in). Returns what was done."""
     what = seats.KINDS[kind]
     if not serials:
-        raise seats.SeatError(f"no {what} answers: run 'edwin doctor'")
+        raise seats.SeatError(f"no {what} answers: run './edwin doctor'")
     new = [s for s in serials if seats.seat_of(kind, s) is None] or (serials if len(serials) == 1 else [])
     if len(new) != 1:
         raise seats.SeatError(f"{len(new) or 'none'} of the {what} plugged in "
@@ -235,7 +235,7 @@ def _login_file() -> str:
 def _seat_line(kind) -> str:
     f = seats.free(kind)
     flag = "" if kind == "gen3_lite" else " --so101"
-    return f"give it its seat: edwin seat {f[0] if f else 'N --replace'}{flag}" + (
+    return f"give it its seat: ./edwin seat {f[0] if f else 'N --replace'}{flag}" + (
         "   (or another free one: " + ", ".join(map(str, f[1:])) + ")" if len(f) > 1 else "")
 
 
