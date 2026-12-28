@@ -15,7 +15,9 @@ Per board, for each of the four arms (the others at home): a picture, what it sh
   and colours seen through it from pieces that stand elsewhere don't count (corrected on 28 Dec, before the real
   boards' check: the first patch lay on the front wall, where a slanted view shows the disc of the row below);
 - **the names**: every place in the arm's own words comes back to the same place.
-- once, the view from above by the same rules, and the time the look adds when the arm really drives there.
+- the view from above by the same rules, on every board;
+- once, on the last board: the four arms really look. What each touches (every 5 steps of the sim), how near its joints
+  come to Kinova's limits, and the time it adds.
 """
 
 from __future__ import annotations
@@ -224,7 +226,7 @@ def main():
     print(f"built, {time.time() - t0:.0f} s", flush=True)
     res = {"scene": a.scene, "robot": views.robot, "config": a.config, "boards": a.boards, "pictures": 4 * a.boards,
            "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {},
-           "unused_slots_not_seen": {}}
+           "unused_slots_not_seen": {}, "world_not_seen": {}}
     start = {t.piece_place(p) for p in t.pieces if t.pieces[p].movable}
     slots = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p in start] for n in t.arms}
     unused = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p not in start] for n in t.arms}
@@ -264,17 +266,32 @@ def main():
                 imageio.imwrite(os.path.join(a.pictures, f"{a.scene}_arm{n}.png"), look.rgb)
                 with open(os.path.join(a.pictures, f"{a.scene}_arm{n}.txt"), "w") as f:
                     f.write(text + "\n\n" + json.dumps(look.report(), indent=1) + "\n")
+        w = views.world_look()
+        for i, v in {**w.pieces, **w.places}.items():
+            if not v[1] and i not in sum(unused.values(), []):
+                res["world_not_seen"][i] = res["world_not_seen"].get(i, 0) + 1
         if k == a.first:
-            w = views.world_look()
-            res["world_not_seen"] = [i for i, v in {**w.pieces, **w.places}.items() if not v[1]]
             if a.pictures:
                 imageio.imwrite(os.path.join(a.pictures, f"{a.scene}_world.png"), w.rgb)
         if (k - a.first) % 10 == 0:
             print(f"board {k}, {time.time() - t0:.0f} s", flush=True)
     if a.drive:
-        t.reset()
-        res["look_seconds"] = {str(n): views.look(n).seconds for n in t.arms}
-        res["touching_after"] = {str(n): t.world.touching(arm.ent) for n, arm in t.arms.items()}
+        res["look_seconds"], res["look_touches"], res["look_limit_deg"] = {}, {}, {}
+        for n, arm in t.arms.items():
+            seen, near = set(), [180.0]
+
+            def watch(step, arm=arm):
+                if step % 5 == 0:
+                    seen.update(t.world.touching(arm.ent))
+                    if t.robot == "gen3_lite":
+                        from edwin_sim.gen3lite import GUIDE_LIMIT_DEG
+
+                        near[0] = min(near[0], float(np.min(GUIDE_LIMIT_DEG - np.abs(np.degrees(arm.q())))))
+
+            t.world.recorders.append(watch)
+            res["look_seconds"][str(n)] = views.look(n).seconds
+            t.world.recorders.remove(watch)
+            res["look_touches"][str(n)], res["look_limit_deg"][str(n)] = sorted(seen), round(near[0], 1)
     size = np.array([v[2] for v in res["board_px"].values()])
     res["seats_differ_pct"] = round(100 * float(size.max() / size.min() - 1), 2)
     seen = np.array([x[1:] for x in res.pop("others_supply_seen")], float)
