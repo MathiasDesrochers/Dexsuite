@@ -3,7 +3,7 @@
 The game's real blocks, 75 x 25 x 15 mm, 18 layers, straight on the table, the tower turned 45 deg (``scenes.JENGA_GEN3``).
 
 - **Push**: the gripper opened wide and tilted, so that one finger alone enters the 15 mm slot behind the block, up to
-  30 mm; the other finger stays in front of the tower's face. Nothing is added to the gripper. Each arm pushes from the
+  27 mm; the other finger stays in front of the tower's face. Nothing is added to the gripper. Each arm pushes from the
   two corners of the table next to it.
 - **Pull**: the end that sticks out on the far side is gripped by the block's two long sides, the hand pitched down, and
   drawn out along the block's own axis; the same grip lays it flat on the table.
@@ -24,6 +24,7 @@ The blocks' heights differ a little, at random from the scene's seed, so the loo
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import os
@@ -35,10 +36,14 @@ import numpy as np
 from edwin_sim import gen3lite as G
 from edwin_sim.gen3lite_plan import MARGIN, Planner, Solid, Traj
 
-# One finger into the slot: depth in mm -> (driven finger angle, the hand's tilt from the push direction in deg, the
-# fingertip along the push and the slot's middle across it, mm from the gripper's frame). Measured on the finger meshes
-# for a 15 mm slot with 0.75 mm of air above and below; 32 mm is the most that fits.
-PUSH = {18: (0.40, 20, 166.0, -19.1), 24: (0.60, 18, 169.3, -1.0), 30: (0.90, 18, 169.8, 14.8)}
+# One finger into the slot: depth in mm -> [(driven finger angle, the hand's tilt from the push direction in deg, the
+# fingertip along the push and the slot's middle across it, mm from the gripper's frame), ...]. From the convex hulls of
+# the finger's meshes (what both simulators use): over that depth the finger is 13.1 mm thick at 27 mm, 12.3 at 24, 10.8
+# at 18, and 23 mm wide, in a slot of 15 x 25 mm. With the gripper fully open it hangs 41 to 45 mm on one side of the
+# slot and 136 on the other, whichever way up suits; the second choice is more compact.
+PUSH = {27: [(0.96, 14, 167.6, 29.9)], 24: [(0.96, 12, 166.6, 34.8), (0.68, 16, 169.8, 9.1)],
+        18: [(0.96, 10, 165.3, 40.0), (0.44, 18, 167.2, -11.5)]}
+DEPTHS = (27, 24, 18)
 BEFORE = 0.030         # m: the fingertip waits this far in front of the block's end
 PITCHES = (60, 50, 70, 40, 80, 30)   # deg below level, the hand that pulls
 PAD_HALF = 0.012       # m: half the fingers' width
@@ -156,31 +161,28 @@ def push_side(pl: Planner, block: Solid):
     return ax if float(ax @ (np.asarray(block.pos) - pl.base_pos)) > 0 else -ax
 
 
-def plan_push(pl: TowerPlanner, tower: dict, pid: str, depth: int = 30) -> tuple:
+def plan_push(pl: TowerPlanner, tower: dict, pid: str, depth: int = DEPTHS[0]) -> tuple:
     """One finger behind ``pid`` and ``depth`` mm into its slot, from the arm's side. (Push or None, why)."""
     b = tower[pid]
     d = push_side(pl, b)
     up = b.R[:, 2] if b.R[2, 2] > 0 else -b.R[:, 2]
     d3 = unit(d - up * float(d @ up))
-    g, deg, along, across = PUSH[depth]
-    th = math.radians(deg)
     face = np.asarray(b.pos) - d3 * b.size[0] / 2
     pl.hold(None)
     pl.set_pieces(tower)
     why = ""
     found = []
-    for fin in (1, -1):
-        side = "left" if fin > 0 else "right"
+    for (g, deg, along, across), fin, s in itertools.product(PUSH[depth], (1, -1), (1, -1)):
+        th = math.radians(deg)
         dd, n = np.array([0, fin * math.sin(th), math.cos(th)]), np.array([0, fin * math.cos(th), -math.sin(th)])
         lp = (dd * along + n * across) * 1e-3
-        for s in (1, -1):
-            nw = s * up
-            R = np.column_stack([d3, nw, np.cross(d3, nw)]) @ np.column_stack([dd, n, np.cross(dd, n)]).T
-            for q in pl.poses(face - d3 * BEFORE - R @ lp, R):
-                found.append((float(np.max(np.abs(q - pl.home) / G.QD_MAX)), side, R, lp, q))
+        nw = s * up
+        R = np.column_stack([d3, nw, np.cross(d3, nw)]) @ np.column_stack([dd, n, np.cross(dd, n)]).T
+        for q in pl.poses(face - d3 * BEFORE - R @ lp, R):
+            found.append((float(np.max(np.abs(q - pl.home) / G.QD_MAX)), "left" if fin > 0 else "right", R, lp, q, g))
     if not found:
         return None, f"arm {pl.id}: {pid}'s end is out of reach"
-    for _, side, R, lp, q in sorted(found, key=lambda f: f[0]):
+    for _, side, R, lp, q, g in sorted(found, key=lambda f: f[0]):
         pl.close = {(k, "*"): 0.0003 for k in fingers(side)}
         h = pl.hits(q, g, (pid,))
         if h:
@@ -430,8 +432,8 @@ def layout_blocks(j, seed=0):
         for i in range(3):
             xy = np.asarray(j["center"]) + perp * (i - 1) * (w + j["gap"]) + np.asarray(j["lean_xy"]) * k
             out[f"L{k + 1}{'abc'[i]}"] = {"size": (l, float(ws[i]), float(hs[i])), "yaw": psi, "layer": k, "slot": i,
-                                          "pos": (float(xy[0]), float(xy[1]), float(z + hs[i] / 2 + 2e-5))}
-        z += float(hs.max()) + 2e-5
+                                          "pos": (float(xy[0]), float(xy[1]), float(z + hs[i] / 2 - 1e-6))}
+        z += float(hs.max()) - 1e-6                   # touching: with a gap, each layer would drop onto the one below
     return out
 
 
@@ -529,7 +531,7 @@ def close_up(arm):
     arm.grip(G.GRIP_CLOSED, 0.3, settle=0.05)
 
 
-def do_push(t, arm_id, pid, depths=(30, 24, 18), tol=FEEL_TOL):
+def do_push(t, arm_id, pid, depths=DEPTHS, tol=FEEL_TOL):
     """One finger pushes ``pid`` along its axis, away from the arm, then the arm goes home."""
     pl, arm = planner(t, arm_id), t.arms[arm_id]
     tower = blocks_now(t)
@@ -811,7 +813,7 @@ def paper(a):
     for pid in ids[lo:hi]:
         row = {"block": pid, "z_mm": round(tower[pid].pos[2] * 1000), "pusher": a.arm, "depth": None, "pull": {}}
         why = ""
-        for depth in (30, 24, 18):
+        for depth in DEPTHS:
             mv, w = plan_push(pls[a.arm], tower, pid, depth)
             if mv is None:
                 why = why or w
