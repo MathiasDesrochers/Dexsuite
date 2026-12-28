@@ -12,14 +12,15 @@ The game's real blocks, 75 x 25 x 15 mm, 18 layers, straight on the table, the t
 - **Feel**: during the push and the pull the arm looks at the other blocks; if one moves more than ``FEEL_TOL`` the block
   is tight: the arm stops, backs off, and the block stays where it is.
 
-The blocks' heights differ a little, at random from the scene's seed, so the loose blocks change from tower to tower.
+Most layers have one block a little shorter than its neighbours, so a loose one: which, and how much, comes from the scene's
+seed and changes from tower to tower.
 
     do_move(arm, block, "out")          # the arm pushes; it, or an arm on the far side, pulls
     do_move(arm, block, "top:<slot>")   # 0..2: completes the top layer, or starts a new one across it
     python -m edwin_sim.jenga_gen3 --paper           # every block, no physics: which arm can push, pull, lay down
     python -m edwin_sim.jenga_gen3 --takes L10b:1,L7a:2 [--top] [--clip DIR]    # takes in physics, a fresh tower each
     python -m edwin_sim.jenga_gen3 --still 30        # the tower alone: how far its blocks move by themselves
-    python -m edwin_sim.jenga_gen3 --game            # one tower played for as long as it stands
+    python -m edwin_sim.jenga_gen3 --game --out g.json    # one tower played for as long as it stands
 """
 
 from __future__ import annotations
@@ -537,16 +538,20 @@ def planner_for(arm_id, L, solids=None) -> TowerPlanner:
 
 # ====================================================================== the tower as built
 def layout_blocks(j, seed=0):
-    """Every block of the tower as built: {id: dict(size, pos, yaw, layer, slot)}. The heights differ at random."""
+    """Every block of the tower as built: {id: dict(size, pos, yaw, layer, slot)}. The shorter blocks come from the seed;
+    never one that the weight of a leaning tower needs under it."""
     rng = np.random.default_rng(1000 + int(seed))
     l, w, h = j["l"], j["w"], j["h"]
     z, out = j["stand"], {}
     for k in range(j["layers"]):
         psi = j["yaw"] + (k % 2) * math.pi / 2
         perp = np.array([-math.sin(psi), math.cos(psi)])
-        s = j["spread"]
-        hs = h + np.clip(rng.normal(0.0, s, 3), -2.5 * s, 2.5 * s) if s else np.full(3, h)
-        ws = w - np.abs(rng.normal(0.0, s / 2, 3)) if s else np.full(3, w)
+        hs, ws = np.full(3, h), w - np.abs(rng.normal(0.0, 0.00005, 3))
+        draw, order, less = rng.random(), rng.permutation(3), rng.uniform(*j["short"])
+        if draw < j["loose"]:
+            off = float(np.asarray(j["lean_xy"]) @ perp) * (j["layers"] - k) / 2    # the weight above, off this layer's middle
+            keep = [i for i in order if not (i == 0 and off < -w / 2 + 0.003) and not (i == 2 and off > w / 2 - 0.003)]
+            hs[keep[0]] -= less
         for i in range(3):
             xy = np.asarray(j["center"]) + perp * (i - 1) * (w + j["gap"]) + np.asarray(j["lean_xy"]) * k
             out[f"L{k + 1}{'abc'[i]}"] = {"size": (l, float(ws[i]), float(hs[i])), "yaw": psi, "layer": k, "slot": i,
@@ -649,19 +654,30 @@ def close_up(arm):
     arm.grip(G.GRIP_CLOSED, 0.3, settle=0.05)
 
 
-def do_push(t, arm_id, pid, depths=DEPTHS, tol=FEEL_TOL):
-    """One finger pushes ``pid`` along its axis, away from the arm, then the arm goes home."""
-    pl, arm = planner(t, arm_id), t.arms[arm_id]
-    tower = blocks_now(t)
-    mv, why = None, ""
+def plan_out(t, arm_id, pid, who, depths=DEPTHS):
+    """The push, as deep as it goes, with an arm that can draw the block out after it: nothing moves unless both are
+    there. (Push or None, that arm, why not)."""
+    pl, tower, why = planner(t, arm_id), blocks_now(t), ""
+    loose = loose_blocks(t)
     for depth in depths:
         mv, w = plan_push(pl, tower, pid, depth)
-        if mv is not None:
-            break
-        why = why or w
-    if mv is None:
-        return {"ok": False, "reason": why, "moved": False}
-    b0 = tower[pid]
+        if mv is None:
+            why = why or w
+            continue
+        b = tower[pid]
+        then = {**tower, pid: Solid("box", b.size, np.asarray(b.pos) + mv.d * mv.depth, b.R)}
+        for a in pull_arms(t, arm_id, mv.d, who):
+            pu, w = plan_pull(planner(t, a), then, pid, mv.d, loose)
+            if pu is not None:
+                return mv, a, ""
+            why = why or w
+    return None, None, why
+
+
+def do_push(t, arm_id, pid, mv: Push, tol=FEEL_TOL):
+    """One finger pushes ``pid`` along its axis, away from the arm, then the arm goes home."""
+    pl, arm = planner(t, arm_id), t.arms[arm_id]
+    b0 = blocks_now(t)[pid]
     eye = Eye(t, (pid,))
     force = [0.0]
     tip = arm.ent.get_link(fingers(mv.finger)[0])
@@ -766,11 +782,14 @@ def take_out(t, arm_id, pid, who=None):
     who = who or jcfg(t).get("who", "two")
     before = {a: x.q() for a, x in t.arms.items()}
     eye = Eye(t, (pid,))
-    r1 = do_push(t, arm_id, pid)
-    res = {"moved": r1["moved"], "pusher": arm_id, "push": r1}
+    mv, first, why = plan_out(t, arm_id, pid, who)
+    if mv is None:
+        return {"ok": False, "moved": False, "pusher": arm_id, "puller": None, "reason": f"{why}; refused before moving"}
+    r1 = do_push(t, arm_id, pid, mv)
+    res = {"moved": True, "pusher": arm_id, "push": r1}
     r2, puller = None, None
     if r1["ok"]:
-        for a in pull_arms(t, arm_id, np.asarray(r1["d"]), who):
+        for a in sorted(pull_arms(t, arm_id, mv.d, who), key=lambda a: a != first):
             if a != arm_id:
                 t.arms[a].start_path()
             r2 = do_pull(t, a, pid, r1["d"])
@@ -1004,7 +1023,7 @@ def side_view(t, pid=None):
     if pid is not None:
         ax = blocks_now(t)[pid].R[:, 0]
         s = -1.0 if ax[0] * ax[1] < 0 else 1.0        # look along the other diagonal
-    t.cams["scene"].set_pose(pos=(0.86 * s, -0.86, 0.60), lookat=(0.0, 0.0, 0.13))
+    t.cams["scene"].set_pose(pos=(0.86 * s, -0.86, 0.60), lookat=(0.0, 0.0, 0.13), up=(0.0, 0.0, 1.0))
 
 
 def build(a, cameras=False):
@@ -1107,12 +1126,136 @@ def takes(a):
             raise SystemExit(4)
 
 
+# ====================================================================== a whole game
+def spare(t, tower, pid):
+    """m: with ``pid`` gone, how far inside each layer's blocks the weight above it stays; the smallest over the layers."""
+    layers = {}
+    for k, s in tower.items():
+        layers.setdefault(t.pieces[k].layer, []).append(k)
+    worst = 1.0
+    for n in sorted(layers)[:-1]:
+        base = [k for k in layers[n] if k != pid]
+        if not base:
+            return -1.0
+        above = [k for m, ks in layers.items() if m > n for k in ks if k != pid]
+        v = np.array([np.prod(tower[k].size) for k in above])
+        com = (np.array([tower[k].pos for k in above]) * v[:, None]).sum(0) / v.sum()
+        ax = level(tower[base[0]].R[:, 0])
+        side = np.array([-ax[1], ax[0], 0.0])
+        a, w = [float(tower[k].pos @ ax) for k in base], [float(tower[k].pos @ side) for k in base]
+        l2, w2 = tower[base[0]].size[0] / 2, tower[base[0]].size[1] / 2
+        ca, cs = float(com @ ax), float(com @ side)
+        worst = min(worst, cs - (min(w) - w2), max(w) + w2 - cs, ca - (min(a) - l2), max(a) + l2 - ca)
+    return worst
+
+
+def may_take(t, room=0.006):
+    """The blocks the game lets a player take (below the highest full layer) that the tower can spare: {id: spare}."""
+    tower = {k: s for k, s in blocks_now(t).items() if not getattr(t.pieces[k], "out", False)}
+    n = {}
+    for k in tower:
+        n[t.pieces[k].layer] = n.get(t.pieces[k].layer, 0) + 1
+    full = max((x for x, c in n.items() if c == 3), default=0)
+    out = {k: spare(t, tower, k) for k in tower if t.pieces[k].layer < full}
+    return {k: v for k, v in out.items() if v >= room}
+
+
+def free_slot(t):
+    n = {}
+    for p in t.pieces.values():
+        if p.kind == "block" and not getattr(p, "out", False):
+            n.setdefault(p.layer, set()).add(p.slot)
+    top = n[max(n)]
+    return next(s for s in (1, 0, 2) if len(top) == 3 or s not in top)
+
+
+def tower_state(t):
+    return {k: {"pos": [float(x) for x in p.pose()[0]], "quat": [float(x) for x in p.pose()[1]], "layer": int(p.layer), "slot": int(p.slot),
+                "out": bool(getattr(p, "out", False))} for k, p in t.pieces.items() if p.kind == "block"}
+
+
+def set_tower(t, state):
+    for k, s in state.items():
+        p = t.pieces[k]
+        p.ent.set_pos(np.array(s["pos"]))
+        p.ent.set_quat(np.array(s["quat"]))
+        p.ent.zero_all_dofs_velocity()
+        p.layer, p.slot, p.out = s["layer"], s["slot"], s["out"]
+    t.world.step(20)
+
+
+def game(a):
+    """Check 5: one tower, the arms in turn (1, 2, 3, 4): a block at random among those the tower can spare, out and on top;
+    a tight block is left where it is and another one tried. ``--out`` keeps the game: the same command plays on from there,
+    ``--minutes`` at a time, until the tower falls or nobody can move."""
+    w0 = time.time()
+    g = {"scene": a.scene, "seed": a.seed, "who": a.who, "config": json.loads(a.config), "turn": 0, "moves": 0, "over": "", "rows": [], "left": [], "blocks": None}
+    if a.out and os.path.exists(a.out):
+        with open(a.out) as f:
+            g = json.load(f)
+    if g["over"]:
+        print("GAME OVER", g["over"])
+        return
+    t = build(a, cameras=bool(a.clip))
+    if g["blocks"]:
+        set_tower(t, g["blocks"])
+    clip = None
+    if a.clip:
+        side_view(t)
+        clip = Clip(t, os.path.join(a.clip, f"game_{a.scene}_{a.seed}_{len(g['rows']):03d}.mp4"), a.every)
+    slowest = 0.0
+    while not g["over"] and time.time() - w0 + slowest < a.minutes * 60:
+        t1 = time.time()
+        arm = 1 + g["turn"] % 4
+        rng = np.random.default_rng([a.seed, g["turn"], len(g["rows"])])
+        can = may_take(t)
+        pick = [k for k in rng.permutation(sorted(can)) if f"{k}:{arm}" not in g["left"]]
+        row = None
+        for pid in pick:
+            slot = free_slot(t)
+            order = [arm] + [x for x in (3, 4, 1, 2) if x != arm]
+            row = one_take(t, str(pid), arm, a.who, (slot, order))
+            row.update(turn=g["turn"], spare_mm=round(can[pid] * 1000, 1))
+            if row["reason"].endswith("refused before moving"):
+                g["left"].append(f"{pid}:{arm}")
+                continue
+            break
+        else:
+            g["over"] = f"arm {arm} has no block it can take ({len(can)} the tower can spare)"
+            break
+        top = row.get("top") or {}
+        g["rows"].append(row)
+        if not row["standing"] or (top and not top["standing"]):
+            g["over"] = "the tower fell: " + (row["reason"] if not row["standing"] else top["reason"])
+        elif row["out"] and top.get("ok"):
+            g["moves"] += 1
+            g["turn"] += 1
+            g["left"] = []
+        elif row["out"]:                              # out, but not on top: it stays on the table; the game goes on
+            g["turn"] += 1
+            g["left"] = []
+        else:                                         # tight, or the grasp missed: another block
+            g["left"].append(f"{row['block']}:{arm}")
+        g["blocks"] = tower_state(t)
+        g["high_mm"] = round(1000 * max(s.pos[2] + s.size[2] / 2 for s in blocks_now(t).values()))
+        slowest = max(slowest, time.time() - t1)
+        print(json.dumps({k: row.get(k) for k in ("turn", "block", "arm", "puller", "out", "standing", "others_mm", "spare_mm", "reason", "sim_s", "wall_s")}
+                         | {"top": {k: top.get(k) for k in ("ok", "arm", "slot", "others_mm", "error_mm", "reason")} if top else None, "moves": g["moves"], "high_mm": g["high_mm"]}), flush=True)
+        dump(a.out, g)
+    if clip:
+        clip.close()
+    dump(a.out, g)
+    print("GAME OVER " + g["over"] if g["over"] else "GAME GOES ON", g["moves"], "moves", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--paper", action="store_true")
     ap.add_argument("--still", type=float, default=None)
     ap.add_argument("--takes", default=None)
     ap.add_argument("--who", default="two", help="two: another arm pulls; alone: the arm that pushed does it all")
+    ap.add_argument("--game", action="store_true", help="one tower played for as long as it stands; --out keeps it")
+    ap.add_argument("--minutes", type=float, default=13.0, help="--game: stop there, and play on with the same command")
     ap.add_argument("--top", action="store_true", help="and lay the block on top")
     ap.add_argument("--clip", default=None, help="a folder for the clips")
     ap.add_argument("--every", type=int, default=8)
@@ -1129,6 +1272,8 @@ def main():
         still(a)
     if a.takes:
         takes(a)
+    if a.game:
+        game(a)
 
 
 if __name__ == "__main__":

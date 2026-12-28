@@ -239,11 +239,15 @@ JENGA = {"l": 0.076, "w": 0.025, "h": 0.020, "layers": 6, "gap": 0.0005, "yaw_de
          "lean": 0.004, "lean_dir_deg": 0.0, "loose": 0.0004}
 
 
-# The Gen3 lite's tower: the game's real blocks, straight on the table (edwin_sim/jenga_gen3.py). ``spread``: how much the
-# blocks' heights differ (standard deviation, m), drawn from the seed; ``friction``: wood on wood; ``settle``: s, the
-# blocks find their seats before anything is played.
+# The Gen3 lite's tower: the game's real blocks, straight on the table (edwin_sim/jenga_gen3.py). ``loose``: the
+# share of the layers with one block a little shorter than its two neighbours, ``short`` m less high: the weight above
+# doesn't rest on it. Which layers, which of the three blocks and how much shorter come from the seed. The two others keep
+# the full height, so that every layer is level: with heights that all differ, each layer tilts a little and the sim's
+# soft friction lets the weight creep down the tilts (a leaning tower slid 1 to 13 mm in 30 s by itself).
+# ``friction``: wood on wood; ``settle``: s, the blocks find their seats before anything is played.
 JENGA_GEN3 = {"l": 0.075, "w": 0.025, "h": 0.015, "layers": 18, "gap": 0.0004, "yaw_deg": 45.0, "stand": 0.0,
-              "lean": 0.003, "lean_dir_deg": 0.0, "spread": 0.0001, "friction": 0.35, "settle": 2.0}
+              "lean": 0.003, "lean_dir_deg": 0.0, "loose": 0.75, "short": (0.00005, 0.0002),
+              "friction": 0.35, "settle": 2.0}
 # A tall tower of loose blocks needs finer contacts than the other scenes, or it creeps and falls by itself.
 JENGA_GEN3_WORLD = {"precision": "64", "box_box_detection": True, "iterations": 50}
 JENGA_GEN3_IMPEDANCE = 0.999
