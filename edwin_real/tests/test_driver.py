@@ -311,3 +311,23 @@ def test_the_password_is_never_written(arm_on, tmp_path):
     with arm_on() as (s, arm):
         arm.joint(6, 5)
     assert "a word" not in open(tmp_path / "log.jsonl").read()
+
+
+# ---- several arms, one program -------------------------------------------------------------------------------------------------
+def test_two_arms_at_once_keep_their_own_news(make_guards):
+    """Kinova's library keeps its list of listeners on the class, shared by all arms: one stopped must not stop the other."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    quiet = dict(go=True, say=lambda *_: None)
+    with StandIn(q=M.HOME, rate=3) as s1, StandIn(q=M.HOME, rate=3) as s2:
+        with Arm(s1.ip, ("a", "b"), make_guards(), port=s1.port, **quiet) as a1, \
+                Arm(s2.ip, ("a", "b"), make_guards(), port=s2.port, **quiet) as a2, ThreadPoolExecutor(2) as ex:
+            f1, f2 = ex.submit(a1.joint, 1, 40), ex.submit(a2.joint, 1, 40)
+            while s1.path is None or s2.path is None:
+                time.sleep(0.005)
+            time.sleep(0.3)
+            s1.fault()
+            with pytest.raises(ArmFault):
+                f1.result(20)
+            assert f2.result(20).end_off_deg < 0.5 and s2.q[0] == pytest.approx(40, abs=0.5) and s1.q[0] < 35
+            assert not any(e[0] == "ABORT" for e in a2._events)

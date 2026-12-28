@@ -14,9 +14,9 @@ from edwin_real import move, sheet
 from edwin_real.paths import Caps, check_file, legs, pace
 from edwin_real.place import Place
 
-W, H_SIDE, H_TOP, GAP, HEAD = 330, 300, 330, 16, 62
-SIDE = (-0.42, 0.24, 0.0, 0.60)          # y from, y to, z from, z to (m)
-TOP = (-0.22, 0.22, -0.42, 0.13)         # x from, x to, y from, y to
+W, H_SIDE, H_TOP, GAP, HEAD = 330, 300, 390, 16, 62
+SIDE = (-0.40, 0.26, 0.0, 0.60)          # y from, y to, z from, z to (m)
+TOP = (-0.275, 0.275, -0.39, 0.26)       # x from, x to, y from, y to
 FILL = ("#8d99a6", "#a9b3bd", "#97a2ae", "#a9b3bd", "#97a2ae", "#46525e")
 BLOCK, LINE = "#e8833a", "#2b3138"
 BASE = 0.055                             # m, half the base's plate; its body stands inside it
@@ -65,17 +65,19 @@ def _hull(p):
 
 
 def _hand_parts(grip: float):
-    """The hand without its fingers, and the two fingers as they stand (the outline has them from open to closed)."""
-    pts = M.outline(False)[5]
-    body = pts[pts[:, 2] < 0.075]
+    """The hand (its barrel and palm) and the two fingers as they stand, sizes from the model's meshes."""
+    a = np.linspace(0, 6.3, 24)
+    barrel = np.array([[0.033 * np.cos(t), 0.033 * np.sin(t), z] for t in a for z in (0.0, 0.036)])
+    palm = np.array([[x * i, y * j, z] for i in (-1, 1) for j in (-1, 1) for x, y, z in
+                     ((0.033, 0.033, 0.030), (0.030, 0.045, 0.046), (0.025, 0.045, 0.062), (0.017, 0.036, 0.078))])
     gap, tip, w = M.width_for(grip) / 2, M.tip_z(grip), M.FINGER_WIDE / 2
     out = []
     for s in (-1, 1):
         root = 0.030 + 0.25 * gap
         out.append(np.array([[x, s * y, z] for x in (-w, w) for y, z in
-                             ((root - 0.008, 0.07), (root + 0.012, 0.07), (gap + 0.018, 0.115), (gap + 0.007, tip), (gap, tip),
+                             ((root - 0.008, 0.064), (root + 0.012, 0.064), (gap + 0.018, 0.115), (gap + 0.007, tip), (gap, tip),
                               (gap, 0.115))]))
-    return [body] + out
+    return out + [barrel, palm]
 
 
 def svg(d: dict, place: Place, speed: float = 1.0, start: str = "C2") -> str:
@@ -121,7 +123,7 @@ def svg(d: dict, place: Place, speed: float = 1.0, start: str = "C2") -> str:
         out.append(f'<text x="{ox + W}" y="{oy + 20}" font-size="13" text-anchor="end" fill="#59636e">{m["t"]:.0f} s</text>')
         base = place.to_table(np.array([[x, y, z] for x in (-BASE, BASE) for y in (-BASE, BASE) for z in (0, 0.02)]))
         body = place.to_table(np.array([[0.045 * np.cos(t), 0.045 * np.sin(t), z] for t in np.linspace(0, 6.3, 24)
-                                        for z in (0.0, 0.10)]))
+                                        for z in (0.0, 0.13)]))
         # from the side: y to the right, z up
         y0 = oy + HEAD - 10
         f = scale(SIDE, W, H_SIDE)
@@ -132,8 +134,13 @@ def svg(d: dict, place: Place, speed: float = 1.0, start: str = "C2") -> str:
         out.append(f'<text x="{ox + 8}" y="{y0 + 18}" font-size="12" fill="#59636e">from the side</text>')
         # from above: x to the right, y up
         y1 = y0 + H_SIDE + 8 + GAP
-        f = scale(TOP, W, H_TOP)
-        out.append(f'<svg x="{ox}" y="{y1}" width="{W}" height="{H_TOP}"><rect width="{W}" height="{H_TOP}" fill="#e9dfcf"/>')
+        out.append(f'<clipPath id="c{i}"><rect x="{ox}" y="{y1}" width="{W}" height="{H_TOP}"/></clipPath>')
+        out.append(f'<g clip-path="url(#c{i})"><rect x="{ox}" y="{y1}" width="{W}" height="{H_TOP}" fill="#e9dfcf"/>')
+        flat = scale(TOP, W, H_TOP)
+
+        def f(p, flat=flat, ox=ox, y1=y1):
+            return flat(p) + [ox, y1]
+
         w, h = np.array(sheet.PAPER["letter"]) / 2000
         poly(f(np.array([[-w, -h], [w, -h], [w, h], [-w, h]])), "#ffffff", 0, 0, "#b9b9b9")
         for n, (x, y) in sheet.MARKS.items():
@@ -146,7 +153,7 @@ def svg(d: dict, place: Place, speed: float = 1.0, start: str = "C2") -> str:
             out.append(f'<text x="{q[0]:.1f}" y="{q[1]:.1f}" font-size="12" text-anchor="middle" fill="#59636e">{name}</text>')
         for c, x in [("#6f7b87", base), ("#7d8894", body)] + sorted(parts, key=lambda a: a[1][:, 2].mean()):
             poly(_hull(f(x[:, :2])), c, 0, 0, more='fill-opacity="0.85"')
-        out.append('<text x="8" y="18" font-size="12" fill="#59636e">from above</text></svg>')
+        out.append(f'<text x="{ox + 8}" y="{y1 + 18}" font-size="12" fill="#59636e">from above</text></g>')
     return "\n".join(out + ["</svg>"]) + "\n"
 
 

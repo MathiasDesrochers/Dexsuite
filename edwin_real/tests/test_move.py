@@ -138,3 +138,16 @@ def test_replaying_a_file_from_elsewhere(table, pl, tmp_path):
         assert "ExecuteWaypointTrajectory" not in s.calls and "SendGripperCommand" not in s.calls
         assert move.replay(link, json.loads(json.dumps(d)), HERE)["ok"]
     assert len(legs(d).legs) == 3
+
+
+def test_the_drawing(pl):
+    from xml.etree import ElementTree
+
+    from edwin_real import draw
+
+    d = move.plan_move(pl, "red1", {"red1": Block("C2")}, "C4", M.HOME)
+    s = draw.svg(d, HERE)
+    ElementTree.fromstring(s)
+    assert s.count("from the side") == s.count("from above") == 6 and "5. Down on C4" in s
+    m = draw.moments(d)
+    assert [x["t"] for x in m] == sorted(x["t"] for x in m)
