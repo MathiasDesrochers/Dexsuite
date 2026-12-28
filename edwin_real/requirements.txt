@@ -1,10 +1,17 @@
-# For Python 3.11, in an environment of its own: Kinova's API needs this old protobuf, and other packages upgrade it.
-# Then Kinova's API itself, without its own pins (protobuf 3.5.1 doesn't run on Python 3.10 or later):
-#   pip install --no-deps kortex_api-2.3.0.post34-py3-none-any.whl
-# from https://artifactory.kinovaapps.com/artifactory/generic-public/kortex/API/2.3.0/
-#   sha256 1cffd7ca2afe4dfbe71bc9c22379c69a8d04ff197676a6902aee06a191868805
-protobuf==3.20.3
+# Python 3.11 or 3.12, in an environment of its own. Then Kinova's API itself, without its own pins. One of the two:
+#
+# - 2.9.1.dev1, from Kinova, not on its public page and not in this repo (it's public): kept beside the code on each PC.
+#     pip install "protobuf>=5,<7"; pip install --no-deps kortex_api-2.9.1.dev1-py3-none-any.whl
+#     sha256 a2ca86739ce8a12d60038a57bf2df5cb96c9f29cca8709961bffa7fd7f50cb4f
+# - 2.3.0, the older one, if an arm and the newer one don't get along. Its own pin, protobuf 3.5.1, doesn't run on Python 3.10+.
+#     pip install protobuf==3.20.3; pip install --no-deps kortex_api-2.3.0.post34-py3-none-any.whl
+#     from https://artifactory.kinovaapps.com/artifactory/generic-public/kortex/API/2.3.0/
+#     sha256 1cffd7ca2afe4dfbe71bc9c22379c69a8d04ff197676a6902aee06a191868805
+#
+# On franka2, franka2/update.sh does all of it.
 deprecated==1.2.7
 numpy
+scipy
 mujoco==3.3.7
 pytest
+pyyaml

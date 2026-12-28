@@ -19,7 +19,10 @@ import numpy as np
 from edwin_sim.layout import (ARM_COLORS, ARM_DIRS, COLORS, TEAM_COLORS, TEAMS_DEFAULT, grid as _grid,  # noqa: F401
                               rect_dist)  # noqa: F401
 
-D_ARM = 0.31               # m, table centre to each arm's base axis (joint 1)
+# On paper (plancheck, every other place taken), every arm reaches every place of the four boards and its own slots with
+# the bases 300 to 330 mm from the centre, whether they stand straight on the table, on Kinova's plate (about 30 mm) or
+# on the plate and its quick connect (about 60 mm). At 285 the shape board's A3 is lost, at 340 the rack's c7.
+D_ARM = 0.32               # m, table centre to each arm's base axis (joint 1)
 BASE_Z = 0.0               # m, the base's underside above the table (0: straight on the table)
 EDGE = 0.06                # m, the table's edge behind the base's axis
 TABLE_SIZE = 2 * (D_ARM + EDGE)
@@ -27,6 +30,7 @@ TABLE_THICK = 0.03
 
 PITCH = 0.068              # m, spot pitch on the shape grid
 CUBE = 0.040               # m, cube side
+SLOT_INNER = 0.210         # m, the supply slots' first row and column, from the table's middle lines
 
 # Home: folded back, the elbow behind the base, the hand over the shoulder. Searched on the collision shapes with the
 # camera on: nothing more than 50 mm in front of the base's axis or 90 mm to its side, 12 mm between any two links.
@@ -37,19 +41,28 @@ SIZES = {
     "ttt_pitch": {3: 0.110, 4: 0.085}, "cell_mark": {3: 0.102, 4: 0.077}, "board_rim": 0.012,
 }
 
+# Colours (S5c's asks, for a clear picture): nothing on the table has an arm's or a team's colour but the pieces.
+LOOK = {"floor": (0.85, 0.85, 0.86), "spot": (0.74, 0.74, 0.73), "target": (0.74, 0.60, 0.90), "slot": (0.80, 0.80, 0.79),
+        "rack": (0.78, 0.80, 0.82, 0.35), "rack_wall": (0.78, 0.80, 0.82, 0.12)}
+
 # Connect Four: discs of 36 mm, 18 thick, in a rack on the table's diagonal.
 C4 = {
     "cols": 7, "rows": 6,
     "disc_d": 0.036, "disc_t": 0.018,
-    "cell_w": 0.042, "sep": 0.004, "gap": 0.022, "wall_t": 0.004, "base_h": 0.010, "top_margin": 0.004,
+    "cell_w": 0.042, "sep": 0.004, "gap": 0.024, "wall_t": 0.004, "base_h": 0.010, "top_margin": 0.004,
     "angle_deg": 45.0,
     "foot": (0.030, 0.14, 0.008),          # along the rack, across, high
-    "chock": (0.020, 0.004, 0.008, 0.0186),  # along the disc's axis, thick, high, middle's distance from the disc's
+    "chock": (0.020, 0.004, 0.008, 0.0194),  # along the disc's axis, thick, high, middle's distance from the disc's
 }
+
+# A disc waits with its flat side to its arm, so the hand comes with its camera to the side, never over the rack or
+# toward the arm's own base.
+DISCS_FACE_ARM = True
 
 SCENE_CAMERAS: dict = {}                   # no fixed cameras yet (the arms carry theirs)
 MARKERS: dict = {}
-VIEWS = {"scene": {"pos": (0.0, -0.78, 1.55), "lookat": (0.0, -0.02, 0.0), "fov": 42},
+# The scene view looks over arm 1 folded at home (0.50 m high), so it hides none of the board.
+VIEWS = {"scene": {"pos": (0.0, -0.40, 1.80), "lookat": (0.0, -0.03, 0.0), "fov": 36},
          "top": {"pos": (0.0, 0.0, 2.05), "lookat": (0.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "fov": 28}}
 
 
@@ -69,22 +82,24 @@ def arm_frame(arm: int, forward: float, lateral: float) -> np.ndarray:
     return arm_pan_xy(arm) + forward * f + lateral * np.array([-f[1], f[0]])
 
 
-def grid(n: int, pitch: float = PITCH, center=(0.0, 0.0)):
-    return _grid(n, pitch, center)
+def grid(n: int, pitch: float | None = None, center=(0.0, 0.0)):
+    return _grid(n, PITCH if pitch is None else pitch, center)
 
 
-def corner_slots(pitch: float = 0.068, inner: float = 0.210):
-    """Supply slots: a 3 x 3 block in each table corner, split between the corner's two arms as on the SO-101's table
-    (9 slots an arm). Each arm's list starts with the slots its own camera sees with the board: the ones farthest in
-    front of it. Returns {arm: [(x, y), ...]}."""
-    from edwin_sim import layout as so
+def corner_slots(pitch: float | None = None, inner: float | None = None):
+    """Supply slots, 9 an arm, the same for the four seats: {arm: [(x, y), ...]}.
 
-    out = so.corner_slots(pitch, inner)
-    for a, sl in out.items():
-        d = np.array(ARM_DIRS[a])
-        side = np.array([-d[1], d[0]])
-        sl.sort(key=lambda p: (round(float(np.dot(p, d)), 3), abs(round(float(np.dot(p, side)), 3)),
-                               float(np.dot(p, side))))
+    Seen from an arm: a row of 7 along the board's near side (one on each side of the middle, then out to the corners;
+    the corner's own slot goes to the arm that has it on its left), then one more behind it at each end. The first five are the
+    ones its camera sees best together with the board (S5c), then the two nearest its middle, then the two behind."""
+    p, i = pitch or PITCH, inner or SLOT_INNER
+    row = [(-i, 0), (-i - p, 0), (i + p, 0), (-i - 2 * p, 0), (i + 2 * p, 0), (-i + p, 0), (i - p, 0),
+           (-i - 2 * p, p), (i + 2 * p, p)]                       # (to the arm's left (-) or right, behind the row)
+    out = {}
+    for a, d in ARM_DIRS.items():
+        d = np.array(d, float)                                    # from the centre to the arm
+        right = np.array([-d[1], d[0]])                           # the arm's right hand, facing the centre
+        out[a] = [tuple(float(x) for x in d * (i + back) + right * side) for side, back in row]
     return out
 
 
