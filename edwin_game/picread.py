@@ -21,9 +21,11 @@ import math
 
 import numpy as np
 
-FULL = 0.6                  # the share of the outline in one colour that makes a piece
+# The share of the outline in one colour that makes a piece. Set on practice boards (seeds 5000 to 5059, never used by the
+# checks): a piece always covered 100 % of it; an empty place 0 % on the grids, 80 % at most in the rack.
+FULL = {"grid": 0.6, "rack": 0.9}
 CUBE_IN, DISC_IN = 0.8, 0.7     # the outline's own size against the piece's: its edges are left out
-FACE_FROM = 0.35            # a disc's face is looked at from this share of its radius above its middle
+FACE_FROM = 0.45            # a disc's face is looked at from this share of its radius above its middle
 
 
 @functools.lru_cache(maxsize=None)
@@ -122,7 +124,7 @@ def read(picture, scene: str, config: dict, arm: int, kind: str, detail: dict | 
         if detail is not None:
             detail[place, k] = s
         best = max(s, key=s.get)
-        got.setdefault(place, []).append(best if s[best] >= FULL else None)
+        got.setdefault(place, []).append(best if s[best] >= FULL["rack" if t.places[place].kind == "column" and kind == "own_picture" else "grid"] else None)
     if kind == "world_picture":
         return {p: [next((c for c in reversed(v) if c), None)] if any(v) else [] for p, v in got.items()}
     out = {}
