@@ -14,3 +14,4 @@ numpy
 scipy
 mujoco==3.3.7
 pytest
+pyyaml
