@@ -13,11 +13,12 @@ SUBSTEPS = 4       # 2.5 ms substeps: contacts stay stiff when a jaw squeezes a 
 TIMECONST = 0.005  # s, contact resolve time (MuJoCo's timeconst): 2 substeps, the stiffest Genesis allows
 NOSLIP = 0         # Genesis' experimental no-slip pass (0 = off)
 
-# The light (S5c). The four seats must be copies of each other, so the light is too: four equal lamps over the table's
-# corners, each seat between two of them. The renderer takes at most 4 lights. (directions, strength, ambient, background)
-LAMP_DIRS = ((-1.0, -1.0, -2.2), (1.0, -1.0, -2.2), (1.0, 1.0, -2.2), (-1.0, 1.0, -2.2))
-LAMP = 1.3
-AMBIENT = 0.42
+# The light (S5c). The four seats must be copies of each other, so the light is too: one lamp straight above, soft
+# (a strong even light with it), so the only shadows are right under things. A slanted lamp put a different shadow over
+# the board for each seat. The renderer takes at most 4 lights, and only those given here, before the build.
+LAMP_DIRS = ((0.0, 0.0, -1.0),)
+LAMP = 2.8
+AMBIENT = 0.55
 BACKGROUND = (0.90, 0.91, 0.93)
 
 
