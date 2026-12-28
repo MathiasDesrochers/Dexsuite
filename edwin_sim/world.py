@@ -13,6 +13,13 @@ SUBSTEPS = 4       # 2.5 ms substeps: contacts stay stiff when a jaw squeezes a 
 TIMECONST = 0.005  # s, contact resolve time (MuJoCo's timeconst): 2 substeps, the stiffest Genesis allows
 NOSLIP = 0         # Genesis' experimental no-slip pass (0 = off)
 
+# The light (S5c). The four seats must be copies of each other, so the light is too: four equal lamps over the table's
+# corners, each seat between two of them. The renderer takes at most 4 lights. (directions, strength, ambient, background)
+LAMP_DIRS = ((-1.0, -1.0, -2.2), (1.0, -1.0, -2.2), (1.0, 1.0, -2.2), (-1.0, 1.0, -2.2))
+LAMP = 1.3
+AMBIENT = 0.42
+BACKGROUND = (0.90, 0.91, 0.93)
+
 
 def init_genesis(backend: str = "cpu", seed: int = 0):
     import genesis as gs
@@ -53,10 +60,10 @@ class World:
             ),
             vis_options=gs.options.VisOptions(
                 show_world_frame=False,
-                ambient_light=(0.35, 0.35, 0.35),
-                lights=[
-                    {"type": "directional", "dir": (-0.4, -0.3, -1.0), "color": (1.0, 1.0, 1.0), "intensity": 4.0},
-                ],
+                background_color=_w.BACKGROUND,
+                ambient_light=(_w.AMBIENT,) * 3,
+                lights=[{"type": "directional", "dir": d, "color": (1.0, 1.0, 1.0), "intensity": _w.LAMP}
+                        for d in _w.LAMP_DIRS],
                 shadow=True,
                 plane_reflection=False,
             ),
