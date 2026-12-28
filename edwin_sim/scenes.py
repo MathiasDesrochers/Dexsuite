@@ -261,7 +261,9 @@ def jenga_gen3_config(config, leaning=False):
 
 def world_options(name, config):
     """What the scene asks of the simulation, beyond the usual settings."""
-    return dict(JENGA_GEN3_WORLD) if BUILDERS[name] == "jenga" and config.get("robot") == "gen3_lite" else {}
+    if BUILDERS[name] != "jenga" or config.get("robot") != "gen3_lite":
+        return {}
+    return {**JENGA_GEN3_WORLD, **config.get("world", {})}
 
 
 def _build_jenga_gen3(t, gs, sc, config):

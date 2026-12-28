@@ -854,18 +854,26 @@ class Clip:
         import imageio
 
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.t, self.cam, self.every, self.n, self.on = t, cam, every, 0, True
+        self.t, self.cam, self.every, self.n, self.on, self.path, self.small = t, cam, every, 0, True, path, []
         self.w = imageio.get_writer(path, fps=25, codec="libx264", quality=7, macro_block_size=8)
         t.world.recorders.append(self.frame)
 
     def frame(self, k):
         if self.on and k % self.every == 0:
-            self.w.append_data(np.asarray(self.t.render(self.cam))[..., :3])
+            im = np.asarray(self.t.render(self.cam))[..., :3]
+            self.w.append_data(im)
+            if self.n % 12 == 0:
+                self.small.append(im[::2, ::2].copy())
             self.n += 1
 
     def close(self):
+        import imageio
+
         self.t.world.recorders.remove(self.frame)
         self.w.close()
+        if self.small:                                # a sheet of 16 of its frames, to look at quickly
+            f = [self.small[i] for i in np.linspace(0, len(self.small) - 1, 16).astype(int)]
+            imageio.imwrite(self.path[:-4] + ".png", np.vstack([np.hstack(f[i:i + 4]) for i in range(0, 16, 4)]))
 
 
 def look_at(t, pos, at, fov=30):
