@@ -45,7 +45,8 @@ MOUNTS = {
     "gen3_lite": ("gripper_base_link", np.eye(3)),
     "so_101": ("gripper", np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])),
 }
-LOOK_FILE = os.path.join(os.path.dirname(__file__), "look_poses.json")       # {robot: {scene or "*": [joint angles]}}
+# {robot: {scene or "*": [joint angles]}}; LOOK_POSES in the environment: another such file, to try poses out
+LOOK_FILE = os.environ.get("LOOK_POSES") or os.path.join(os.path.dirname(__file__), "look_poses.json")
 
 
 # ====================================================================== geometry
