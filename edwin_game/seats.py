@@ -204,6 +204,13 @@ def real_piece(scene: str, arm: int, said: str, config: dict | None = None, word
     return back[_norm(said)]
 
 
+def same_name(scene: str, arms, config: dict | None = None) -> list[str]:
+    """The board places all these arms call the same in own view, blocked ones left out: the natural middle, where a
+    shared habit still meets. Arms on the same face of the rack (1 and 4, 2 and 3) call every column the same."""
+    books = [book(scene, a, config) for a in arms]
+    return [p for p in books[0].order if len({b.name[p] for b in books}) == 1 and not books[0].table.places[p].blocked]
+
+
 # ---------------------------------------------------------------------- the board
 def as_board(scene: str, config: dict | None, board) -> Board:
     """A ``Board`` from a ``Board``, the sim's ``get_state()`` or a plain ``{piece: place}`` (in a column: the order

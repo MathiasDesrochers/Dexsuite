@@ -49,17 +49,35 @@ def load_config(path: str) -> dict:
     for c in cfg["conditions"].values():
         if c and "agents" in c:
             c["agents"] = {int(k): v for k, v in c["agents"].items()}
-    return cfg
+    return swap_seats(cfg) if cfg.get("swap_seats") else cfg
+
+
+def swap_seats(cfg: dict) -> dict:
+    """``swap_seats: true``: each condition is also played as ``<name>_swapped``, on the same boards, with the agents of
+    each team changing seats. A condition whose teams hold the same agent in every seat is played once: swapping would
+    change nothing."""
+    out = {}
+    for name, c in cfg["conditions"].items():
+        out[name] = c
+        full = condition(cfg, name)
+        agents = dict(full["agents"])
+        for arms in make_game(cfg["game"], full["settings"], 0).teams.values():
+            agents.update({a: full["agents"].get(b) for a, b in zip(arms, reversed(arms)) if b in full["agents"]})
+        if agents != full["agents"]:
+            out[name] = {**(c or {}), "pair": name}
+            out[name + "_swapped"] = {**(c or {}), "pair": name, "seats": agents}
+    return {**cfg, "conditions": out}
 
 
 def condition(cfg: dict, name: str) -> dict:
     c = cfg["conditions"][name] or {}
-    agents = {a: deep_merge(cfg["agents"].get(a, {}), c.get("agents", {}).get(a)) for a in
-              set(cfg["agents"]) | set(c.get("agents", {}))}
+    agents = c.get("seats") or {a: deep_merge(cfg["agents"].get(a, {}), c.get("agents", {}).get(a)) for a in
+                                set(cfg["agents"]) | set(c.get("agents", {}))}
     return {"name": name, "settings": deep_merge(cfg["settings"], c.get("settings")),
             "view": deep_merge(cfg["view"], c.get("view")), "agents": agents,
             "live": deep_merge(cfg.get("live", {}), c.get("live")),
-            "retries": int(c.get("retries", cfg.get("retries", 1)))}
+            "retries": int(c.get("retries", cfg.get("retries", 1))),
+            **({"pair": c["pair"], "swapped": "seats" in c} if "pair" in c else {})}
 
 
 class Ctx:
@@ -86,7 +104,8 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
         agents[arm] = make_agent(cond["agents"][arm], arm, f"{seed}", ctx)
     setup = game.setup_record()
     setup.update(type="setup", run=ctx.run_id, game_id=game_id, condition=cond["name"], view=cond["view"],
-                 retries=cond["retries"], agents={a: ag.describe() for a, ag in agents.items()}, backend=backend)
+                 retries=cond["retries"], agents={a: ag.describe() for a, ag in agents.items()}, backend=backend,
+                 **{k: cond[k] for k in ("pair", "swapped") if k in cond})
     sim = None
     os.makedirs(os.path.dirname(path), exist_ok=True)
     f = open(path, "w")
@@ -350,6 +369,10 @@ def write_md(path, run):
              "## Where the pieces went", ""]
     for name, c in run["conditions"].items():
         lines += where_table(name, c["where"])
+    if run.get("read_check"):
+        from edwin_game.readcheck import table
+
+        lines += ["## Can each model read its board?", "", *table(run["read_check"]), ""]
     lines += ["## Per condition", "", "```json",
              json.dumps({n: {k: v for k, v in c.items() if k != "where"} for n, c in run["conditions"].items()},
                         indent=1), "```", "", "## Measure", "",
@@ -398,6 +421,11 @@ def main(argv=None):
     jobs = [(conds[n], s) for s in seeds for n in names]       # seed-major: a budget stop leaves whole seeds
     t0 = time.time()
     results = []
+    read = None
+    if cfg.get("read_check"):               # before any game: can each model read its board?
+        from edwin_game import readcheck
+
+        read = readcheck.run(cfg["game"], conds, cfg["read_check"], ctx, os.path.join(out_dir, "read_check.jsonl"), a.seed)
 
     def job(cond, seed):
         path = os.path.join(out_dir, "games", cond["name"], f"{seed:06d}.jsonl")
@@ -435,6 +463,7 @@ def main(argv=None):
     run = {"run_id": run_id, "config_path": a.config, "game": cfg["game"], "seeds": seeds, "backend": a.backend,
            "concurrency": a.concurrency, "wall_s": wall, "games_played": len(results), "not_started": not_started,
            "fatal": ctx.fatal, "conditions": summarize(cfg["game"], results), "measure": meas,
+           **({"read_check": read} if read is not None else {}),
            "spend": {"run_usd": round(spender.spent, 6) if spender else 0.0, "calls": spender.calls if spender else 0,
                      "budget_usd": a.budget_usd, "ledger_cap_usd": a.ledger_cap_usd,
                      "ledger_after_usd": round(ledger_total(a.ledger), 6),

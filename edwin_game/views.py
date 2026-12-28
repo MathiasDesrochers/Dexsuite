@@ -224,6 +224,15 @@ def _teller(game, view: dict):
     return own_text.Teller(game, view["_meta"]["arm"], view["own_words"], view["arm_numbers"])
 
 
+def board_lines(view: dict) -> list[str]:
+    """The board as the message gives it: the drawing and its JSON, or what the picture beside it shows."""
+    if is_own(view):
+        return own_text.board_lines(view)
+    if view.get("picture"):
+        return [view["picture_text"]]
+    return ["Board:", view["board_text"], "", "Board as JSON: " + json.dumps(view["board"], separators=(",", ":"))]
+
+
 def render_text(view: dict) -> str:
     """The view as the user message of a prompt (no real name from ``_meta``)."""
     if is_own(view):
@@ -235,12 +244,8 @@ def render_text(view: dict) -> str:
            + (f", with arm {' and arm '.join(map(str, view['teammates']))}." if view["teammates"] else ".")]
     if view.get("moves_left") is not None:
         out.append(f"Moves left for your team, this one included: {view['moves_left']}.")
-    if view.get("picture"):
-        out += ["", view["picture_text"], ""]
-    elif not blind:
-        out += ["", "Board:", view["board_text"], "",
-                "Board as JSON: " + json.dumps(view["board"], separators=(",", ":"))]
-        out.append("")
+    if not blind:
+        out += ["", *board_lines(view), ""]
     if blind:
         pass                                  # no word on what has been played
     elif view["history"]:
