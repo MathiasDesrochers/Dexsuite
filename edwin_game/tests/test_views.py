@@ -1,0 +1,84 @@
+"""The arms' own views without the sim: the geometry, the places' visibility rules, and the sheet's layout."""
+
+import math
+
+import numpy as np
+import pytest
+
+from edwin_game.board import stand_in
+from edwin_sim import armview as V
+
+
+def camera(pos, at):
+    """A camera at ``pos`` looking at ``at``, its up toward +y."""
+    pos, at = np.asarray(pos, float), np.asarray(at, float)
+    f = (at - pos) / np.linalg.norm(at - pos)
+    side = np.cross(f, (0.0, 1.0, 0.0))
+    side /= np.linalg.norm(side)
+    return V.rigid(np.column_stack([side, np.cross(side, f), -f]), pos)
+
+
+def test_to_pixels_puts_what_it_looks_at_in_the_middle():
+    T = camera((0.0, -0.3, 0.7), (0.0, 0.05, 0.0))
+    uv, z = V.to_pixels(T, [[0.0, 0.05, 0.0], [0.05, 0.05, 0.0], [0.0, 0.15, 0.0]])
+    assert np.allclose(uv[0], (960, 540)) and z[0] == pytest.approx(math.hypot(0.35, 0.7))
+    assert uv[1][0] > 960 and uv[2][1] < 540                      # right is right, far is up
+
+
+def test_hull_area():
+    assert V.hull_area([(0, 0), (2, 0), (2, 3), (0, 3), (1, 1)]) == pytest.approx(6.0)
+
+
+@pytest.mark.parametrize("robot", ["so_101", "gen3_lite"])
+def test_shows_says_what_is_in_front_and_what_is_off_the_picture(robot):
+    t = stand_in("tictactoe", {"robot": robot})
+    v = V.Views()
+    v.t = t
+
+    class Ent:
+        def __init__(self, i):
+            self.idx = i
+
+    for i, p in enumerate(t.pieces.values()):
+        p.ent = Ent(i + 1)
+    T, res = camera((0.0, 0.0, 1.8), (0.0, 0.0, 0.0)), (400, 400)
+    fov = 2 * math.degrees(math.atan(t.L.TABLE_SIZE / 2 / 1.8))
+    far = np.full(res[::-1], 1.8)                                 # nothing on the table
+    pieces, places = v.shows(T, far, np.full(res[::-1], -1), fov)
+    assert not any(ok for _, ok in pieces.values())
+    assert all(places[p][1] for p in ("A1", "B2", "C3"))
+    near = far.copy()
+    near[:, :200] = 1.0                                           # something over the left half of the picture
+    _, places = v.shows(T, near, np.full(res[::-1], -1), fov)
+    assert not places["B1"][1] and places["B3"][1]
+    _, places = v.shows(T, far, np.full(res[::-1], -1), fov / 12)  # only the middle fits
+    assert places["B2"][1] and not places["A1"][1]
+    for p in t.pieces.values():
+        p.ent = None
+
+
+def test_the_four_seats_of_the_gen3_lite_are_the_same_table_turned():
+    from edwin_sim.lookfind import seen_from
+
+    for scene in ("shape", "tictactoe", "tictactoe4", "connect4"):
+        t = stand_in(scene, {"robot": "gen3_lite"})
+        seats = {a: seen_from(t, a) for a in (1, 2, 3, 4)}
+        key = lambda pts: sorted(np.round(np.abs(np.asarray(pts)), 4).tolist())      # left and right may swap
+        for a in (2, 3, 4):
+            for k in (0, 1):
+                assert key(seats[a][k]) == key(seats[1][k]), (scene, a)
+            assert len(seats[a][2]) == len(seats[1][2])
+
+
+def test_sheet_puts_each_picture_on_its_arm_s_side():
+    from edwin_sim.sheet import compose
+
+    c = {1: (250, 10, 10), 2: (10, 250, 10), 3: (10, 10, 250), 4: (250, 250, 10)}
+    own = {a: np.full((108, 192, 3), rgb, np.uint8) for a, rgb in c.items()}
+    im = np.asarray(compose(np.full((160, 160, 3), 128, np.uint8), own, {a: ("red", rgb) for a, rgb in c.items()},
+                            None, "Test", ""))
+    h, w = im.shape[:2]
+    at = {1: (w // 2, h - h // 8), 2: (w // 8, h // 2), 3: (w // 2, h // 8), 4: (w - w // 8, h // 2)}
+    for a, (x, y) in at.items():
+        assert tuple(im[y, x]) == c[a]
+    assert tuple(im[h // 2, w // 2]) == (128, 128, 128)
