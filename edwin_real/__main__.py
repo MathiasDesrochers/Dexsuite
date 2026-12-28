@@ -1,8 +1,12 @@
 """The commands for one real Gen3 lite.
 
     python -m edwin_real read                          # on a stand-in arm: nothing real
-    python -m edwin_real --ip 192.168.1.10 read        # the real one, reading only
-    python -m edwin_real --ip 192.168.1.10 --go home   # the real one, moving
+    python -m edwin_real doctor                        # everything plugged into this PC, reading only
+    python -m edwin_real --seat 1 read                 # the real arm of seat 1, reading only
+    python -m edwin_real --seat 1 --go home            # the real one, moving
+
+On franka2, ``~/edwin-coord/edwin`` stands for ``python -m edwin_real``. On a PC with one arm, ``--ip 192.168.1.10`` does
+without seats.
 
 Without ``--go`` a command checks everything and says what it would do; it sends nothing that moves the arm.
 Ctrl+C stops the arm. In a Windows terminal, a click in the window selects text and the first Ctrl+C then only copies:
@@ -24,6 +28,7 @@ from edwin_real import place as pl
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import BadPath, load
+from edwin_real.seats import SeatError
 
 DEG = model.DEG
 
@@ -48,10 +53,19 @@ def login() -> tuple[str, str]:
     return input("the arm's user: "), getpass.getpass("its password: ")
 
 
+def kept_login() -> tuple[str, str] | None:
+    """The login if it's kept somewhere, without asking."""
+    if os.environ.get("EDWIN_ARM_LOGIN") or os.path.exists(os.path.join(home_folder(), "login.txt")):
+        return login()
+    return None
+
+
 def parser():
     p = argparse.ArgumentParser(prog="python -m edwin_real", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ip", help="the real arm's address (by USB: 192.168.1.10). Without it: a stand-in arm")
+    p.add_argument("--seat", type=int, choices=(1, 2, 3, 4), help="the real arm of this seat, found by its serial number "
+                   "(Linux); it's also that arm of the table")
     p.add_argument("--go", action="store_true", help="really move. Without it nothing is sent")
     p.add_argument("--speed", type=float, default=1.0, help="1 (default): 10 deg/s and 50 mm/s at most; up to 4")
     p.add_argument("--camera", action="store_true", help="the camera and its collar are on the hand")
@@ -64,6 +78,13 @@ def parser():
     def cmd(name, text):
         return s.add_parser(name, help=text, description=text)
 
+    c = cmd("doctor", "what's plugged in, which one is which, and is it well? Reads, never moves")
+    c.add_argument("--pretend", action="store_true", help="on 4 pretend Gen3 lite and 4 pretend SO-101 boards")
+    c = cmd("seat", "give the robot just plugged in its seat, 1 to 4: kept by its serial number")
+    c.add_argument("number", type=int, choices=(1, 2, 3, 4))
+    c.add_argument("--so101", action="store_true", help="an SO-101 (default: a Gen3 lite)")
+    c.add_argument("--name", default="")
+    c.add_argument("--replace", action="store_true", help="even if another robot had this seat")
     c = cmd("read", "where the arm is, its gripper, its faults")
     c.add_argument("--every", type=float, help="again every so many seconds, until Ctrl+C")
     c = cmd("joint", "turn one joint by a few degrees")
@@ -107,11 +128,22 @@ def connected(a, say=print):
     """The arm these commands talk to: the real one with ``--ip``, else a stand-in that starts where it was left."""
     logs = os.path.join(home_folder(), "logs")
     os.makedirs(logs, exist_ok=True)
-    log = os.path.join(logs, time.strftime("%Y%m%d-%H%M%S-") + a.what + ("" if a.ip else "-standin") + ".jsonl")
+    log = os.path.join(logs, time.strftime("%Y%m%d-%H%M%S-") + a.what + ("" if a.ip or a.seat else "-standin") + ".jsonl")
     g = guards.make(camera=a.camera)
     kw = dict(go=a.go, log=log, say=say, undo_dir=os.path.join(home_folder(), "undo"))
-    if a.ip:
-        with Arm(a.ip, login(), g, **kw) as arm:
+    if a.ip or a.seat:
+        word = login()
+        if a.seat:
+            from edwin_real import doctor, seats, usb
+
+            want = seats.serial_at("gen3_lite", a.seat)
+            if want is None:
+                raise ArmError(f"no arm has seat {a.seat} yet: plug it in, then 'edwin seat {a.seat}'")
+            plug = doctor.gen3_serials(word).get(want)
+            if plug is None:
+                raise ArmError(f"the arm of seat {a.seat} doesn't answer: run 'edwin doctor'")
+            kw.update(plug=plug, expect=want)
+        with Arm(a.ip or usb.ARM_IP, word, g, **kw) as arm:
             yield arm
         return
     from edwin_real.standin import StandIn
@@ -197,7 +229,24 @@ def do_mark(arm, a):
           f"Kept in {path}\nNow lift the hand with the pad.")
 
 
+def look_around(a) -> int:
+    from edwin_real import boards, doctor, seats
+
+    if a.what == "seat":
+        kind = "so101" if a.so101 else "gen3_lite"
+        there = [b.serial for b in boards.find()] if a.so101 else list(doctor.gen3_serials(login()))
+        print(doctor.take_seat(kind, there, a.number, a.name, a.replace))
+        return 0
+    if a.pretend:
+        print("(pretend robots: nothing real)")
+        with doctor.pretend() as (links, bs):
+            return doctor.show(doctor.look(links=links, found=bs))
+    return doctor.show(doctor.look(kept_login()))
+
+
 def run(a) -> int:
+    if a.what in ("doctor", "seat"):
+        return look_around(a)
     with connected(a) as arm:
         w = a.what
         if w == "read":
@@ -265,12 +314,15 @@ def run(a) -> int:
 
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
+    if a.seat:
+        a.arm = a.seat
+        a.place = a.place or os.path.join(home_folder(), f"place_{a.seat}.json")
     try:
         return run(a)
     except KeyboardInterrupt:
         print("stopped by Ctrl+C")
         return 130
-    except (ArmError, Refused, BadPath, pl.BadMarks) as e:
+    except (ArmError, Refused, BadPath, pl.BadMarks, SeatError) as e:
         print(f"NO: {e}")
         return 1
 

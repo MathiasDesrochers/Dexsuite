@@ -1,0 +1,20 @@
+#!/bin/bash
+# The robots' commands on franka2:  ~/edwin-coord/edwin doctor
+#
+#   edwin <command>          python -m edwin_real <command>, with Kinova's newer API (2.9.1)
+#   edwin old <command>      the same with S8's older one (2.3.0), if an arm and the newer one don't get along
+#   edwin update             take our latest code, put the two environments right, then doctor
+#   edwin test [old]         the tests, on pretend arms
+{
+set -u
+E=$HOME/edwin-coord
+V=venv
+[ "${1:-}" = old ] && { V=venv-old; shift; }
+quiet=(nice -n 19 ionice -c3 env -u PYTHONPATH PYTHONNOUSERSITE=1 PYTHONPATH="$E/repo" EDWIN_REAL_HOME="$E/home")
+case "${1:-}" in
+    update) exec "${quiet[@]}" bash "$E/repo/edwin_real/franka2/update.sh" ;;
+    test) [ "${2:-}" = old ] && V=venv-old
+          cd "$E/repo" && EDWIN_REAL_HOME= exec "${quiet[@]}" "$E/$V/bin/python" -m pytest -q edwin_real/tests ;;
+    *) exec "${quiet[@]}" "$E/$V/bin/python" -m edwin_real "$@" ;;
+esac
+}
