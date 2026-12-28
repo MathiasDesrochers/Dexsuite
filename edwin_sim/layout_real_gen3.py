@@ -50,8 +50,8 @@ def build() -> dict:
         "table": {"size_xy": mm(L.TABLE_SIZE, L.TABLE_SIZE), "edge_behind_each_base_axis": mm(L.EDGE)[0]},
         "arms": arms,
         "how_to_place_a_base": "base_axis_xy is the axis of joint 1, the middle of the round base. faces_deg_from_x: the "
-                               "way the arm points when every joint reads 0, turned from +x toward +y: always at the "
-                               "table's centre. base_underside_z is 0 in the simulation (the base straight on the table). "
+                               "way the arm reaches when joint 1 reads 0, turned from +x toward +y: always at the "
+                               "table's centre. Check it with joint 1 at 0 before fixing a base for good. base_underside_z is 0 in the simulation (the base straight on the table). "
                                "On Kinova's plate, or its plate and quick connect, measure that height and put it in "
                                "layout_gen3_lite.BASE_Z: planned on paper, everything stays in reach up to 60 mm.",
         "home_joints_deg": deg(L.HOME_Q), "joints": G.JOINTS,

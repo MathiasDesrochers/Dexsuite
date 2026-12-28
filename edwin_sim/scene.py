@@ -296,6 +296,8 @@ class Table:
                      "grip": [round((G.GRIP_OPEN - g) / span, 4) for _, _, g in a.path]}
         q = np.array([q for _, q, _ in a.path])
         res["qd_max"] = np.round(np.max(np.abs(np.diff(q, axis=0)), axis=0) / self.world.dt, 3).tolist() if len(q) > 1 else []
+        # what the joints did in the sim: the fastest each went, the farthest from 0, and how far off the path
+        res["qd_seen"], res["reach_deg"] = np.round(a.qd_seen, 3).tolist(), np.round(a.reach_deg, 1).tolist()
         res["lag_rad"] = round(a.lag, 4)
         if self.paths:
             os.makedirs(self.paths, exist_ok=True)

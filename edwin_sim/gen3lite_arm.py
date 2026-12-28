@@ -52,6 +52,7 @@ class Arm:
         self.g = G.GRIP_CLOSED
         self.path: list = []
         self.lag = 0.0
+        self.qd_seen, self.reach_deg = np.zeros(6), np.zeros(6)
         self._planner = None
         self.snap_home()
 
@@ -94,6 +95,16 @@ class Arm:
 
     def start_path(self):
         self.path, self.lag = [], 0.0
+        self.qd_seen, self.reach_deg = np.zeros(6), np.zeros(6)      # the fastest and farthest each joint really went
+
+    def _watch(self):
+        """The joints as the sim has them now: how far off the path, how fast, how far from 0."""
+        q = self.q()
+        qd = self.ent.get_dofs_velocity(self.ja).cpu().numpy().astype(float).reshape(-1)
+        self.lag = max(self.lag, float(np.max(np.abs(q - self.target))))
+        self.qd_seen = np.maximum(self.qd_seen, np.abs(qd))
+        self.reach_deg = np.maximum(self.reach_deg, np.degrees(np.abs(q)))
+        return float(np.max(np.abs(q - self.target)))
 
     def _log(self):
         self.path.append((self.world.t * self.world.dt, self.target.copy(), self.g))
@@ -112,17 +123,15 @@ class Arm:
             self.ent.control_dofs_position_velocity(q, v, self.ja)
             self._step()
             ahead += 1
-            if ahead % 10 == 0:
-                off = float(np.max(np.abs(self.q() - self.target)))
-                self.lag = max(self.lag, off)
+            if ahead % 5 == 0:
+                off = self._watch()
                 if off > LAG:
                     self.target = self.q()
                     self._hold()
                     return False, f"held back ({off:.2f} rad off the path)" + self._touch()
         self._hold()
         self._step(int(round(settle / self.world.dt)))
-        off = float(np.max(np.abs(self.q() - self.target)))
-        self.lag = max(self.lag, off)
+        off = self._watch()
         return (True, "") if off < LAG / 2 else (False, f"didn't get there ({off:.2f} rad off)" + self._touch())
 
     def _touch(self):
