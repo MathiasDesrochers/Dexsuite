@@ -39,6 +39,10 @@ class World:
         timeconst = _w.TIMECONST if timeconst is None else timeconst
         noslip = _w.NOSLIP if noslip is None else noslip
         gs = init_genesis(backend, seed, precision)
+        if rigid.get("box_box_detection"):
+            from edwin_sim.boxbox import install
+
+            install()
         self.gs = gs
         self.dt, self.timeconst = dt, timeconst
         self.scene = gs.Scene(
