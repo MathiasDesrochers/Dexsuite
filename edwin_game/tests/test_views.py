@@ -159,3 +159,38 @@ def test_the_shared_text_has_the_discs_of_the_rack(monkeypatch):
     v.t = SimpleNamespace(get_state=lambda: state)
     on = {p["id"]: p["on"] for p in json.loads(v.get_view(1, "world_text")["text"])["pieces"]}
     assert on == {"X1": "c4", "O1": "s2_1", "X2": None}
+
+
+def test_a_block_is_seen_by_the_end_it_shows(monkeypatch):
+    from types import SimpleNamespace
+
+    a = math.radians(45.0) / 2
+    size = (0.075, 0.025, 0.015)
+    block = SimpleNamespace(size=size, kind="block", movable=True, id="L1a", ent=SimpleNamespace(idx=3),
+                            pose=lambda: (np.array([0.0, 0.0, 0.1]), np.array([math.cos(a), 0.0, 0.0, math.sin(a)])))
+    faces = V.block_faces(block)
+    end = faces["end-"].mean(0)
+    assert np.allclose(end[:2], [-0.0375 * math.cos(2 * a)] * 2) and end[2] == pytest.approx(0.1)
+    T, res = camera((-0.4, -0.4, 0.1001), (0.0, 0.0, 0.1)), (960, 540)
+    v = V.Views()
+    ids, depth = np.full(res[::-1], 3), np.full(res[::-1], math.hypot(0.4, 0.4) - 0.0375)      # its end fills the picture
+    shown = v.faces_shown(block, T, depth, ids)
+    assert shown["end-"] == 1.0 and shown["end+"] == 0.0 and max(shown["side+"], shown["side-"]) < 0.5
+    assert v.faces_shown(block, T, depth, np.full(res[::-1], 4))["end-"] == 0.0                # another block is there
+    monkeypatch.setattr(V, "where", lambda _: {})
+    v.t = SimpleNamespace(pieces={"L1a": block}, places={})
+    pieces, _ = V.Views.shows(v, T, depth, ids)
+    assert pieces["L1a"] == (1.0, True)
+
+
+def test_the_tower_as_the_finder_sees_it():
+    from types import SimpleNamespace
+
+    from edwin_sim import lookfind as F
+
+    j = {"l": 0.075, "h": 0.015, "layers": 18, "stand": 0.0, "yaw": math.pi / 4, "center": (0.0, 0.0)}
+    t = SimpleNamespace(config={"jenga": j})
+    assert F.tower_of(t)[1] == pytest.approx(21 * 0.015) and F.tower_of(SimpleNamespace(config={})) is None
+    whole, face = F.tower_points(t, (0.0, -0.32, 0.0))
+    assert whole.shape == (8, 3) and face.shape == (6, 3)
+    assert face[:, 1].max() < 1e-9 and face[:, 1].min() == pytest.approx(-0.0375 * math.sqrt(2))   # the corner turned to arm 1

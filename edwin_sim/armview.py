@@ -35,6 +35,7 @@ FOV_H, FOV_V, RES = 69.0, 42.0, (1920, 1080)
 WORLD_UP, WORLD_RES = 1.80, (1600, 1600)         # m above the table, px
 KINDS = ("own_picture", "own_text", "world_picture", "world_text")
 PIECE_SHARE, PIECE_PX, PLACE_SHARE = 0.30, 200, 0.50
+FACE_SHARE = 0.50                                # a Jenga block is seen when at least this much of one of its faces shows
 DEPTH_TOL = 0.004                                # m
 CLEAR = 0.99                                     # alpha under this: see-through
 
@@ -101,6 +102,18 @@ def body_points(piece):
         x, y, z = (s / 2 for s in piece.size)
         local = np.array([[a * x, b * y, c * z] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)])
     return local @ quat_mat(q).T + pos
+
+
+def block_faces(piece, n=9) -> dict:
+    """{face of a Jenga block: points on it (n * n, 3)}: its two ends (along its own x), its two sides, its top."""
+    pos, q = piece.pose()
+    R, (x, y, z) = quat_mat(q), (v / 2 for v in piece.size)
+    s = np.linspace(-0.95, 0.95, n)
+    a, b = (v.ravel() for v in np.meshgrid(s, s, indexing="ij"))
+    one = np.ones(n * n)
+    local = {"end+": np.c_[one * x, a * y, b * z], "end-": np.c_[-one * x, a * y, b * z],
+             "side+": np.c_[a * x, one * y, b * z], "side-": np.c_[a * x, -one * y, b * z], "top": np.c_[a * x, b * y, one * z]}
+    return {k: v @ R.T + pos for k, v in local.items()}
 
 
 # ====================================================================== the table's places
@@ -173,6 +186,7 @@ class Look:
         self.arm, self.rgb, self.T, self.seconds = arm, rgb, T, seconds
         self.pieces, self.places = pieces, places        # {id: the share of it that shows}
         self.seen = {k for k, v in {**pieces, **places}.items() if v[1]}
+        self.faces = {}                                  # Jenga: {block: {face: the share of it that shows}}
 
     def report(self) -> dict:
         """What isn't seen, and how much of it shows."""
@@ -286,7 +300,9 @@ class Views:
         cam.set_pose(transform=T)
         rgb, depth, ids = self._render(cam)
         pieces, places = self.shows(T, depth, ids)
-        return Look(arm, rgb, T, pieces, places, 0.0)
+        look = Look(arm, rgb, T, pieces, places, 0.0)
+        look.faces = {pid: self.faces_shown(p, T, depth, ids) for pid, p in self.t.pieces.items() if p.kind == "block"}
+        return look
 
     def _render(self, cam):
         """(picture, depth, entity ids) with the see-through things left out of the ids."""
@@ -312,6 +328,18 @@ class Views:
         return self._glass_nodes
 
     # ------------------------------------------------------------------ what it shows
+    def faces_shown(self, piece, T, depth, ids, fov_v=FOV_V) -> dict:
+        """{face of a block: the share of its points that are this block in the picture}."""
+        res, out = (ids.shape[1], ids.shape[0]), {}
+        for face, pts in block_faces(piece).items():
+            uv, z = to_pixels(T, pts, res, fov_v)
+            c, r = np.floor(uv[:, 0]), np.floor(uv[:, 1])
+            ok = (z > 0.03) & (c >= 0) & (c < res[0]) & (r >= 0) & (r < res[1])
+            ci, ri = c[ok].astype(int), r[ok].astype(int)
+            ok[ok] = (ids[ri, ci] == piece.ent.idx) & (np.abs(depth[ri, ci] - z[ok]) < DEPTH_TOL)
+            out[face] = float(ok.mean())
+        return out
+
     def shows(self, T, depth, ids, fov_v=FOV_V):
         """({piece: (share, seen)}, {place: (share, seen)}) for one camera's depth and entity pictures."""
         t, res = self.t, (ids.shape[1], ids.shape[0])
@@ -322,6 +350,10 @@ class Views:
             uv, z = to_pixels(T, body_points(p), res, fov_v)
             whole = hull_area(uv) if np.all(z > 0.03) else math.inf
             n = int(px[p.ent.idx]) if p.ent.idx < len(px) else 0
+            if p.kind == "block":                         # in a tower it only ever shows one end
+                best = max(self.faces_shown(p, T, depth, ids, fov_v).values())
+                pieces[pid] = (best, n >= min_px and best >= FACE_SHARE)
+                continue
             pieces[pid] = (n / max(whole, 1.0), n >= min_px and n >= PIECE_SHARE * whole)
 
         def free(pts):

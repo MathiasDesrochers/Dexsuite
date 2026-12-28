@@ -16,6 +16,11 @@ A pose counts when, from each of the four seats:
 The best one has the board biggest in the picture; among those within 10 % of it (5 % in width), the one the arm reaches
 soonest.
 If no pose shows the whole supply, the most pieces of it come first; the file says how many.
+
+Jenga (``--scene jenga``): the board is the tower with room for 3 more layers on top. Its size in the picture is that of
+the two sides turned to the arm (the tower is turned 45 deg, so each arm has a corner in front). Instead of the 65 deg
+rule, the camera looks at the top layer from at least 20 deg above it, so its three places are seen. (Written before the
+first run.)
 """
 
 from __future__ import annotations
@@ -36,6 +41,27 @@ KEEP = 0.97                        # of each half side of the picture
 NEAR = 0.90                        # as good as the best: at least this share of its board size
 ENOUGH = 60                        # poses worked out before choosing
 STEEP = 65.0                       # deg, at most
+MORE_LAYERS = 3                    # Jenga: room above the tower
+OVER_TOP = 20.0                    # deg, Jenga: the camera above the top layer's far edge, at least
+
+
+def tower_of(t):
+    """(the tower's box (l, l, height with the layers to come), its yaw) of a Jenga scene, or None."""
+    j = t.config.get("jenga")
+    if not j:
+        return None
+    return j["l"], j["stand"] + (j["layers"] + MORE_LAYERS) * j["h"], j["yaw"]
+
+
+def tower_points(t, pos):
+    """(the 8 corners of the tower's box, the 6 of its two sides turned to a base at ``pos``)."""
+    l, h, yaw = tower_of(t)
+    R = rotz(yaw)
+    c = np.asarray(t.config["jenga"]["center"], float)
+    corners = [np.r_[c, 0.0] + R @ np.array([a * l / 2, b * l / 2, 0.0]) for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+    near = sorted(corners, key=lambda p: float(np.linalg.norm(p[:2] - np.asarray(pos)[:2])))[:3]
+    up = np.array([0.0, 0.0, h])
+    return np.array([p + k * up for p in corners for k in (0, 1)]), np.array([p + k * up for p in near for k in (0, 1)])
 
 
 def seen_from(t, arm):
@@ -44,6 +70,9 @@ def seen_from(t, arm):
     pos, yaw = t.L.arm_base_pose(arm)
     R = rotz(yaw)
     own = lambda pts: (np.asarray(pts, float) - pos) @ R
+    if tower_of(t):
+        whole, face = tower_points(t, pos)
+        return own(whole), own(face), {}, {}
     size = next(p.size for p in t.pieces.values() if p.movable)
     high = size[0] if len(size) == 2 else size[-1]
     half = max(size[:2]) / 2
@@ -73,6 +102,9 @@ def solids(t):
     from edwin_sim.gen3lite_plan import Solid
     from edwin_sim.moves_gen3 import around
 
+    if tower_of(t):                                        # one block: the arm has to stay out of all of it
+        l, h, yaw = tower_of(t)
+        return {"the tower": Solid("box", (l, l, h), np.r_[np.asarray(t.config["jenga"]["center"], float), h / 2], rotz(yaw))}
     out = around(t, None)
     for pid, s in out.items():
         if t.pieces[pid].kind == "disc":
@@ -88,13 +120,20 @@ def size_in_picture(R, lens, face):
     return hull_area(xy) / 4.0
 
 
-def candidates(seats, D, grid, pitch_step, steep=STEEP):
+def _angle_ok(seats, D, x, z, steep, tower):
+    if tower is None:
+        return math.degrees(math.atan2(z, D - x)) <= steep
+    far, top = max(float(s[0][:, 0].max()) for s in seats.values()), tower[1]
+    return math.degrees(math.atan2(z - top, far - x)) >= OVER_TOP
+
+
+def candidates(seats, D, grid, pitch_step, steep=STEEP, tower=None):
     """Every camera place whose picture holds the board from the four seats: [(own pieces in it, board's size, x, z,
     pitch, flip)], the best first."""
     out = []
     for x in np.arange(D - 0.56, D + 0.021, grid):
         for z in np.arange(0.30, 0.95, grid):
-            if math.degrees(math.atan2(z, D - x)) > steep:
+            if not _angle_ok(seats, D, x, z, steep, tower):
                 continue
             for p in np.arange(30.0, 90.1, pitch_step):
                 R, lens = P.camera_axes(p, False), np.array([x, 0.0, z])
@@ -119,7 +158,7 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, say=print):
         pl.hold(None)
         pl.set_pieces(solids(t))
     home = np.asarray(L.HOME_Q, float)
-    cs = candidates(seats, L.D_ARM, grid, pitch_step, steep)
+    cs = candidates(seats, L.D_ARM, grid, pitch_step, steep, tower_of(t))
     n_own = min(len(s[2]) for s in seats.values())
     say(f"{len(cs)} camera places hold the board, {sum(c[0] == n_own for c in cs)} with all {n_own} own pieces "
         f"({time.time() - t0:.0f} s)")
@@ -171,7 +210,7 @@ def _way(pl, home, q):
 
 
 def main():
-    from edwin_game.board import stand_in
+    from edwin_game.board import _stand_in
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scene", required=True)
@@ -182,7 +221,8 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--write", action="store_true", help="put the pose in look_poses.json")
     a = ap.parse_args()
-    t = stand_in(a.scene, {"robot": "gen3_lite", **json.loads(a.config)})
+    blocks = {"block_seed": 0} if a.scene.startswith("jenga") else {}
+    t = _stand_in(a.scene, json.dumps({"robot": "gen3_lite", **blocks, **json.loads(a.config)}, sort_keys=True))
     best, why = find(t, a.grid, a.pitch, a.steep, say=lambda s: print(s, flush=True))
     out = {"scene": a.scene, "base_mm": round(1000 * t.L.D_ARM), "pose": best, "refused": why}
     print(json.dumps(out, indent=1))
