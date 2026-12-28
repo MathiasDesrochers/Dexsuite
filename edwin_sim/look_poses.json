@@ -1,1 +1,5 @@
-{}
+{
+  "what": "The look pose of each game, as joint angles in rad, the same for the four arms (edwin_sim/armview.py). A scene's name, or * for the scenes not named.",
+  "so_101": {"*": [0.0, -1.5, 1.1, 1.6, -1.5708]},
+  "so_101_note": "MADE UP: the SO-101 has no camera. Only to build the code on scenes that exist; publish nothing from it."
+}

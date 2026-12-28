@@ -1,0 +1,258 @@
+"""Checks of the arms' own views (``armview.py``), on boards put on the table without playing them.
+
+    python -m edwin_sim.viewcheck --scene tictactoe --boards 50 --out check.json [--pictures DIR] [--config '{...}']
+
+Per board, for each of the four arms (the others at home): a picture, what it shows, its text, and then
+- **seen**: every board place, every piece on the board and the arm's own supply; and the other arms' supplies;
+- **the seats**: how big the board is in the picture, from seat to seat (the outline of the board's places);
+- **the text against the picture**, read a second way that shares nothing with the first: the text's drawing is read
+  back mark by mark, each mark's place found from the arm's own words, and the picture's COLOURS looked at there. A piece
+  the text names must show its colour on at least 30 % of its outline; a place the text calls empty must be free of
+  piece colours on at least half of its patch;
+- **the names**: every place in the arm's own words comes back to the same place.
+- once, the view from above by the same rules, and the time the look adds when the arm really drives there.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import re
+import time
+
+import numpy as np
+
+from edwin_sim import armview as V
+
+BOARD_KINDS = ("spot", "cell", "column")
+
+
+# ====================================================================== boards without playing
+def random_board(t, seed: int) -> dict:
+    """{piece: place}: some of every arm's pieces anywhere they fit (reach and turns don't matter), the rest in supply."""
+    rng = random.Random(f"{t.name}:{seed}")
+    free = {p: (pl.extra.get("rows", 6) if pl.kind == "column" else 1) for p, pl in t.places.items()
+            if pl.kind in BOARD_KINDS and not pl.blocked}
+    pieces = [p for p in t.pieces if t.pieces[p].movable]
+    rng.shuffle(pieces)
+    out = {}
+    for pid in pieces[: rng.randint(1, len(pieces))]:
+        left = [p for p, n in free.items() if n > 0]
+        if not left:
+            break
+        p = rng.choice(left)
+        free[p] -= 1
+        out[pid] = p
+    return out
+
+
+def put(t, board: dict):
+    """The pieces of ``board`` on their places (a column fills from the bottom, in the order given), the others back
+    where the scene was built. No time passes."""
+    level: dict = {}
+    for pid, (pos, quat) in t._initial.items():
+        p = t.pieces[pid]
+        if not p.movable:
+            continue
+        if pid in board:
+            pl = t.places[board[pid]]
+            if pl.kind == "column":
+                g = t.config["c4"]
+                a = math.radians(g["angle_deg"]) + math.pi / 2                  # the rack's normal: the disc's axis
+                k = level[pl.id] = level.get(pl.id, -1) + 1
+                pos = np.r_[pl.xy, g["base_h"] + (k + 0.5) * g["disc_d"] + 2e-4]
+                h = math.sqrt(0.5)                                              # z turned onto (cos a, sin a, 0)
+                quat = np.array([h, -h * math.sin(a), h * math.cos(a), 0.0])
+            else:
+                pos = np.r_[pl.xy, pl.z + (p.size[0] if p.kind == "disc" else p.size[-1]) / 2 + 2e-4]
+        p.ent.set_pos(np.asarray(pos))
+        p.ent.set_quat(np.asarray(quat))
+        p.ent.zero_all_dofs_velocity()
+
+
+# ====================================================================== the second reading: colours
+HUES = {"red": (345, 18), "orange": (18, 42), "yellow": (42, 70), "green": (90, 165), "blue": (200, 250), "purple": (260, 320)}
+
+
+def hue_masks(rgb):
+    x = rgb.astype(float) / 255
+    hi, lo = x.max(-1), x.min(-1)
+    d = np.maximum(hi - lo, 1e-9)
+    r, g, b = x[..., 0], x[..., 1], x[..., 2]
+    h = 60 * np.where(hi == r, ((g - b) / d) % 6, np.where(hi == g, (b - r) / d + 2, (r - g) / d + 4))
+    vivid = ((hi - lo) / np.maximum(hi, 1e-9) > 0.45) & (hi > 0.15)
+    return {n: vivid & ((h >= a) & (h < b2) if a < b2 else (h >= a) | (h < b2)) for n, (a, b2) in HUES.items()}
+
+
+def share_in(mask, uv):
+    """The share of an outline (the hull of ``uv``) that ``mask`` covers; what falls off the picture doesn't count."""
+    import cv2
+
+    hull = cv2.convexHull(np.asarray(uv, np.float32))
+    img = np.zeros(mask.shape, np.uint8)
+    cv2.fillPoly(img, [np.round(hull).astype(np.int32)], 1)
+    return float((mask & (img > 0)).sum()) / max(1.0, float(cv2.contourArea(hull)))
+
+
+def read_text(text: str, scene: str, arm: int, config: dict, cols: int, rack: bool) -> dict:
+    """{(place, level): mark} of a text's drawing, each place found from the arm's own words."""
+    from edwin_game.seats import real_place
+
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"\s*(\d+)\s+(\S(?:\s+\S){%d})(?:\s{2,}.*)?$" % (cols - 1), line)
+        if not m:
+            continue
+        marks = m.group(2).split()
+        if all(x.isdigit() for x in marks):
+            continue
+        for c, mark in enumerate(marks):
+            said = f"column {c + 1}" if rack else f"row {m.group(1)}, column {c + 1}"
+            out[real_place(scene, arm, said, config), int(m.group(1)) - 1 if rack else 0] = mark
+    return out
+
+
+def against_colours(t, look, text, board) -> list:
+    """What the text says and the picture's colours don't."""
+    from edwin_game.seats import SEATS
+
+    rack = any(pl.kind == "column" for pl in t.places.values())
+    boards = [p for p, pl in t.places.items() if pl.kind in BOARD_KINDS]
+    cols = len(boards) if rack else int(round(math.sqrt(len(boards))))
+    marks = read_text(text, t.name, look.arm, t.config, cols, rack)
+    want = len(boards) * (t.config["c4"]["rows"] if rack else 1)
+    bad = [] if len(marks) == want else [f"the text has {len(marks)} places of {want}"]
+    hue = hue_masks(look.rgb)
+    any_hue = np.any([hue[t.pieces[p].color] for p in board if t.pieces[p].color in hue] or [np.zeros(look.rgb.shape[:2], bool)], 0)
+    order = sorted(SEATS)
+    side = {k: order[(order.index(look.arm) + n) % 4] for k, n in (("Y", 0), ("L", 1), ("A", 2), ("R", 3))}
+    team = next((k for k, v in t.teams.items() if look.arm in v), None)
+    at: dict = {}
+    for pid, pl in board.items():
+        at.setdefault(pl, []).append(pid)
+    cells = V.rack_cells(t, look.T[:3, 3]) if rack else {}
+    for (place, k), mark in marks.items():
+        there = at.get(place, [])
+        pid = there[k] if k < len(there) else None
+        if mark == "?":
+            continue
+        if mark in ".#":
+            patch = cells[place][k] if rack else V.footprint(t, t.places[place])
+            uv, _ = V.to_pixels(look.T, patch)
+            if share_in(any_hue, uv) > 0.5:
+                bad.append(f"{place}.{k}: the text says empty, the picture shows a piece's colour")
+            continue
+        if pid is None:
+            bad.append(f"{place}.{k}: the text says {mark}, nothing stands there")
+            continue
+        p = t.pieces[pid]
+        whose = p.team == team if mark == "X" else p.team not in (team, None) if mark == "O" else p.owner == side.get(mark)
+        if not whose:
+            bad.append(f"{place}.{k}: the text says {mark}, but {pid} stands there")
+        uv, _ = V.to_pixels(look.T, V.body_points(p))
+        s = share_in(hue[p.color], uv)
+        if s < V.PIECE_SHARE:
+            bad.append(f"{place}.{k}: the text names {pid}, only {100 * s:.0f} % of it is {p.color} in the picture")
+    return bad
+
+
+# ====================================================================== the run
+def board_px(t, look) -> list:
+    """The board's size in the picture: [width, height, sqrt of the area] in pixels, from the outline of its places."""
+    if any(pl.kind == "column" for pl in t.places.values()):
+        pts = np.concatenate([c.reshape(-1, 3) for c in V.rack_cells(t, look.T[:3, 3]).values()])
+    else:
+        pts = np.concatenate([V.footprint(t, pl) for pl in t.places.values() if pl.kind in BOARD_KINDS])
+    uv, _ = V.to_pixels(look.T, pts)
+    w, h = uv.max(0) - uv.min(0)
+    return [round(float(w), 1), round(float(h), 1), round(math.sqrt(V.hull_area(uv)), 1)]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--scene", required=True)
+    ap.add_argument("--boards", type=int, default=50)
+    ap.add_argument("--first", type=int, default=0)
+    ap.add_argument("--config", default="{}")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--pictures", default=None, help="a folder for the first board's pictures and texts")
+    ap.add_argument("--drive", action="store_true", help="also time the four real looks")
+    a = ap.parse_args()
+
+    import imageio
+
+    from edwin_game import seats
+    from edwin_sim.scene import Table
+
+    t0 = time.time()
+    views = V.Views()
+    t = Table.build(a.scene, before_build=views.before_build, **json.loads(a.config))
+    print(f"built, {time.time() - t0:.0f} s", flush=True)
+    res = {"scene": a.scene, "robot": views.robot, "config": a.config, "boards": a.boards, "pictures": 4 * a.boards,
+           "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {}}
+    slots = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n] for n in t.arms}
+    for n in t.arms:
+        for p in t.places:
+            try:
+                back = seats.real_place(a.scene, n, seats.own_name(a.scene, n, p, t.config), t.config)
+            except ValueError as e:
+                back = str(e)
+            if back != p:
+                res["names_wrong"].append([n, p, back])
+    for k in range(a.first, a.first + a.boards):
+        board = random_board(t, k)
+        put(t, board)
+        found = V.where(t)
+        wrong = {p: found[p] for p in board if found[p] != board[p]}
+        if wrong:
+            res["text_wrong"].append(f"board {k}: put wrong: {wrong}")
+        for n in t.arms:
+            look = views.look(n, drive=False)
+            need = [p for p, pl in t.places.items() if pl.kind in BOARD_KINDS] + list(board) + slots[n] \
+                + [p for p, pc in t.pieces.items() if pc.owner == n and p not in board and pc.movable]
+            for i in need:
+                s, ok = {**look.pieces, **look.places}[i]
+                if not ok:
+                    m = res["missed"].setdefault(str(n), {}).setdefault(i, [0, 1.0])
+                    m[0] += 1
+                    m[1] = round(min(m[1], s), 2)
+            other = [p for m in t.arms if m != n for p in slots[m]]
+            res["others_supply_seen"].append([n, sum(p in look.seen for p in other), len(other)])
+            text = views.own_text(look)
+            res["text_wrong"] += [f"board {k}, arm {n}: {b}" for b in against_colours(t, look, text, board)]
+            res["board_px"][str(n)] = board_px(t, look)
+            if a.pictures and k == a.first:
+                os.makedirs(a.pictures, exist_ok=True)
+                imageio.imwrite(os.path.join(a.pictures, f"{a.scene}_arm{n}.png"), look.rgb)
+                with open(os.path.join(a.pictures, f"{a.scene}_arm{n}.txt"), "w") as f:
+                    f.write(text + "\n\n" + json.dumps(look.report(), indent=1) + "\n")
+        if k == a.first:
+            w = views.world_look()
+            res["world_not_seen"] = [i for i, v in {**w.pieces, **w.places}.items() if not v[1]]
+            if a.pictures:
+                imageio.imwrite(os.path.join(a.pictures, f"{a.scene}_world.png"), w.rgb)
+        if (k - a.first) % 10 == 0:
+            print(f"board {k}, {time.time() - t0:.0f} s", flush=True)
+    if a.drive:
+        t.reset()
+        res["look_seconds"] = {str(n): views.look(n).seconds for n in t.arms}
+        res["touching_after"] = {str(n): arm.touching() for n, arm in t.arms.items()}
+    size = np.array([v[2] for v in res["board_px"].values()])
+    res["seats_differ_pct"] = round(100 * float(size.max() / size.min() - 1), 2)
+    seen = np.array([x[1:] for x in res.pop("others_supply_seen")], float)
+    res["others_supply_seen_share"] = round(float(seen[:, 0].sum() / max(1.0, seen[:, 1].sum())), 3)
+    res["n_text_wrong"] = len(res["text_wrong"])
+    res["text_wrong"] = res["text_wrong"][:40]
+    res["wall_s"] = round(time.time() - t0, 1)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, "w") as f:
+        json.dump(res, f, indent=1)
+    print(json.dumps({k: v for k, v in res.items() if k != "text_wrong"}))
+    print("\n".join(res["text_wrong"][:12]))
+
+
+if __name__ == "__main__":
+    main()
