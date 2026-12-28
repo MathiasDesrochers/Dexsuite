@@ -387,33 +387,146 @@ def far_face(others: dict, b: Solid, d3, loose=()):
     return out
 
 
-def end_grasp(b: Solid):
-    """The block held by its two ends from above: the fingers open along it."""
-    from edwin_sim.moves_gen3 import TIP_GAP, Grasp
-
-    L, W, H = b.size
-    yaw = math.atan2(b.R[1, 0], b.R[0, 0])
-    tip = max(G.Grip.tip_z(g) for g in np.linspace(0.4, 0.9, 11))
-    zone = (tip + TIP_GAP - H, tip - 0.004)
-    return Grasp([G.wrap(yaw + math.pi / 2), G.wrap(yaw - math.pi / 2)], tip + TIP_GAP - H / 2,
-                 G.Grip.angle_for(L + 0.016, *zone), G.Grip.angle_for(L, *zone))
+TILTS = (0, 25, -25, 40, -40)       # deg off straight down, about the block's own axis: how the hand holds a block's ends
+END_LOW, END_ROOM = 0.004, 0.008    # m: the pads' lowest corner over the block's underside; each finger's way back from its end
+HOVER = 0.060                       # m: over the block, and over its place
+LAND = 0.001                        # m: let go this high over where it will rest
 
 
-def plan_top(pl: TowerPlanner, tower: dict, pid: str, centre, yaw, near=(), above=0.060) -> tuple:
-    """Take ``pid`` from where it lies and lay it with its middle at ``centre``, its axis at ``yaw``; ``near``: the blocks
-    it will touch or stand beside. (moves_gen3.Plan or None, why)."""
-    from edwin_sim.moves_gen3 import DROP, plan
+@dataclass
+class Top:
+    arm: int
+    g_open: float
+    go: Traj                 # home to over the block, the gripper closed; it opens there
+    down: Traj
+    carry: Traj              # up, over the tower, down onto it
+    up: Traj                 # off it; the gripper closes there
+    home: Traj
+    tilt: float = 0.0
+
+    @property
+    def seconds(self):
+        return sum(x.duration for x in (self.go, self.down, self.carry, self.up, self.home))
+
+
+def end_holds(size):
+    """Ways to hold a block by its two ends, in the block's own frame (x along it, z up): (hand's rotation, position, tilt)."""
+    L, W, H = size
+    tip = G.Grip.tip_z(G.Grip.angle_for(L, 0.150, 0.158))
+    for deg in TILTS:
+        t = math.radians(deg)
+        z = np.array([0.0, math.sin(t), -math.cos(t)])
+        s = (tip * math.cos(t) + PAD_HALF * math.sin(abs(t)) + END_LOW - H / 2) / math.cos(t)
+        for sg in (1.0, -1.0):
+            y = np.array([sg, 0.0, 0.0])
+            yield np.column_stack([np.cross(y, z), y, z]), -z * s, deg
+
+
+def _sweep(pl, q, g0, g1, skip=()):
+    return next((h for h in (pl.hits(q, x, skip) for x in np.linspace(g0, g1, 9)) if h), None)
+
+
+def plan_top(pl: TowerPlanner, tower: dict, pid: str, centre, yaw, near=()) -> tuple:
+    """Take ``pid`` from where it lies by its two ends and lay it with its middle at ``centre``, its axis at ``yaw``;
+    ``near``: the blocks it will touch or stand beside. (Top or None, why)."""
+    from edwin_sim.moves_gen3 import _raised_carry, _time
 
     b = tower[pid]
     others = {k: s for k, s in tower.items() if k != pid}
+    L, W, H = b.size
+    g_open, g_hold = G.Grip.angle_for(L + 2 * END_ROOM, 0.140, 0.158), G.Grip.angle_for(L, 0.146, 0.158)
     tips = [k for side in ("left", "right") for k in fingers(side)]
-    pl.close = {(k, n): 0.0003 for k in ("the held piece", *tips) for n in near}
-    pl.close.update({(k, pid): 0.0002 for k in tips})
+    own = {(k, pid): 0.0002 for k in tips}
+    by = {**{(k, n): 0.0003 for k in ("the held piece", *tips) for n in near}, **own}
+    c0, goal, up = np.asarray(b.pos, float), np.asarray(centre, float) + [0, 0, LAND], np.array([0, 0, HOVER])
+    why, slow = "", dict(slow=(0.030, 0.06))
+
+    def no(w):
+        nonlocal why
+        why = why or w
+
     try:
-        return plan(pl, pid, b, others, end_grasp(b), np.asarray(centre, float) + [0, 0, DROP],
-                    [G.wrap(yaw + math.pi / 2), G.wrap(yaw - math.pi / 2)], above)
+        for Rh, ph, deg in end_holds(b.size):
+            R0, p0 = b.R @ Rh, c0 + b.R @ ph
+            held = Solid("box", b.size, Rh.T @ -ph, Rh.T)
+            pl.close = {}
+            picks = pl.poses(p0 + up, R0, most=4)
+            if not picks:
+                no("the block is out of reach")
+                continue
+            places = [(q, G.rotz(y) @ Rh, goal + G.rotz(y) @ ph) for y in (yaw, yaw + math.pi)
+                      for q in pl.poses(goal + G.rotz(y) @ ph + up, G.rotz(y) @ Rh, most=4)]
+            if not places:
+                no("the place is out of reach")
+                continue
+            lands, downs = {}, {}
+            for _, i, k in sorted((_time(pl.home, a) + _time(a, x[0]) + _time(x[0], pl.home), i, k)
+                                  for i, a in enumerate(picks) for k, x in enumerate(places)):
+                qa, (qb, R1, p1) = picks[i], places[k]
+                if i not in downs:                    # over the block: open, and down around its ends
+                    pl.hold(None)
+                    pl.set_pieces(tower)
+                    pl.close = dict(own)
+                    h = _sweep(pl, qa, G.GRIP_CLOSED, g_open)
+                    downs[i], w = (None, "; ".join(h)) if h else pl.line(qa, p0, R0, g_open)
+                    if downs[i] is None:
+                        no("over the block: " + w)
+                if k not in lands:                    # down onto the tower with it
+                    pl.set_pieces(others)
+                    pl.hold(held)
+                    pl.close = dict(by)
+                    h = pl.hits(qb, g_hold)
+                    lands[k], w = (None, "; ".join(h)) if h else pl.line(qb, p1, R1, g_hold)
+                    if lands[k] is None:
+                        no("over the place: " + w)
+                if downs[i] is None or lands[k] is None:
+                    continue
+                pl.set_pieces(others)
+                pl.hold(held)
+                pl.close = {}
+                lift, w = pl.line(downs[i][-1], p0 + up, R0, g_hold)
+                if lift is None:
+                    no("lifting: " + w)
+                    continue
+                way, w = _raised_carry(pl, lift[-1], lands[k][0], g_hold)
+                if way is None:
+                    no("carrying: " + w)
+                    continue
+                pl.close = dict(by)
+                carry, w = pl.timed([lift, way, lands[k]], g_hold, **slow)
+                if carry is None:
+                    no("carrying: " + w)
+                    continue
+                pl.hold(None)
+                pl.set_pieces({**others, pid: Solid("box", b.size, np.asarray(centre, float), R1 @ Rh.T)})
+                h = _sweep(pl, lands[k][-1], g_hold, g_open)
+                off, w = (None, "; ".join(h)) if h else pl.line(lands[k][-1], p1 + up, R1, g_open)
+                if off is None:
+                    no("leaving it: " + w)
+                    continue
+                h = _sweep(pl, off[-1], g_open, G.GRIP_CLOSED)
+                back, w = (None, "; ".join(h)) if h else pl.connect(off[-1], pl.home, G.GRIP_CLOSED)
+                if back is None:
+                    no("going home: " + w)
+                    continue
+                pl.set_pieces(tower)
+                pl.close = {}
+                there, w = pl.connect(pl.home, qa, G.GRIP_CLOSED)
+                if there is None:
+                    no("going there: " + w)
+                    continue
+                go, _ = pl.timed([there], G.GRIP_CLOSED)
+                home, _ = pl.timed([back], None)
+                down, _ = pl.timed([downs[i]], None, **slow)
+                rise, _ = pl.timed([off], None, **slow)
+                if go is None:
+                    no("going there: the rounded path")
+                    continue
+                return Top(pl.id, g_open, go, down, carry, rise, home, deg), ""
+        return None, why or "no way found"
     finally:
         pl.close = {}
+        pl.hold(None)
 
 
 def planner_for(arm_id, L, solids=None) -> TowerPlanner:
@@ -748,7 +861,7 @@ def put_on_top(t, arm_id, pid, slot):
     mm = {}
 
     def stop(why):
-        arm.let_go(mv.grasp.g_open)
+        arm.let_go(mv.g_open)
         arm.go_home()
         close_up(arm)
         t.world.step(20)
@@ -756,11 +869,14 @@ def put_on_top(t, arm_id, pid, slot):
         return {"ok": False, "reason": why + (f"; the tower fell ({k} moved {m * 1000:.0f} mm)" if m > FALL_TOL else ""),
                 "moved": True, "others_mm": mm | {"end": round(m * 1000, 2)}, "others_m": round(m, 4), "fell": bool(m > FALL_TOL)}
 
-    arm.grip(mv.grasp.g_open, 0.3, wait=False)
-    _, why = drive(arm, mv.to_piece, every=10)
+    _, why = drive(arm, mv.go, every=10)
     if why:
         return stop("going to it: " + why)
-    arm.grip(G.GRIP_CLOSED, 0.6)
+    arm.grip(mv.g_open, 0.6)
+    _, why = drive(arm, mv.down)
+    if why:
+        return stop("going down to it: " + why)
+    arm.grip(G.GRIP_CLOSED, 0.8)
     ok, why = arm.holds(p)
     if not ok:
         return stop(f"grasp of {pid} missed: {why}")
@@ -769,9 +885,12 @@ def put_on_top(t, arm_id, pid, slot):
     mm["laid"] = round(eye.moved()[0] * 1000, 2)
     if why:
         return stop("carrying: " + why)
-    arm.let_go(mv.grasp.g_open)
+    arm.let_go(mv.g_open, 0.5)
     mm["let go"] = round(eye.moved()[0] * 1000, 2)
-    _, why = drive(arm, mv.back, every=10)
+    _, why = drive(arm, mv.up)
+    arm.grip(G.GRIP_CLOSED, 0.6, settle=0.05)
+    if not why:
+        _, why = drive(arm, mv.home, every=10)
     if why:
         arm.go_home()
     close_up(arm)
@@ -792,7 +911,7 @@ def put_on_top(t, arm_id, pid, slot):
     if hit:
         reasons.append("bumped arm " + ", ".join(hit))
     return {"ok": not reasons, "reason": "; ".join(reasons) or "done", "moved": True, "error_m": round(err, 4), "layer": layer + 1,
-            "tilt_deg": round(tilt, 1), "others_mm": mm, "others_m": round(m, 4), "fell": bool(m > FALL_TOL)}
+            "tilt_deg": round(tilt, 1), "hand_tilt_deg": mv.tilt, "others_mm": mm, "others_m": round(m, 4), "fell": bool(m > FALL_TOL)}
 
 
 def reset_tower(t):
@@ -815,7 +934,7 @@ def paper(a):
     ids = [k for k in tower if int(k[1:-1]) < j["layers"]]
     lo, hi = (int(x) for x in (a.part or f"0:{len(ids)}").split(":"))
     rows, t0 = [], time.time()
-    for pid in ids[lo:hi]:
+    for pid in ids[lo:hi] if not a.top else ():
         row = {"block": pid, "z_mm": round(tower[pid].pos[2] * 1000), "pusher": a.arm, "depth": None, "pull": {}}
         why = ""
         for depth in DEPTHS:
@@ -833,14 +952,16 @@ def paper(a):
         rows.append(row)
         print(json.dumps(row), flush=True)
     top = {}
+    if a.top:
+        lo = 0
     b = Solid("box", (j["l"], j["w"], j["h"]), np.array([0.141, 0.141, j["h"] / 2]), G.rotz(math.pi / 4))
     zt = max(s.pos[2] + s.size[2] / 2 for s in tower.values())
     if lo == 0:
-        for extra in range(0, 8):
+        for extra in range(0, 10):
             for k in (3, 1):
                 mv, w = plan_top(pls[k], {**tower, "X": b}, "X", [0, 0, zt + extra * j["h"] + j["h"] / 2], j["yaw"] + (extra % 2) * math.pi / 2,
                                  [f"L{j['layers']}{c}" for c in "abc"])
-                top[f"arm {k}, underside at {1000 * (zt + extra * j['h']):.0f} mm"] = round(mv.seconds, 1) if mv else w
+                top[f"arm {k}, underside at {1000 * (zt + extra * j['h']):.0f} mm"] = [mv.tilt, round(mv.seconds, 1)] if mv else w
         print(json.dumps(top, indent=1))
     if a.out:
         with open(a.out, "w") as f:
