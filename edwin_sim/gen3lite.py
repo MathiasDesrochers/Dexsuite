@@ -75,6 +75,9 @@ def model_path(collar_rgb: tuple = (0.45, 0.45, 0.47)) -> str:
         v = link.add_geom(name=s["name"] + " seen")       # Genesis draws only the shapes that don't collide
         v.type, v.size, v.pos, v.quat, v.rgba = g.type, g.size, g.pos, g.quat, g.rgba
         v.mass, v.contype, v.conaffinity, v.group = 0.0, 0, 0, 2
+    for g in spec.geoms:            # the navy fingertips: Genesis drew some navy and some grey, differently on each arm
+        if g.rgba[2] > 0.5 and g.rgba[0] < 0.05:
+            g.rgba = [0.5, 0.5, 0.5, 1.0]
     rng = {j.name: list(j.range) for j in spec.joints}
     for a in spec.actuators:
         j = a.target
