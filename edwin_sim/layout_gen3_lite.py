@@ -49,11 +49,15 @@ LOOK = {"floor": (0.85, 0.85, 0.86), "spot": (0.74, 0.74, 0.73), "target": (0.74
 C4 = {
     "cols": 7, "rows": 6,
     "disc_d": 0.036, "disc_t": 0.018,
-    "cell_w": 0.042, "sep": 0.004, "gap": 0.022, "wall_t": 0.004, "base_h": 0.010, "top_margin": 0.004,
+    "cell_w": 0.042, "sep": 0.004, "gap": 0.024, "wall_t": 0.004, "base_h": 0.010, "top_margin": 0.004,
     "angle_deg": 45.0,
     "foot": (0.030, 0.14, 0.008),          # along the rack, across, high
-    "chock": (0.020, 0.004, 0.008, 0.0186),  # along the disc's axis, thick, high, middle's distance from the disc's
+    "chock": (0.020, 0.004, 0.008, 0.0194),  # along the disc's axis, thick, high, middle's distance from the disc's
 }
+
+# A disc waits with its flat side to its arm, so the hand comes with its camera to the side, never over the rack or
+# toward the arm's own base.
+DISCS_FACE_ARM = True
 
 SCENE_CAMERAS: dict = {}                   # no fixed cameras yet (the arms carry theirs)
 MARKERS: dict = {}
