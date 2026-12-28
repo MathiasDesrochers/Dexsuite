@@ -12,6 +12,8 @@
 #   - refuses under 12 GB of memory available, plus 6 GB for each run of ours already on (each may still grow to its cap);
 #   - runs the command at the lowest priority in its own systemd scope, capped at 6 GB of memory and no swap: over the
 #     cap the kernel kills our job alone, never the machine;
+#   - gives each slot its own compile cache (~/edwin-coord/cache/slot<k>, through XDG_CACHE_HOME): Genesis' cache takes
+#     one user at a time, and a run killed at the wrong moment leaves it locked for good;
 #   - looks again every 30 s and stops our job if a BlindGrasp job has appeared;
 #   - stops our job after 30 minutes; prints the peak memory at the end; writes a memory curve to logs/mem/<unit>.tsv
 #     and a line to logs/runs.tsv.
@@ -111,6 +113,10 @@ done
 mem=$(awk '/^MemAvailable:/{printf "%d", $2/1048576}' /proc/meminfo)
 want=$(( MINMEM + 6 * taken ))
 [ "$mem" -ge "$want" ] || { say "$mem GB of memory available (wants $want with $taken other run(s) of ours on): not started"; exit 71; }
+
+export XDG_CACHE_HOME=$E/cache/slot$slot
+mkdir -p "$XDG_CACHE_HOME"
+rm -f "$XDG_CACHE_HOME"/quadrants/qdcache/*/ticache.lock     # left by a killed run: the slot is ours alone
 
 U=edwin-run-$(date +%Y%m%d-%H%M%S)-$$
 mkdir -p "$E/logs/mem"
