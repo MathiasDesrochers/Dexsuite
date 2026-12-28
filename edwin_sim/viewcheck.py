@@ -191,6 +191,41 @@ def against_colours(t, look, text, board) -> list:
     return bad
 
 
+def against_supplies(t, look, text, board) -> list:
+    """What the text says of the supply slots and the table or the picture's colours don't: every slot is either named as
+    holding a piece (it does, and its colour is in the picture), or as out of view (it is), or left out (then it's empty)."""
+    from edwin_game.seats import who
+
+    lines, bad = text.splitlines(), []
+    at = {pl: pid for pid, pl in board.items()}
+    at.update({pc_at: pid for pid, pc_at in V.where(t).items() if pc_at in t.places and t.places[pc_at].kind == "slot"})
+    hue = hue_masks(look.rgb)
+    hidden = next((x for x in lines if x.startswith("Not in your view: ")), "")
+    for a, slots in V.slots_of(t, look.arm).items():
+        name = "Your supply," if a == look.arm else f"The supply of {who(look.arm, a)},"
+        whose = "your own supply" if a == look.arm else f"the supply of {who(look.arm, a)}"
+        line = next((x for x in lines if x.startswith(name)), None)
+        has = {int(x) for x in re.findall(r"\d+", line.split(": ", 1)[1])} if line else set()
+        m = re.search(r"slots? ([\d, ]+) of " + re.escape(whose), hidden)
+        out = set(range(1, len(slots) + 1)) if f"all of {whose}" in hidden else \
+            {int(x) for x in m.group(1).split(", ")} if m else set()
+        for k, s in enumerate(slots, 1):
+            pid = at.get(s)
+            if k in has and k in out:
+                bad.append(f"{s}: the text says both a piece and out of view")
+            elif k in out:
+                if s in look.seen:
+                    bad.append(f"{s}: the text says out of view, the camera shows it")
+            elif k in has:
+                if pid is None:
+                    bad.append(f"{s}: the text says a piece, nothing stands there")
+                elif share_in(hue[t.pieces[pid].color], V.to_pixels(look.T, V.body_points(t.pieces[pid]))[0]) < V.PIECE_SHARE:
+                    bad.append(f"{s}: the text names a piece, the picture doesn't show {pid}'s colour")
+            elif pid is not None:
+                bad.append(f"{s}: the text says nothing of {pid}, which stands there")
+    return bad
+
+
 # ====================================================================== the run
 def board_px(t, look) -> list:
     """The board's size in the picture: [width, height, sqrt of the area] in pixels, from the outline of its places."""
@@ -259,7 +294,8 @@ def main():
             other = [p for m in t.arms if m != n for p in slots[m]]
             res["others_supply_seen"].append([n, sum(p in look.seen for p in other), len(other)])
             text = views.own_text(look)
-            res["text_wrong"] += [f"board {k}, arm {n}: {b}" for b in against_colours(t, look, text, board)]
+            res["text_wrong"] += [f"board {k}, arm {n}: {b}" for b in
+                                  against_colours(t, look, text, board) + against_supplies(t, look, text, board)]
             res["board_px"][str(n)] = board_px(t, look)
             if a.pictures and k == a.first:
                 os.makedirs(a.pictures, exist_ok=True)

@@ -372,10 +372,33 @@ class Views:
         return dict(out, text=self.own_text(last))
 
     def own_text(self, look: Look) -> str:
-        """What the picture shows, in the arm's own words (``edwin_game.seats``)."""
+        """What the picture shows, in the arm's own words (``edwin_game.seats``), and which supply slots it doesn't show."""
         from edwin_game.seats import describe
 
-        return describe(self.t.name, look.arm, where(self.t), self.t.config, visible=look.seen)
+        text = describe(self.t.name, look.arm, where(self.t), self.t.config, visible=look.seen,
+                        words={"supply_none": "no piece in view"})
+        return "\n".join([text] + unseen_slots(self.t, look.arm, look.seen))
+
+
+def slots_of(t, arm: int) -> dict:
+    """{arm: its supply slots}, counted as ``arm`` counts them (``edwin_game.seats``)."""
+    from edwin_game.seats import book
+
+    return book(t.name, arm, t.config, {}).slots
+
+
+def unseen_slots(t, arm: int, seen) -> list:
+    """The line of ``own_text`` on the supply slots out of view: without it, a piece out of view reads as no piece."""
+    from edwin_game.seats import who
+
+    out = []
+    for a, slots in slots_of(t, arm).items():
+        k = [i + 1 for i, s in enumerate(slots) if s not in seen]
+        if k:
+            whose = "your own supply" if a == arm else f"the supply of {who(arm, a)}"
+            out.append(f"all of {whose}" if len(k) == len(slots) else
+                       f"slot{'s' if len(k) > 1 else ''} {', '.join(map(str, k))} of {whose}")
+    return ["Not in your view: " + "; ".join(out) + "."] if out else []
 
 
 def table_size(t) -> float:

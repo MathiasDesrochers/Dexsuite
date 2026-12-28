@@ -108,3 +108,41 @@ def test_put_fills_a_column_in_the_order_given():
     for p, (e, pos) in was.items():
         t.pieces[p].ent, t.pieces[p].pos = e, pos
     del t._initial
+
+
+def test_the_text_says_which_supply_slots_are_out_of_view(monkeypatch):
+    """A piece out of view must not read as an empty slot, and the check has to notice when it does."""
+    from types import SimpleNamespace
+
+    from edwin_game import seats
+    from edwin_sim import viewcheck as C
+
+    t = stand_in("shape", {"robot": "gen3_lite"})
+    board = {"red1": "C3", "red2": "s1_1", "yellow1": "s4_1", "yellow2": "s4_2", "blue1": "s2_3"}
+    monkeypatch.setattr(V, "where", lambda _: dict(board))
+    own = {p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == 1}
+    spots = {p for p, pl in t.places.items() if pl.kind == "spot"}
+    look = SimpleNamespace(arm=1, seen=spots | own | {"red1", "red2", "yellow1", "s4_1", "s4_3"}, rgb=np.zeros((4, 4, 3)), T=None)
+    v = V.Views()
+    v.t = t
+    text = v.own_text(look)
+    lines = text.splitlines()
+    k = {s: i + 1 for i, s in enumerate(V.slots_of(t, 1)[4])}
+    out = ", ".join(str(n) for n in sorted(set(k.values()) - {k["s4_1"], k["s4_3"]}))
+    assert lines[-1].startswith("Not in your view: ") and "your own supply" not in lines[-1]
+    assert "all of the supply of the arm on your left" in lines[-1] and "all of the supply of the arm across from you" in lines[-1]
+    assert f"slots {out} of the supply of the arm on your right" in lines[-1]
+    assert any(x.startswith("The supply of the arm on your right") and x.endswith(f"cubes on {k['s4_1']}.") for x in lines)
+    everything = SimpleNamespace(arm=1, seen=set(t.places) | set(t.pieces))
+    assert "Not in your view" not in v.own_text(everything)
+
+    # the check itself (the colours taken as right: they need the picture)
+    monkeypatch.setattr(C, "share_in", lambda *a: 1.0)
+    monkeypatch.setattr(C, "hue_masks", lambda _: {c: None for c in ("red", "blue", "green", "yellow")})
+    monkeypatch.setattr(V, "body_points", lambda _: None)
+    monkeypatch.setattr(V, "to_pixels", lambda *a: (None, None))
+    assert C.against_supplies(t, look, text, board) == []
+    old = seats.describe("shape", 1, board, t.config, visible=look.seen)              # without the line
+    assert {b.split(":")[0] for b in C.against_supplies(t, look, old, board)} == {"s4_2", "s2_3"}
+    wrong = text.replace(f"cubes on {k['s4_1']}.", f"cubes on {k['s4_3']}.")
+    assert {b.split(":")[0] for b in C.against_supplies(t, look, wrong, board)} == {"s4_1", "s4_3"}
