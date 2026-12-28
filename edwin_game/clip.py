@@ -139,8 +139,9 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
     told = [int(a) for a, v in (setup.get("secret") or {}).items() if v is not None]
     if setup["game"] == "team_build" and len(told) == 1:
         teams += f". Only arm {told[0]} is told which shape to build"
+    above = by_key.get("above", {})                      # the view from above at the start and at the end, for --film
     out = [{"frames": None, "hold_s": INTRO_S, "arm": None, "head": TITLES.get(setup["game"], setup["game"]),
-            "line": teams, "count": ""}]
+            "line": teams, "count": "", "above": above.get("start")}]
     for k in range(len(setup.get("setup_moves", []))):
         m = by_key.get(f"setup:{k}")
         if m:
@@ -162,7 +163,7 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
             look = by_key.get(f"look:{r['turn']}")
             if look:
                 out.append({"frames": [look["from"], look["to"]], "hold_s": 0, "arm": arm, "head": head + " looks",
-                            "line": "Its own camera's picture is all it sees of the board.", "count": count,
+                            "line": "It takes a picture of the board with the camera on its own hand.", "count": count,
                             "shot": look["shot"], "own": look["own"]})
             head += f" · {place_words(setup['game'], r['move']['to'])}"
             line = reason_of(r)
@@ -181,7 +182,8 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
             out.append({"frames": None, "hold_s": NO_MOVE_S, "arm": arm, "head": head + " · no move", "line": line,
                         "count": count})
     head, line = result_text(recs)
-    out.append({"frames": None, "hold_s": END_S, "arm": None, "head": head, "line": line, "count": ""})
+    out.append({"frames": None, "hold_s": END_S, "arm": None, "head": head, "line": line, "count": "",
+                "above": above.get("end")})
     return out
 
 
@@ -370,7 +372,7 @@ class FilmPainter(Painter):
         y0, bar = 14, 44
         rgb = self.colors[seg["arm"]][1] if seg["arm"] in self.colors else (60, 64, 74)
         d.rectangle([x0, y0, x1, y0 + bar], fill=rgb)
-        d.text((x0 + 14, y0 + bar / 2), f"What arm {seg['arm']} sees" if seg["arm"] else "What the deciding arm sees",
+        d.text((x0 + 14, y0 + bar / 2), f"What arm {seg['arm']} sees" if seg["arm"] else "The table from above",
                font=self.f["bar"], fill=INK if sum(rgb) < 450 else BG, anchor="lm")
         y0 += bar
         ready = seg.get("own") and (index is None or index >= seg.get("shot", -1))
@@ -383,6 +385,8 @@ class FilmPainter(Painter):
                     d.ellipse([px - q, py - q, px + q, py + q], outline=c, width=5 if c != BG else 11)
         else:
             d.rectangle([x0, y0, x1, y0 + size[1]], fill=(34, 37, 44))
+            if seg.get("above"):
+                img.paste(self.own(seg["above"], (size[1], size[1])), ((x0 + x1 - size[1]) // 2, y0))
             d.text(((x0 + x1) / 2, y0 + size[1] / 2), "looking ..." if seg.get("own") else "", font=self.f["small"],
                    fill=GREY, anchor="mm")
         d.rectangle([x0, y0 - bar, x1, y0 + size[1]], outline=rgb, width=4)
@@ -438,6 +442,8 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
     ``raw``, its marks and the arms' pictures (``<raw>.own/``)."""
     import numpy as np
 
+    from PIL import Image
+
     from edwin_game.sim import SimMirror
     from edwin_sim.armview import Views, to_pixels
     from edwin_sim.robots import robot_of
@@ -462,6 +468,7 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
             if not r["ok"]:
                 bad.append(key)
 
+        Image.fromarray(views.world_picture()).save(os.path.join(folder, "above_start.png"))
         for k, m in enumerate(setup.get("setup_moves", [])):
             do(f"setup:{k}", m)
         for r in recs:
@@ -470,8 +477,6 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
             m, start, shot = r["move"], sim.n_frames, []
             look = views.look(m["arm"], on_shot=lambda _: shot.append(sim.n_frames))
             name = f"turn_{r['turn']:02d}_arm{m['arm']}.png"
-            from PIL import Image
-
             Image.fromarray(look.rgb).save(os.path.join(folder, name))
             pl = sim.tab.places[m["to"]]
             uv, _ = to_pixels(look.T, [[*pl.xy, pl.z], [pl.xy[0] + 0.02, pl.xy[1], pl.z], [pl.xy[0], pl.xy[1] + 0.02, pl.z]])
@@ -481,6 +486,8 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
                               "own": name, "look_s": look.seconds,
                               "pick": [round(float(uv[0][0]) / w, 4), round(float(uv[0][1]) / h, 4), round(1.3 * wide, 4)]})
             do(f"turn:{r['turn']}", m)
+        Image.fromarray(views.world_picture()).save(os.path.join(folder, "above_end.png"))
+        sim.marks.append({"key": "above", "start": "above_start.png", "end": "above_end.png"})
         # where each arm's base shows, for its number
         pos, at = (np.asarray(v, float) for v in parse_view(view))
         f = (at - pos) / np.linalg.norm(at - pos)
@@ -562,9 +569,9 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
                         writer.append_data(pic)
                         n += 1
                     if i == (a + b) // 2 and sheet:
-                        thumbs.append(Image.fromarray(pic).resize((w // 3, pic.shape[0] // 3)))
+                        thumbs.append(Image.fromarray(pic).resize((pic.shape[1] // 3, pic.shape[0] // 3)))
             if sheet and seg["frames"] is None:
-                thumbs.append(Image.fromarray(pic).resize((w // 3, pic.shape[0] // 3)))
+                thumbs.append(Image.fromarray(pic).resize((pic.shape[1] // 3, pic.shape[0] // 3)))
     finally:
         writer.close()
         reader.close()
