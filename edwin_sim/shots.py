@@ -76,10 +76,22 @@ def main():
     out = a.out or os.path.expanduser(f"~/edwin-coord/shots/{a.scene}")
     t = Table.build(a.scene, cameras=True, cam_res=L.CAM_RES, **json.loads(a.config))
     done = [save(t, "scene", os.path.join(out, "overview.png"), small=True)]
-    done += [save(t, cn, os.path.join(out, f"{cn}_home.png"), small=True) for cn in L.SCENE_CAMERAS]
+    done += [save(t, cn, os.path.join(out, f"{cn}_home.png"), small=True) for cn in t.L.SCENE_CAMERAS]
+    if t.robot != "so_101":
+        done.append(save(t, "top", os.path.join(out, "top.png")))
     if a.only != "overview":
         for arm_id in sorted(t.arms):
             arm = t.arms[arm_id]
+            if t.robot != "so_101":
+                from edwin_sim.moves_gen3 import go_above
+
+                pid = next((k for k, p in t.pieces.items() if p.owner == arm_id and p.kind != "block"), None)
+                ok, why = go_above(t, arm_id, pid) if pid else (False, "no piece of its own")
+                if not ok:
+                    print(f"arm {arm_id}: {why}")
+                done.append(save(t, "scene", os.path.join(out, f"arm{arm_id}_above_scene.png"), small=True))
+                arm.go_home()
+                continue
             tgt = above_point(t, arm_id)
             if tgt is None:
                 print(f"arm {arm_id}: no pose above a piece solves")

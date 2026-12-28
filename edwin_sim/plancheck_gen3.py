@@ -26,8 +26,8 @@ from edwin_sim import gen3lite as G
 from edwin_sim import layout_gen3_lite as LG
 from edwin_sim import scenes
 from edwin_sim.gen3lite_arm import table_solid
-from edwin_sim.gen3lite_plan import Planner, Solid
-from edwin_sim.moves_gen3 import plan, spec
+from edwin_sim.gen3lite_plan import Planner
+from edwin_sim.moves_gen3 import paper
 from edwin_sim.scene import Piece, Table
 
 
@@ -72,27 +72,9 @@ class PaperTable(Table):
         L = self.L
         return Planner(arm, {a: L.arm_base_pose(a) for a in L.ARM_DIRS}, L.HOME_Q, table_solid(L), self.solids)
 
-    def solid_at(self, place) -> Solid:
-        """The scene's movable piece, standing on ``place`` as the build or a move would leave it."""
-        p, pl = next(q for q in self.pieces.values() if q.movable), self.places[place]
-        if p.kind == "disc":
-            ax = np.array([1.0, 0.0, 0.0]) if pl.extra.get("axis_x") else np.array([0.0, 1.0, 0.0])
-            side = np.array([0.0, 0.0, 1.0])
-            return Solid("cylinder", p.size[:2], np.r_[pl.xy, p.size[0] / 2], np.column_stack([side, np.cross(ax, side), ax]))
-        return Solid("box", p.size, np.r_[pl.xy, pl.z + p.size[2] / 2])
-
 
 def one(t, pl, src, dst, crowded):
-    """(seconds of the move or None, why)."""
-    pid = next(k for k, p in t.pieces.items() if p.movable)
-    piece = t.solid_at(src)
-    others = {}
-    if crowded:
-        others = {f"the piece on {k}": t.solid_at(k) for k, p in t.places.items()
-                  if k not in (src, dst) and p.kind != "column"}
-    grasp, goal, yaws, over = spec(t, pid, dst, piece)
-    mv, why = plan(pl, pid, piece, others, grasp, goal, yaws, over)
-    return (mv.seconds, "") if mv else (None, why)
+    return paper(t, pl.id, src, dst, pl, crowded)
 
 
 def cells(t, arm, crowded, tries=3):

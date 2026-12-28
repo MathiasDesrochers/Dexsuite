@@ -19,7 +19,7 @@ TIP_GAP = 0.004        # m: the fingertips stop this far above the table
 SIDE_GAP = 0.006       # m: the fingers open this much wider than the piece, each side
 LIFT = 0.060           # m: a piece travels with its underside this high, over the others (cubes are 0.040)
 DROP = 0.0015          # m: let go this high above its resting height
-OVER_RACK = 0.003      # m: the fingertips stop this far above the rack
+OVER_RACK = 0.005      # m: the fingertips stop this far above the rack (its planner keeps 4 mm)
 HANG = 0.002           # m: the fingertips stop this far above a disc's middle: its lower half hangs free
 SLOW = (0.035, 0.10)   # the hand no faster than 0.10 m/s in the last 35 mm to and from a piece
 PLACE_TOL = 0.005
@@ -207,6 +207,68 @@ def solid_of(p) -> Solid:
     if p.kind == "disc":
         return Solid("cylinder", (p.size[0], p.size[1]), pos, G.quat_to_mat(q))
     return Solid("box", tuple(p.size), pos, G.quat_to_mat(q))
+
+
+def resting(t, place) -> Solid:
+    """A piece of the scene's kind as it would stand on ``place``."""
+    p, pl = next(q for q in t.pieces.values() if q.movable), t.places[place]
+    if p.kind == "disc":
+        ax = np.array([1.0, 0.0, 0.0]) if pl.extra.get("axis_x") else np.array([0.0, 1.0, 0.0])
+        up = np.array([0.0, 0.0, 1.0])
+        return Solid("cylinder", p.size[:2], np.r_[pl.xy, p.size[0] / 2], np.column_stack([up, np.cross(ax, up), ax]))
+    return Solid("box", tuple(p.size), np.r_[pl.xy, pl.z + p.size[2] / 2])
+
+
+def paper(t, arm_id, src, dst, planner=None, crowded=False):
+    """A move from ``src`` to ``dst`` planned, nothing moved: (seconds or None, why). ``crowded``: a piece on every
+    other place; else on none."""
+    pid = next(k for k, p in t.pieces.items() if p.movable)
+    piece, others = resting(t, src), {}
+    if crowded:
+        others = {f"the piece on {k}": resting(t, k) for k, p in t.places.items()
+                  if k not in (src, dst) and p.kind != "column"}
+    grasp, goal, yaws, over = spec(t, pid, dst, piece)
+    mv, why = plan(planner or t.arms[arm_id].planner, pid, piece, others, grasp, goal, yaws, over)
+    return (mv.seconds, "") if mv else (None, why)
+
+
+def reachable(t, arm_id, place):
+    """(ok, why), on paper: a piece of the scene brought to ``place`` from one of the arm's own slots (an own slot, or
+    another arm's: taken from there to the board), every other place taken."""
+    pl = t.places[place]
+    own = [k for k, p in t.places.items() if p.kind == "slot" and p.owner == arm_id and k != place]
+    board = [k for k, p in t.places.items() if p.kind in ("spot", "cell", "column") and not p.blocked]
+    ends = board if pl.kind == "slot" else own
+    base = t.arms[arm_id].pan_axis()
+    if float(np.linalg.norm(pl.xy - base)) > 0.56:
+        return False, f"too far ({np.linalg.norm(pl.xy - base) * 100:.0f} cm from the arm's base)"
+    ends = sorted(ends, key=lambda k: (round(float(np.linalg.norm(t.places[k].xy - pl.xy)), 4), k))[:3]
+    why = ""
+    for e in ends:
+        s, w = paper(t, arm_id, *((place, e) if pl.kind == "slot" else (e, place)), crowded=True)
+        if s is not None:
+            return True, ""
+        why = why or w
+    return False, why
+
+
+def go_above(t, arm_id, pid):
+    """The hand over a piece, for a picture. (ok, why)."""
+    arm, p = t.arms[arm_id], t.pieces[pid]
+    piece = solid_of(p)
+    src = t.piece_place(pid)
+    grasp, *_ = spec(t, pid, src, piece)
+    pl = arm.planner
+    pl.hold(None)
+    pl.set_pieces({pid: piece, **around(t, pid)})
+    for y in grasp.yaws:
+        for q in pl.solutions(np.asarray(piece.pos) + [0, 0, grasp.up + LIFT], G.hand_down(y)):
+            way, _ = pl.connect(arm.target, q, grasp.g_open)
+            tr = pl.timed([way], grasp.g_open)[0] if way is not None else None
+            if tr is not None:
+                arm.grip(grasp.g_open, 0.3)
+                return arm.run(tr)
+    return False, "no way there"
 
 
 def around(t, pid) -> dict:

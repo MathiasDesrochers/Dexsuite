@@ -19,7 +19,10 @@ import numpy as np
 from edwin_sim.layout import (ARM_COLORS, ARM_DIRS, COLORS, TEAM_COLORS, TEAMS_DEFAULT, grid as _grid,  # noqa: F401
                               rect_dist)  # noqa: F401
 
-D_ARM = 0.31               # m, table centre to each arm's base axis (joint 1)
+# On paper (plancheck, every other place taken), every arm reaches every place of the four boards and its own slots with
+# the bases 300 to 330 mm from the centre, whether they stand straight on the table, on Kinova's plate (about 30 mm) or
+# on the plate and its quick connect (about 60 mm). At 285 the shape board's A3 is lost, at 340 the rack's c7.
+D_ARM = 0.32               # m, table centre to each arm's base axis (joint 1)
 BASE_Z = 0.0               # m, the base's underside above the table (0: straight on the table)
 EDGE = 0.06                # m, the table's edge behind the base's axis
 TABLE_SIZE = 2 * (D_ARM + EDGE)
@@ -50,7 +53,7 @@ C4 = {
 
 SCENE_CAMERAS: dict = {}                   # no fixed cameras yet (the arms carry theirs)
 MARKERS: dict = {}
-VIEWS = {"scene": {"pos": (0.0, -0.78, 1.55), "lookat": (0.0, -0.02, 0.0), "fov": 42},
+VIEWS = {"scene": {"pos": (0.0, -0.80, 1.60), "lookat": (0.0, -0.02, 0.0), "fov": 42},
          "top": {"pos": (0.0, 0.0, 2.05), "lookat": (0.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "fov": 28}}
 
 
