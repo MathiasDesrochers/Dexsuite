@@ -92,7 +92,9 @@ def parser():
     c.add_argument("degrees", type=float)
     c.add_argument("--stop-after", type=float, metavar="S", help="stop on purpose after S seconds: how far does it go on?")
     c.add_argument("--quick", action="store_true", help="with --stop-after: the emergency stop instead of the normal one")
-    cmd("home", "go to Kinova's Home")
+    c = cmd("home", "go to Kinova's Home")
+    c.add_argument("--table", action="store_true", help="where the arms of a table for four wait, folded back. Straight there: "
+                   "it doesn't know about the other arms, so look")
     cmd("retract", "fold up: Kinova's Retract")
     c = cmd("grip", "the gripper: open, close, or a width in mm")
     c.add_argument("to")
@@ -262,7 +264,12 @@ def run(a) -> int:
                 raise SystemExit("--quick goes with --stop-after")
             arm.joint(a.number, a.degrees, a.speed, a.stop_after, a.quick)
         elif w == "home":
-            arm.home(a.speed)
+            if a.table:
+                from edwin_real.move import table_home
+
+                arm.go_to(table_home(), a.speed, "to where the table's arms wait")
+            else:
+                arm.home(a.speed)
         elif w == "retract":
             arm.retract(a.speed)
         elif w == "grip":

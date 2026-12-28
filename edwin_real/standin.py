@@ -76,6 +76,7 @@ class StandIn:
         self.grip = 0.0
         self._grip_to = 0.0
         self.block = block                       # m: a block between the fingers, this wide
+        self.leaves = False                      # True: once let go, the block stays where it was put
         self.rate, self.firmware, self.model_id = float(rate), firmware, model_id
         self.serial, self.ip, self.port = serial, ip, port
         self.drift = drift                       # deg/s: joint 2 leaves its path (a slipping gearbox, a bump)
@@ -313,7 +314,10 @@ class StandIn:
     def _do_SendGripperCommand(self, conn, req, ans):
         if self.faults:
             raise _No("in fault")
-        self._grip_to = float(np.clip(req.gripper.finger[0].value, 0, 1))
+        to = float(np.clip(req.gripper.finger[0].value, 0, 1))
+        if self.leaves and self.block and to < self.grip and abs(self.grip - model.grip_for(self.block)) < 0.01:
+            self.block = None
+        self._grip_to = to
 
     def _do_OnNotificationActionTopic(self, conn, req, ans):
         conn.topic = self._new_id()
