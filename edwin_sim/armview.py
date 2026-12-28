@@ -1,0 +1,364 @@
+"""What each arm's own camera sees, as a picture and as text, and the view from straight above.
+
+    from edwin_sim.armview import Views
+    v = Views()
+    t = Table.build("tictactoe", before_build=v.before_build)      # or api.load(...): the cameras go in with the scene
+    v.look(2)                          # arm 2 goes to its look pose, takes its picture and comes back
+    v.get_view(2, "own_text")          # own_picture | own_text | world_picture | world_text
+
+An arm's camera is an Intel RealSense D435i's colour camera (69 x 42 deg, 1920 x 1080) held by the collar on its
+gripper: ``gen3lite_camera.json`` says where. The look pose is the same joint angles for the four arms: it changes from
+game to game, never from arm to arm. The world camera hangs straight above the table, arm 1 at the picture's bottom.
+
+What a picture shows is read from the picture, never from the known positions (rules fixed before the first run):
+- **a piece is seen** when at least 30 % of its outline shows in the segmentation picture, and at least 200 pixels
+  (its outline: the piece alone, as if nothing hid it and the picture had no edge);
+- **an empty place is seen** when at least half of the patch a piece would stand on shows (25 points: in the picture,
+  with nothing nearer to the camera in the depth picture). A place with a piece on it is seen when that piece is;
+- **a Connect Four column is seen** when every one of its cells is, on the side of the rack the camera is on, and with
+  them every disc in it. See-through walls count as see-through.
+
+Nothing here goes to an LLM by itself.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+
+import numpy as np
+
+from edwin_sim.gen3lite_camera import camera_on_gripper
+
+FOV_H, FOV_V, RES = 69.0, 42.0, (1920, 1080)
+WORLD_UP, WORLD_RES = 1.80, (1600, 1600)         # m above the table, px
+KINDS = ("own_picture", "own_text", "world_picture", "world_text")
+PIECE_SHARE, PIECE_PX, PLACE_SHARE = 0.30, 200, 0.50
+DEPTH_TOL = 0.004                                # m
+CLEAR = 0.99                                     # alpha under this: see-through
+
+# Where the camera sits on each robot: the gripper's link, and the turn from the camera file's axes (z toward the
+# fingertips, y along the fingers' opening, x out of a broad side) to that link's own.
+# The SO-101 has no camera any more: its mount and look pose are MADE UP, only to build this code on scenes that exist.
+MOUNTS = {
+    "gen3_lite": ("gripper_base_link", np.eye(3)),
+    "so_101": ("gripper", np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])),
+}
+LOOK_FILE = os.path.join(os.path.dirname(__file__), "look_poses.json")       # {robot: {scene or "*": [joint angles]}}
+
+
+# ====================================================================== geometry
+def rigid(R, p):
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, p
+    return T
+
+
+def quat_mat(q):
+    w, x, y, z = np.asarray(q, float) / np.linalg.norm(q)
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def to_pixels(T, pts, res=RES, fov_v=FOV_V):
+    """(column, row) and depth of world points for a camera at ``T`` (x right, y up, looking along -z)."""
+    c = (np.asarray(pts, float) - T[:3, 3]) @ T[:3, :3]
+    z = -c[..., 2]
+    f = res[1] / 2 / math.tan(math.radians(fov_v / 2))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.stack([res[0] / 2 + f * c[..., 0] / z, res[1] / 2 - f * c[..., 1] / z], -1), z
+
+
+def hull_area(p):
+    """The area inside the outline of 2D points."""
+    p = sorted(map(tuple, np.asarray(p, float)))
+
+    def half(points):
+        out = []
+        for q in points:
+            while len(out) > 1 and ((out[-1][0] - out[-2][0]) * (q[1] - out[-2][1])
+                                    - (out[-1][1] - out[-2][1]) * (q[0] - out[-2][0])) <= 0:
+                out.pop()
+            out.append(q)
+        return out[:-1]
+
+    h = np.array(half(p) + half(p[::-1]))
+    x, y = h[:, 0], h[:, 1]
+    return 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def body_points(piece):
+    """Points whose outline is the piece's: a box's corners, a disc's two rims."""
+    pos, q = piece.pose()
+    if piece.kind == "disc":
+        r, h = piece.size[0] / 2, piece.size[1] / 2
+        a = np.linspace(0, 2 * math.pi, 32, endpoint=False)
+        local = np.concatenate([np.c_[r * np.cos(a), r * np.sin(a), np.full(32, s * h)] for s in (-1, 1)])
+    else:
+        x, y, z = (s / 2 for s in piece.size)
+        local = np.array([[a * x, b * y, c * z] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)])
+    return local @ quat_mat(q).T + pos
+
+
+# ====================================================================== the table's places
+def where(t) -> dict:
+    """{movable piece: its place, or None}, a column's discs from the bottom up. (``get_state`` gives no place for a
+    disc in the rack.)"""
+    from edwin_sim import scenes
+
+    out, racked = {}, []
+    for pid, p in t.pieces.items():
+        if not p.movable:
+            continue
+        if p.kind == "disc" and scenes.disc_in_rack(t, pid):
+            pos = p.pose()[0]
+            cols = [pl for pl in t.places.values() if pl.kind == "column"]
+            racked.append((float(pos[2]), pid, min(cols, key=lambda c: float(np.linalg.norm(c.xy - pos[:2]))).id))
+        else:
+            out[pid] = t.piece_place(pid)
+    for _, pid, col in sorted(racked):
+        out[pid] = col
+    return out
+
+
+def footprint(t, place, n=5):
+    """Points of the patch a piece would stand on (n * n, 3)."""
+    size = next((p.size for p in t.pieces.values() if p.movable), (0.02, 0.02, 0.02))
+    disc = place.extra.get("disc")
+    a, b = ((size[1], size[0]) if place.extra.get("axis_x") else (size[0], size[1])) if disc else (size[0], size[1])
+    s = np.linspace(-0.45, 0.45, n)
+    x, y = np.meshgrid(s * (a if not disc else min(a, b)), s * (b if not disc else min(a, b)), indexing="ij")
+    return np.c_[x.ravel() + place.xy[0], y.ravel() + place.xy[1], np.full(n * n, place.z)]
+
+
+def rack_cells(t, eye, n=5):
+    """{column: points (rows, n * n, 3)} on the face of the rack turned to ``eye``."""
+    g = t.config["c4"]
+    a = math.radians(g["angle_deg"])
+    u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+    side = 1.0 if float(np.dot(np.asarray(eye)[:2], v)) > 0 else -1.0
+    out = {}
+    s = np.linspace(-0.45, 0.45, n)
+    for pl in t.places.values():
+        if pl.kind != "column":
+            continue
+        rows = []
+        for r in range(g["rows"]):
+            x, z = np.meshgrid(s * g["cell_w"], g["base_h"] + (r + 0.5 + s) * g["disc_d"], indexing="ij")
+            xy = pl.xy + v * side * (g["gap"] / 2 + g["wall_t"])
+            rows.append(np.c_[xy[0] + x.ravel() * u[0], xy[1] + x.ravel() * u[1], z.ravel()])
+        out[pl.id] = np.array(rows)
+    return out
+
+
+# ====================================================================== the cameras
+class Look:
+    """One picture and what it shows."""
+
+    def __init__(self, arm, rgb, T, pieces, places, seconds):
+        self.arm, self.rgb, self.T, self.seconds = arm, rgb, T, seconds
+        self.pieces, self.places = pieces, places        # {id: the share of it that shows}
+        self.seen = {k for k, v in {**pieces, **places}.items() if v[1]}
+
+    def report(self) -> dict:
+        """What isn't seen, and how much of it shows."""
+        return {"arm": self.arm, "seconds": self.seconds, "seen": sorted(self.seen),
+                "not_seen": {k: round(v[0], 2) for k, v in {**self.pieces, **self.places}.items() if not v[1]}}
+
+
+class Views:
+    def __init__(self, res=RES, world_res=WORLD_RES, look_file: str = LOOK_FILE):
+        self.res, self.world_res = tuple(res), tuple(world_res)
+        with open(look_file) as f:
+            self.poses = json.load(f)
+        self.t = None
+        self._last: dict = {}                            # arm -> (the table's step count, its Look)
+
+    def before_build(self, t, gs, scene):
+        """Adds the two cameras: one that goes from gripper to gripper, one straight above."""
+        self.t = t
+        t.cams["own"] = scene.add_camera(res=self.res, pos=(0, 0, 1), lookat=(0, 0, 0), up=(0, 1, 0), fov=FOV_V,
+                                         GUI=False, near=0.02, far=6.0)
+        half = 1.03 * table_size(t) / 2
+        t.cams["world"] = scene.add_camera(res=self.world_res, pos=(0.0, 0.0, WORLD_UP), lookat=(0.0, 0.0, 0.0),
+                                           up=(0.0, 1.0, 0.0), fov=2 * math.degrees(math.atan(half / WORLD_UP)),
+                                           GUI=False, near=0.1, far=6.0)
+        t.views = self
+
+    @property
+    def robot(self):
+        return getattr(self.t, "robot", "so_101")
+
+    # ------------------------------------------------------------------ where the camera is
+    def camera_pose(self, arm: int):
+        """(4, 4): the arm's camera now, from its gripper's pose in the sim."""
+        link, turn = MOUNTS[self.robot]
+        ln = self.t.arms[arm].ent.get_link(link)
+        num = lambda v: v.cpu().numpy().reshape(-1).astype(float)
+        return rigid(quat_mat(num(ln.get_quat())), num(ln.get_pos())) @ rigid(turn, np.zeros(3)) @ camera_on_gripper()["T"]
+
+    def look_q(self, arm: int) -> np.ndarray:
+        """The look pose's joints, the gripper as it is now."""
+        p = self.poses.get(self.robot, {})
+        q = p.get(self.t.name, p.get("*"))
+        if q is None:
+            raise KeyError(f"no look pose for {self.robot} in {self.t.name} ({LOOK_FILE})")
+        out = np.asarray(self.t.arms[arm].target, float).copy()
+        out[: len(q)] = q
+        return out
+
+    # ------------------------------------------------------------------ the picture
+    def look(self, arm: int, drive: bool = True) -> Look:
+        """The arm goes to its look pose, takes its picture and comes back home. ``drive=False``: the picture only, the
+        arm put there and back without moving (for checks: no time passes on the table)."""
+        a = self.t.arms[arm]
+        q, t0 = self.look_q(arm), self.t.world.t
+        if drive:
+            hit = a.hits(q)
+            if hit:
+                raise RuntimeError(f"arm {arm}'s look pose touches {', '.join(hit)}")
+            a.leave_home(q)
+            shot = self._shoot(arm)
+            a.go_home()
+        else:
+            was = a.ent.get_dofs_position().cpu().numpy().copy()
+            a.ent.set_dofs_position(q)
+            shot = self._shoot(arm)
+            a.ent.set_dofs_position(was)
+        shot.seconds = round((self.t.world.t - t0) * self.t.world.dt, 2)
+        self._last[arm] = (self._stamp(), shot)
+        return shot
+
+    def _stamp(self):
+        return self.t.world.t, tuple(np.round(np.concatenate([p.pose()[0] for p in self.t.pieces.values()]), 4))
+
+    def _shoot(self, arm: int) -> Look:
+        T = self.camera_pose(arm)
+        cam = self.t.cams["own"]
+        cam.set_pose(transform=T)
+        rgb, depth, ids = self._render(cam)
+        pieces, places = self.shows(T, depth, ids)
+        return Look(arm, rgb, T, pieces, places, 0.0)
+
+    def _render(self, cam):
+        """(picture, depth, entity ids) with the see-through things left out of the ids."""
+        ctx = self.t.world.scene.visualizer._context
+        rgb, depth, _, _ = cam.render(rgb=True, depth=True, force_render=True)
+        glass = {n: ctx.seg_node_map.pop(n) for n in self._glass(ctx) if n in ctx.seg_node_map}
+        try:
+            _, _, seg, _ = cam.render(rgb=False, segmentation=True, force_render=True)
+        finally:
+            ctx.seg_node_map.update(glass)
+        seg = _np(seg)
+        ent = np.full(int(seg.max()) + 1, -1)
+        for k, key in ctx.seg_idxc_map.items():
+            if 0 < k < len(ent):
+                ent[k] = key[0] if isinstance(key, tuple) else key
+        return np.ascontiguousarray(_np(rgb)[..., :3]).astype(np.uint8), _np(depth), ent[seg]
+
+    def _glass(self, ctx):
+        """The drawing nodes of see-through things."""
+        if getattr(self, "_glass_nodes", None) is None:
+            self._glass_nodes = [n for n in ctx.seg_node_map
+                                 if n.mesh is not None and any(_alpha(p) < CLEAR for p in n.mesh.primitives)]
+        return self._glass_nodes
+
+    # ------------------------------------------------------------------ what it shows
+    def shows(self, T, depth, ids, fov_v=FOV_V):
+        """({piece: (share, seen)}, {place: (share, seen)}) for one camera's depth and entity pictures."""
+        t, res = self.t, (ids.shape[1], ids.shape[0])
+        px = np.bincount(ids[ids >= 0].ravel(), minlength=1)
+        min_px = PIECE_PX * (res[1] / RES[1]) ** 2
+        pieces = {}
+        for pid, p in t.pieces.items():
+            uv, z = to_pixels(T, body_points(p), res, fov_v)
+            whole = hull_area(uv) if np.all(z > 0.03) else math.inf
+            n = int(px[p.ent.idx]) if p.ent.idx < len(px) else 0
+            pieces[pid] = (n / max(whole, 1.0), n >= min_px and n >= PIECE_SHARE * whole)
+
+        def free(pts):
+            """The share of points with nothing in front of them, inside the picture."""
+            uv, z = to_pixels(T, pts, res, fov_v)
+            c, r = np.floor(uv[:, 0]), np.floor(uv[:, 1])
+            ok = (z > 0.03) & (c >= 0) & (c < res[0]) & (r >= 0) & (r < res[1])
+            ok[ok] = depth[r[ok].astype(int), c[ok].astype(int)] > z[ok] - DEPTH_TOL
+            return float(ok.mean())
+
+        on = {pl: pid for pid, pl in where(t).items() if pl is not None}
+        on.update({p.id[len("tile_"):]: p.id for p in t.pieces.values() if not p.movable and p.id.startswith("tile_")})
+        places = {}
+        cells = rack_cells(t, T[:3, 3]) if any(pl.kind == "column" for pl in t.places.values()) else {}
+        discs: dict = {}
+        for pid, pl in where(t).items():
+            if pl in cells:
+                discs.setdefault(pl, []).append(pid)
+        for i, pl in t.places.items():
+            if pl.kind == "column":
+                s = min(free(c) for c in cells[i])
+                places[i] = (s, s >= PLACE_SHARE and all(pieces[d][1] for d in discs.get(i, [])))
+            elif pl.kind in ("top", "out"):
+                continue
+            elif i in on:
+                places[i] = pieces[on[i]]
+            else:
+                s = free(footprint(t, pl))
+                places[i] = (s, s >= PLACE_SHARE)
+        return pieces, places
+
+    # ------------------------------------------------------------------ the four views
+    def world_picture(self) -> np.ndarray:
+        return self._render(self.t.cams["world"])[0]
+
+    def world_look(self) -> Look:
+        """The view from above with what it shows, by the same rules."""
+        T = np.eye(4)
+        T[2, 3] = WORLD_UP
+        rgb, depth, ids = self._render(self.t.cams["world"])
+        pieces, places = self.shows(T, depth, ids, fov_v=float(self.t.cams["world"].fov))
+        return Look(None, rgb, T, pieces, places, 0.0)
+
+    def get_view(self, arm: int, kind: str, drive: bool = True) -> dict:
+        """One arm's view: {"arm", "kind", and "picture" (rows, columns, 3) or "text"}. An own view makes the arm look,
+        unless its last picture is of the table as it stands now."""
+        if kind not in KINDS:
+            raise ValueError(f"no view {kind}: {', '.join(KINDS)}")
+        out = {"arm": arm, "kind": kind}
+        if kind == "world_picture":
+            return dict(out, picture=self.world_picture())
+        if kind == "world_text":
+            return dict(out, text=json.dumps(self.t.get_state()))
+        stamp, last = self._last.get(arm, (None, None))
+        if stamp != self._stamp():
+            last = self.look(arm, drive)
+        if kind == "own_picture":
+            return dict(out, picture=last.rgb)
+        return dict(out, text=self.own_text(last))
+
+    def own_text(self, look: Look) -> str:
+        """What the picture shows, in the arm's own words (``edwin_game.seats``)."""
+        from edwin_game.seats import describe
+
+        return describe(self.t.name, look.arm, where(self.t), self.t.config, visible=look.seen)
+
+
+def table_size(t) -> float:
+    from edwin_sim import layout
+
+    return float(getattr(getattr(t, "layout", None) or layout, "TABLE_SIZE"))
+
+
+def _np(x):
+    return x.cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
+
+
+def _alpha(primitive) -> float:
+    """How solid a drawn thing is: 1 solid, 0 invisible."""
+    c = getattr(primitive.material, "baseColorFactor", None)
+    a = 1.0 if c is None or len(c) < 4 else float(c[3])
+    v = getattr(primitive, "color_0", None)
+    if v is not None and np.ndim(v) == 2 and np.shape(v)[1] == 4:
+        v = np.asarray(v, float)
+        a = min(a, float(v[:, 3].mean()) / (255.0 if v.max() > 1.0 else 1.0))
+    return a
