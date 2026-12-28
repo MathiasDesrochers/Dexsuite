@@ -876,8 +876,14 @@ class Clip:
             imageio.imwrite(self.path[:-4] + ".png", np.vstack([np.hstack(f[i:i + 4]) for i in range(0, 16, 4)]))
 
 
-def look_at(t, pos, at, fov=30):
-    t.cams["scene"].set_pose(pos=tuple(pos), lookat=tuple(at))
+def side_view(t, pid=None):
+    """The scene camera beside the tower, from the corner of the table that sees both ends of ``pid`` (the near corner
+    on the left, without one): between two arms, so that neither the one that pushes nor the one that pulls hides it."""
+    s = -1.0
+    if pid is not None:
+        ax = blocks_now(t)[pid].R[:, 0]
+        s = -1.0 if ax[0] * ax[1] < 0 else 1.0        # look along the other diagonal
+    t.cams["scene"].set_pose(pos=(0.86 * s, -0.86, 0.60), lookat=(0.0, 0.0, 0.13))
 
 
 def build(a, cameras=False):
@@ -893,6 +899,7 @@ def still(a):
     """Check 2: the tower alone, arms at home."""
     t = build(a, cameras=bool(a.clip))
     if a.clip:
+        side_view(t)
         t.save("scene", os.path.join(a.clip, f"{a.scene}_{a.seed}_start.png"))
     eye, curve = Eye(t), []
     w0, s0 = time.time(), t.world.t
@@ -958,6 +965,8 @@ def takes(a):
         pid, arm = item.split(":")
         arm = int(arm)
         reset_tower(t)
+        if a.clip:
+            side_view(t, pid)
         clip = Clip(t, os.path.join(a.clip, f"{t.name}_{jcfg(t)['block_seed']}_{pid}_arm{arm}.mp4"), a.every) if a.clip else None
         top = None
         if a.top:
