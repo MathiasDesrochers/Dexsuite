@@ -22,9 +22,9 @@ PACKAGE = "genesis.engine.solvers.rigid.collider"
 _OLD = "                        # Filter out redundant contact points\n                        is_valid = True\n"
 _NEW = """                        # Filter out redundant contact points
                         is_valid = True
-                        if (qd.abs(mat1.transpose() @ (contact_pos - pos1)) > size1 + SLACK).any():
+                        if (qd.abs(mat1.transpose() @ (contact_pos - pos1)) > size1 + @SLACK@).any():
                             is_valid = False
-                        if (qd.abs(mat2.transpose() @ (contact_pos - pos2)) > size2 + SLACK).any():
+                        if (qd.abs(mat2.transpose() @ (contact_pos - pos2)) > size2 + @SLACK@).any():
                             is_valid = False
 """
 
@@ -68,8 +68,7 @@ def install():
     # the same few lines twice: the contacts of an edge with an edge, then (4 spaces less) of a face
     src = _swap(src, _OLD, _NEW, "box_contact.py")
     src = _swap(src, "\n" + _shift(_OLD, 4), "\n" + _shift(_NEW, 4), "box_contact.py")
-    src = _swap(src, "@qd.func\ndef func_box_box_contact(", f"SLACK = {SLACK}\n\n\n@qd.func\ndef func_box_box_contact(", "box_contact.py")
-    _load("box_contact_checked", src)
+    _load("box_contact_checked", src.replace("@SLACK@", repr(SLACK)))
     with open(narrowphase.__file__) as f:
         src = f.read()
     mod = _load("narrowphase_checked", _swap(src, "from .box_contact import", "from .box_contact_checked import", "narrowphase.py"))
