@@ -71,6 +71,8 @@ def system_prompt(view: dict, arm: int) -> str:
     if is_own(view):
         return own_text.system_text(view, robot, view.get("system"))
     template = view.get("system") or (SYSTEM_BLIND if blind else SYSTEM_PICTURE if view.get("picture") else SYSTEM)
+    if view.get("legal") == "all" and not view.get("system"):
+        template = own_text.with_every_place(template)
     fields = {"arm": arm, "rules": view["rules"], "piece": "", "refusal_rule": "", "robot": robot}
     if blind:
         fields.update(piece=blind["piece_name"], refusal_rule=blind[f"{blind['refusal']}_rule"])
@@ -252,10 +254,11 @@ class ClaudeAgent(BaseAgent):
     def retry(self, view, refused: Action, reason: str) -> Action:
         if refused.failure == "error" or refused.final:
             return refused
+        which = "a free place from the list" if view.get("legal") == "all" else "a move from your legal moves"
         if self.last_tool_id is not None:
             self.messages.append({"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": self.last_tool_id, "is_error": True,
-                 "content": f"Refused: {reason}. Nothing moved. Call do_move again with a move from your legal moves."}]})
+                 "content": f"Refused: {reason}. Nothing moved. Call do_move again with {which}."}]})
         elif refused.failure in ("max_tokens", "schema_enforcement_failed"):
             pass                                                        # the same request again
         else:
@@ -264,7 +267,9 @@ class ClaudeAgent(BaseAgent):
             if self.messages[-1]["role"] != "assistant":               # an empty answer: the same request again
                 return self.call(view)
             self.messages.append({"role": "user", "content":
-                                  "You didn't call do_move. Answer with exactly one do_move call from your legal moves."})
+                                  "You didn't call do_move. Answer with exactly one do_move call "
+                                  + ("with a free place from the list." if view.get("legal") == "all"
+                                     else "from your legal moves.")})
         return self.call(view)
 
 

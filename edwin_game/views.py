@@ -22,6 +22,12 @@
       history: all | none                         the list of past moves (the board always shows what's visible);
                                                   default all, and none with a picture, which it would give away
 
+      legal: free | all                          what the list of moves holds. free (default): the arm's legal moves, so
+                                                 a place already taken is missing from it, and the board can be read off
+                                                 the list without looking. all: every place of the game the arm could
+                                                 ever use, the taken ones too (blocked ones never); a taken one is
+                                                 refused, without a word on whose piece is there
+
       board: seen | blind                        blind: the agent isn't told where any piece is (settings under
              ``blind``, below). No board, no history, no supply count; the places listed are those the arm could use on
              an empty board, so none disappears as the game goes; the piece is just called ``next`` and the runner takes
@@ -44,13 +50,14 @@ from __future__ import annotations
 
 import json
 import random
+import re
 
 from edwin_game import own_text
 from edwin_game.games.base import Move
 
 KINDS = ("world_text", "own_text", "world_picture", "own_picture")
 VIEW_DEFAULTS = {"hide": "none", "order": "shuffled", "history": None, "plan_order": None,
-                 "board": "seen", "blind": None, "tool_text": None, "system": None,
+                 "legal": "free", "board": "seen", "blind": None, "tool_text": None, "system": None,
                  "kind": "world_text", "own_words": None, "arm_numbers": False, "picture": None}
 WORLD_PICTURE = ("Board: the picture shows the table from straight above: arm 1 is at the bottom, arm 2 on the left, arm 3 "
                  "at the top, arm 4 on the right. {colours}")
@@ -106,6 +113,10 @@ def check_kind(s: dict) -> tuple[bool, bool]:
         raise ValueError(f"view.tool_text: the sim's own text names shared places (c4, B2), so not with {kind}")
     if pic and (s["board"] == "blind" or s["hide"] != "none"):
         raise ValueError(f"view.kind {kind}: a picture shows every piece, so no blind board and no hidden move")
+    if s["legal"] not in ("free", "all"):
+        raise ValueError(f"view.legal: {s['legal']} (free | all)")
+    if s["legal"] == "all" and s["board"] == "blind":
+        raise ValueError("view.legal: all goes with a board that is seen; the blind list has every place already")
     return own, pic
 
 
@@ -131,6 +142,11 @@ def build_view(game, arm: int, settings: dict | None = None, picture: str | None
         hidden = hidden_for(game, arm, s["hide"])
         board = game.board_without(hidden)
         legal = game.legal_moves(arm, board=board)
+        free = [m.to for m in legal]
+        if s["legal"] == "all" and legal:       # every place, the pieces as in the legal list
+            pieces = list(dict.fromkeys(m.piece for m in legal))
+            places = dict.fromkeys(m.to for m in game.legal_moves(arm, board=game.board0, all_pieces=True))
+            legal = [Move(arm, p, to) for to in places for p in pieces]
     plans = game.public_plans(arm)
     plan_order = list(range(len(plans))) if plans else []
     if s["order"] not in ("shuffled", "canonical"):
@@ -169,6 +185,7 @@ def build_view(game, arm: int, settings: dict | None = None, picture: str | None
         "rules": game.rules_text(arm),
         "blind": blind,
         "tool_text": tool_text,
+        "legal": s["legal"],
         "system": s["system"],
         "kind": s["kind"],
         "robot": game.settings.get("robot") or "so_101",
@@ -182,6 +199,8 @@ def build_view(game, arm: int, settings: dict | None = None, picture: str | None
         "_meta": {"hidden_turns": sorted(hidden), "order": s["order"], "hide": s["hide"],
                   "all_plans": game.plans().get(game.team_of(arm), [])},
     }
+    if s["legal"] == "all":
+        view["_meta"]["free"] = free
     if plans:
         view["plans"] = [{"label": f"shape {k + 1}", "cells": plans[i]} for k, i in enumerate(plan_order)]
         view["_meta"]["plan_label_to_index"] = {f"shape {k + 1}": i for k, i in enumerate(plan_order)}
@@ -216,8 +235,11 @@ def real_move(game, view: dict, piece, to) -> tuple:
 
 
 def refusal_for(game, view: dict, reason: str, piece, to) -> str:
-    """A refusal as the agent is told it: the game's own text, or the same in the arm's own words."""
-    return _teller(game, view).refusal(reason, piece, to) if is_own(view) else reason
+    """A refusal as the agent is told it: the game's own text, or the same in the arm's own words. With ``legal: all`` a
+    taken place is just taken: whose piece is there is for the board to say."""
+    if is_own(view):
+        return _teller(game, view).refusal(reason, piece, to, plain=view["legal"] == "all")
+    return re.sub(r" is occupied by \S+$", " is taken", reason) if view["legal"] == "all" else reason
 
 
 def _teller(game, view: dict):
@@ -266,6 +288,7 @@ def render_text(view: dict) -> str:
         out += ["", "Places you can choose (piece -> place):"]
     else:
         out += ["", f"Your pieces in supply: {' '.join(view['my_pieces']) or 'none'}.",
-                "Your legal moves (piece -> place):"]
+                "Your legal moves (piece -> place):" if view["legal"] == "free" else
+                "The places of this game, taken or not (piece -> place):"]
     out += [f"- {m['piece']} -> {m['to']}" for m in view["legal_moves"]]
     return "\n".join(out)
