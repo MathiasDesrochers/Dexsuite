@@ -1,0 +1,216 @@
+"""Where one arm stands on the table, from marks its closed fingertips touch.
+
+Three marks of the printed sheet (``sheet.py``) give the base's place (x, y), its turn and its height; the fourth checks
+them. Once it agrees, all four are used. The base is taken to stand upright: a lean is measured and refused, not
+corrected (put something under the base).
+
+    python -m edwin_real.place            # how good it is, on made-up marks read with 1 mm of noise
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from edwin_real import model, sheet
+from edwin_real.guards import Floor
+
+DEG = model.DEG
+CHECK_OFF = 0.004          # m: the fourth mark may be this far off
+LEAN = 1.5 * DEG           # the most the base may lean
+APART = 0.005              # m: two marks may be this much nearer or farther by the arm's account than on the paper
+
+
+class BadMarks(RuntimeError):
+    """The marks don't fit together. Nothing is kept."""
+
+
+@dataclass
+class Place:
+    """One arm's base on the table: its axis at ``pos`` (m, the table's axes), facing ``yaw`` (rad)."""
+
+    arm: int
+    pos: np.ndarray
+    yaw: float
+    check: float = float("nan")              # m: how far off the fourth mark was, before it was used
+    lean: float = float("nan")               # rad
+    when: str = ""
+    marks: dict = field(default_factory=dict)            # {mark: fingertip in the base's frame, m}
+
+    @property
+    def measured(self) -> bool:
+        return bool(self.marks)
+
+    @property
+    def R(self):
+        return model.rz(self.yaw)
+
+    def to_table(self, p):
+        return np.asarray(p, float) @ self.R.T + self.pos
+
+    def to_base(self, p):
+        return (np.asarray(p, float) - self.pos) @ self.R
+
+    def floor(self) -> Floor:
+        return Floor(point=np.array([0.0, 0.0, -self.pos[2]]), measured=self.measured)
+
+    def save(self, path: str):
+        d = {"arm": self.arm, "pos_mm": np.round(1000 * self.pos, 2).tolist(), "yaw_deg": round(self.yaw / DEG, 3),
+             "check_mm": round(1000 * self.check, 2), "lean_deg": round(self.lean / DEG, 2), "when": self.when,
+             "marks_mm": {str(k): np.round(1000 * np.asarray(v), 2).tolist() for k, v in self.marks.items()}}
+        with open(path, "w") as f:
+            json.dump(d, f, indent=1)
+
+    @staticmethod
+    def load(path: str) -> "Place":
+        with open(path) as f:
+            d = json.load(f)
+        return Place(d["arm"], np.array(d["pos_mm"]) / 1000, d["yaw_deg"] * DEG, d["check_mm"] / 1000,
+                     d["lean_deg"] * DEG, d["when"], {int(k): np.array(v) / 1000 for k, v in d["marks_mm"].items()})
+
+    def __str__(self):
+        return (f"arm {self.arm}: base at x {1000 * self.pos[0]:.1f}, y {1000 * self.pos[1]:.1f} mm, "
+                f"{1000 * self.pos[2]:.1f} mm above the table, facing {self.yaw / DEG:.1f} deg")
+
+
+def nominal(arm: int = 1) -> Place:
+    """Where the sim puts it: good enough to go high over the sheet, not to touch anything."""
+    from edwin_sim import layout_gen3_lite as L
+
+    pos, yaw = L.arm_base_pose(arm)
+    return Place(arm, np.asarray(pos, float), float(yaw))
+
+
+def on_table(mark) -> np.ndarray:
+    return np.array([*sheet.MARKS[mark], 0.0]) / 1000.0
+
+
+def fit(base_pts, table_pts) -> tuple[np.ndarray, float]:
+    """(pos, yaw) that put the points seen from the base on the table's points, least squares, base upright.
+    Takes one set (n, 3) or many (..., n, 3)."""
+    b, m = np.asarray(base_pts, float), np.asarray(table_pts, float)
+    bc, mc = b.mean(axis=-2, keepdims=True), m.mean(axis=-2, keepdims=True)
+    B, M = b - bc, m - mc
+    yaw = np.arctan2((B[..., 0] * M[..., 1] - B[..., 1] * M[..., 0]).sum(-1), (B[..., :2] * M[..., :2]).sum((-1, -2)))
+    c, s = np.cos(yaw), np.sin(yaw)
+    bc, mc = bc[..., 0, :], mc[..., 0, :]
+    pos = np.stack([mc[..., 0] - c * bc[..., 0] + s * bc[..., 1], mc[..., 1] - s * bc[..., 0] - c * bc[..., 1],
+                    mc[..., 2] - bc[..., 2]], axis=-1)
+    return pos, yaw
+
+
+def lean(base_pts) -> float:
+    """How far from flat the marks are, seen from the base (rad)."""
+    b = np.asarray(base_pts, float)
+    A = np.c_[b[:, :2] - b[:, :2].mean(axis=0), np.ones(len(b))]
+    k = np.linalg.lstsq(A, b[:, 2], rcond=None)[0]
+    return math.atan(float(np.hypot(k[0], k[1])))
+
+
+def solve(arm: int, touched: dict) -> Place:
+    """The place from the four marks: {mark: the fingertips in the base's frame (m)}. Raises ``BadMarks``, with the
+    likely reason, if they don't fit."""
+    if set(touched) != set(sheet.MARKS):
+        raise BadMarks(f"needs the marks {sorted(sheet.MARKS)}, has {sorted(touched)}")
+    three = [k for k in sheet.MARKS if k != sheet.CHECK]
+    b = {k: np.asarray(touched[k], float) for k in touched}
+    for i, a in enumerate(three):
+        for c in three[i + 1:]:
+            seen, paper = np.linalg.norm(b[a][:2] - b[c][:2]), np.linalg.norm(on_table(a) - on_table(c))
+            if abs(seen - paper) > APART:
+                raise BadMarks(f"marks {a} and {c} are {1000 * seen:.0f} mm apart for the arm and {1000 * paper:.0f} on "
+                               "the paper: was one touched off its middle, in another order, or did the sheet move? "
+                               "Check the printed ruler too")
+    pos, yaw = fit([b[k] for k in three], [on_table(k) for k in three])
+    p = Place(arm, pos, float(yaw))
+    off = p.to_table(b[sheet.CHECK]) - on_table(sheet.CHECK)
+    flat = float(np.hypot(off[0], off[1]))
+    if flat > CHECK_OFF:
+        raise BadMarks(f"mark {sheet.CHECK} comes out {1000 * flat:.1f} mm from where the three others put it; the most "
+                       f"allowed is {1000 * CHECK_OFF:.0f}. Touch the marks again")
+    ks = list(sheet.MARKS)
+    le = lean([b[k] for k in ks])
+    if le > LEAN:
+        raise BadMarks(f"the base leans {le / DEG:.1f} deg against the sheet: put something under it, or press the sheet "
+                       "flat, then touch the marks again")
+    pos, yaw = fit([b[k] for k in ks], [on_table(k) for k in ks])
+    return Place(arm, pos, float(yaw), flat, le, time.strftime("%Y-%m-%d %H:%M"), b)
+
+
+def touch(arm_link, reads: int = 15) -> np.ndarray:
+    """Where the closed fingertips are now, in the base's frame (m): read ``reads`` times while the arm stands still."""
+    qs = []
+    for _ in range(reads):
+        s = arm_link.read()
+        if not s.still:
+            raise BadMarks("the arm still moves: let go of the sticks and try again")
+        if s.grip < 0.95:
+            raise BadMarks(f"the gripper must be closed for this; it's {100 * s.grip:.0f}% closed")
+        qs.append(s.q)
+        time.sleep(0.02)
+    qs = np.array(qs)
+    if np.abs(qs - qs[0]).max() > 0.3 * DEG:
+        raise BadMarks("the arm moved while it was read: try again")
+    R, p = model.frames(qs.mean(axis=0))
+    tilt = math.acos(float(np.clip(-R[5][2, 2], -1, 1)))
+    if tilt > 4 * DEG:
+        raise BadMarks(f"the hand leans {tilt / DEG:.0f} deg: it must point straight down. Use only the sticks that move "
+                       "it, not those that turn it")
+    return p[5] + R[5] @ np.array([0.0, 0.0, model.TIP_CLOSED])
+
+
+# ---- how good it is, on paper ------------------------------------------------------------------------------------------
+def noise_study(sigma: float = 0.001, n: int = 20000, seed: int = 0, true: Place | None = None) -> dict:
+    """Marks read with ``sigma`` m of noise on each axis, ``n`` times: how far off the base comes out, and (what counts)
+    how far off the block's two spots are."""
+    rng = np.random.default_rng(seed)
+    true = true or Place(1, np.array([0.012, -0.318, 0.004]), 93.0 * DEG)
+    ks = list(sheet.MARKS)
+    M = np.array([on_table(k) for k in ks])
+    B = true.to_base(M) + rng.normal(0, sigma, (n, 4, 3))
+    three = [i for i, k in enumerate(ks) if k != sheet.CHECK]
+    spots = np.array([[*v, 0.0] for v in sheet.SPOTS.values()]) / 1000
+    S = true.to_base(spots)
+    out = {}
+    for name, use in (("three marks", three), ("all four", [0, 1, 2, 3])):
+        pos, yaw = fit(B[:, use], np.broadcast_to(M[use], (n, len(use), 3)))
+        c, s = np.cos(yaw), np.sin(yaw)
+        at = np.stack([c[:, None] * S[:, 0] - s[:, None] * S[:, 1] + pos[:, None, 0],
+                       s[:, None] * S[:, 0] + c[:, None] * S[:, 1] + pos[:, None, 1],
+                       S[:, 2] + pos[:, None, 2]], axis=-1)
+        chk = np.stack([c * B[:, 3, 0] - s * B[:, 3, 1] + pos[:, 0], s * B[:, 3, 0] + c * B[:, 3, 1] + pos[:, 1]], -1)
+        out[name] = {"base": np.linalg.norm(pos[:, :2] - true.pos[:2], axis=1), "turn": np.abs(yaw - true.yaw),
+                     "height": np.abs(pos[:, 2] - true.pos[2]),
+                     "spots": np.linalg.norm(at[..., :2] - spots[:, :2], axis=-1).max(axis=1),
+                     "spots_z": np.abs(at[..., 2]).max(axis=1),
+                     "check": np.linalg.norm(chk - M[3, :2], axis=1)}
+    return out
+
+
+def main():
+    r = noise_study()
+    print("marks read with 1 mm of noise on each axis, 20000 times (half the time under / 95% of the time under):")
+    for name, v in r.items():
+        a = {k: np.percentile(x, [50, 95]) for k, x in v.items()}
+        print(f"  {name:12s} base {1000 * a['base'][0]:.1f} / {1000 * a['base'][1]:.1f} mm, turn "
+              f"{a['turn'][0] / DEG:.2f} / {a['turn'][1] / DEG:.2f} deg, height {1000 * a['height'][0]:.1f} / "
+              f"{1000 * a['height'][1]:.1f} mm; the block's spots {1000 * a['spots'][0]:.1f} / "
+              f"{1000 * a['spots'][1]:.1f} mm, their height {1000 * a['spots_z'][0]:.1f} / {1000 * a['spots_z'][1]:.1f} mm")
+    c = 1000 * r["three marks"]["check"]
+    print(f"  the fourth mark's check: {np.percentile(c, 50):.1f} / {np.percentile(c, 95):.1f} mm; a good set refused at "
+          f"{1000 * CHECK_OFF:.0f} mm: {100 * np.mean(c > 1000 * CHECK_OFF):.1f}% of the time")
+
+
+def default_path() -> str:
+    from edwin_real import home_folder
+
+    return os.path.join(home_folder(), "place.json")
+
+
+if __name__ == "__main__":
+    main()
