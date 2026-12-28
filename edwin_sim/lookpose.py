@@ -38,7 +38,6 @@ LIMITS = np.radians([154.0, 150.0, 150.0, 149.0, 145.0, 149.0])     # Kinova's u
 LIMIT_KEEP = math.radians(5.0)
 SOLID_KEEP, TABLE_KEEP = 0.005, 0.010                   # m
 PIECE_H = 0.040                                         # m, a piece's top
-RETRACT = np.array([0.0, -0.34906585, -2.54818071, 0.0, -0.87266463, 1.57079633])   # Kinova's Retract
 FINGERS = {"closed": -0.09, "open": 0.90}
 TH, TV = math.tan(math.radians(FOV_H / 2)), math.tan(math.radians(FOV_V / 2))
 F_PX = RES[1] / 2 / TV                                  # px: the picture's focal length
@@ -78,9 +77,7 @@ class Arm:
         self.wrist = self.m.body("upper_wrist_link").id
         self.cam_body = self.m.body("camera").id
         self.fingers("closed")
-        self.always = set()                 # link pairs whose hulls overlap in Kinova's own Home and Retract poses
-        for q in (RETRACT, np.array([0.0, 0.26179939, -2.26892803, 0.0, 0.95993109, 1.57079633])):
-            self.always |= self.touching(q)
+        self.always = self.touching(np.zeros(6))      # link pairs whose hulls overlap in the straight-up pose
         self._seeds()
 
     def fingers(self, how):
@@ -121,23 +118,27 @@ class Arm:
 
     # ------------------------------------------------------------------ inverse kinematics
     def _seeds(self):
-        """The arm in its upright plane (joints 1 and 4 at 0): where joint 5 is and how the forearm points."""
+        """The arm in its upright plane (joint 1 at 0, joint 4 at +-90 deg: joint 5 then bends in that plane): where
+        joint 5 is and how the forearm points. (gen3_lite.xml's own ``home`` and ``retract`` poses have joint 4 at 0,
+        as on Kinova's bigger Gen3: on the lite they bend the wrist sideways.)"""
         a, b = np.meshgrid(np.radians(np.arange(-145, 146, 5)), np.radians(np.arange(-145, 146, 5)), indexing="ij")
         self.sq = np.column_stack([a.ravel(), b.ravel()])
         w, p = [], []
         for q2, q3 in self.sq:
-            _, R = self.fk([0, q2, q3, 0, 0, 0])
+            _, R = self.fk([0, q2, q3, math.pi / 2, 0, 0])
             x = self.d.xpos[self.wrist]
             w.append((x[0], x[2]))
             p.append(math.atan2(R[0, 2], R[2, 2]))      # the gripper's axis from upright, joint 5 at 0
         self.sw, self.sp = np.array(w), np.array(p)
-        _, R = self.fk([0, 0, 0, 0, 0.3, 0])
-        self.s5 = 1.0 if math.atan2(R[0, 2], R[2, 2]) > 0 else -1.0
-        self.fk([0, 0, 0, 0, 0, 0])
-        self.l5 = float(np.linalg.norm((self.d.xpos[self.grip] - self.d.xpos[self.wrist])[[0, 2]]))
+        self.s5 = {}
+        for s4 in (1, -1):
+            _, R = self.fk([0, 0, 0, s4 * math.pi / 2, 0.3, 0])
+            self.s5[s4] = 1.0 if math.atan2(R[0, 2], R[2, 2]) > 0 else -1.0
+        self.fk(np.zeros(6))
+        self.l5 = abs(float(self.d.xpos[self.grip][2] - self.d.xpos[self.wrist][2]))
 
     def solve(self, lens, R_cam):
-        """Joint angles that put the camera there, best first (elbow one way, then the other)."""
+        """Every way found to put the camera there: joint angles (6,), at most one per elbow side and wrist side."""
         Rg = R_cam @ self.cam["T"][:3, :3].T
         pg = lens - Rg @ self.cam["lens"]
         gz = Rg[:, 2]
@@ -147,12 +148,17 @@ class Arm:
         for side in (-1, 1):
             k = np.where(np.sign(self.sq[:, 1]) == side)[0]
             i = k[np.argmin(d[k])]
-            if d[i] > 0.05:
+            if d[i] > 0.06:
                 continue
-            q5 = _wrap(self.s5 * (math.atan2(gz[0], gz[2]) - self.sp[i]))
-            for q6 in (math.pi / 2, -math.pi / 2):
-                q = np.array([0.0, *self.sq[i], 0.0, q5, q6])
-                if np.any(np.abs(q) > LIMITS):
+            for s4 in (1, -1):
+                q5 = _wrap(self.s5[s4] * (math.atan2(gz[0], gz[2]) - self.sp[i]))
+                q = np.array([0.0, *self.sq[i], s4 * math.pi / 2, q5, 0.0])
+                if abs(q5) > LIMITS[4]:
+                    continue
+                _, R = self.fk(q)
+                x = R.T @ Rg[:, 0]
+                q[5] = math.atan2(x[1], x[0])
+                if abs(q[5]) > LIMITS[5]:
                     continue
                 q, ok = self._dls(q, pg, Rg)
                 if ok and np.all(np.abs(q) <= LIMITS - LIMIT_KEEP):
@@ -187,6 +193,11 @@ class Arm:
         self.mj.mj_multiRay(self.m, self.d, lens, np.ascontiguousarray((v / n[:, None]).ravel()), groups, True,
                             self.cam_body, gid, hit, None, len(pts), 10.0)
         return (hit >= 0) & (hit < n - 1e-3)
+
+
+def strain(q):
+    """How close the joints are to Kinova's limits: 0 in the middle, 1 at a limit."""
+    return float(np.max(np.abs(q) / LIMITS))
 
 
 def _wrap(a):
@@ -266,7 +277,7 @@ def reachable(arm, xs, zs, pitches, say=None):
                     for q in arm.solve(lens, R):
                         if arm.touching(q) - arm.always:
                             continue
-                        ease = float(np.max(np.abs(q - RETRACT)))
+                        ease = strain(q)
                         if best is None or ease < best[0]:
                             best = (ease, q)
                     if best:
@@ -322,7 +333,7 @@ def boards(arm, cams, D, bands, halves):
         got = None
         for h in sorted(set(wide[idx]), reverse=True):
             same = idx[wide[idx] >= h - 1e-9]
-            same = sorted(same, key=lambda i: float(np.max(np.abs(cams[i]["q"] - RETRACT))))
+            same = sorted(same, key=lambda i: strain(cams[i]["q"]))
             for i in same:
                 if clear(arm, cams[i], border(h, D)):
                     got = (cams[i], h)
@@ -380,7 +391,7 @@ def main():
     t0 = time.time()
     arm = Arm()
     say = lambda s: print(s, flush=True)
-    say(f"hulls that overlap at Kinova's Home or Retract, so not counted: {sorted(arm.always)}")
+    say(f"hulls that overlap with the arm straight up, so not counted: {sorted(arm.always)}")
     cams = reachable(arm, np.arange(-0.15, 0.43, a.grid), np.arange(0.15, 0.95, a.grid),
                      np.arange(5.0, 90.1, a.pitch), say)
     for k in cams:
