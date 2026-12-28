@@ -81,6 +81,11 @@ class _Port(PortHandler):
         self.tx_time_per_byte = 10_000.0 / baud
         return True
 
+    def writePort(self, packet):
+        """Every question starts on an empty line: a motor's late answer to the one before must not pass for this one's."""
+        self.ser.reset_input_buffer()
+        return super().writePort(packet)
+
     def setPacketTimeout(self, n):
         self.packet_start_time = self.getCurrentTime()
         self.packet_timeout = self.tx_time_per_byte * (n + 3) + ANSWER
@@ -121,29 +126,26 @@ class Bus:
             raise LinkLost("the link to the arm is down")
         try:
             return f(self.port, *a)
-        except (OSError, TypeError, IndexError) as e:      # pyserial: also TypeError when the port dies while it reads
+        except (OSError, TypeError) as e:      # pyserial: also TypeError when the port dies while it reads
             self.close()
             raise LinkLost(f"the cable or the board of {self.name} is gone ({e})") from e
         finally:
             self.port.is_using = False
 
     def _fresh(self):
-        """Throw away what's left of a broken answer before asking again."""
+        """An answer came broken or not at all: give a late one the time to come before asking again (``writePort`` drops it)."""
         self.missed += 1
-        try:
-            self.port.ser.reset_input_buffer()
-        except OSError:
-            pass
+        time.sleep(0.005)
 
     # ---- one motor ---------------------------------------------------------------------------------------------------
     def ping(self, i: int) -> int | None:
         """The motor's model number, or None if it doesn't answer."""
-        for _ in range(2):
-            n, r, _e = self._do(self.ph.ping, i)
-            if r == scs.COMM_SUCCESS:
-                return n
-            self._fresh()
-        return None
+        try:
+            return self.get(i, "model", 2)
+        except LinkLost:
+            if not self.link:                    # not one motor: the cable
+                raise
+            return None
 
     def get(self, i: int, name: str, tries: int = 3) -> int:
         at, size, bit = REG[name]

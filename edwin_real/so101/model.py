@@ -7,6 +7,7 @@ ahead of the arm, y to its left, z up from the underside of its base.
 from __future__ import annotations
 
 import os
+import threading
 from functools import lru_cache
 
 import numpy as np
@@ -156,8 +157,13 @@ class SelfCheck:
     def __init__(self):
         self.mujoco, self.m, _ = mj()
         self.d = self.mujoco.MjData(self.m)
+        self._one = threading.Lock()                         # several arms, several threads, maybe one of these
 
     def hits(self, q6) -> set[str]:
+        with self._one:
+            return self._hits(q6)
+
+    def _hits(self, q6):
         self.d.qpos[:6] = q6
         self.mujoco.mj_fwdPosition(self.m, self.d)
         out = set()

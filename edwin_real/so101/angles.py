@@ -150,8 +150,8 @@ POSES = {
     1: ("reaching ahead: forearm and fingers level and in one line, pointing straight away from the base; the moving finger on "
         "top, gripper closed", np.array([0.0, 0.0, 0.0, 0.0, 0.0, -10.0]) * DEG),
     2: ("the same, then the whole arm turned a quarter turn to ITS LEFT, the fingers bent straight down, the moving finger "
-        "on the side of the base's back, gripper wide open",
-        np.array([-90.0, 0.0, 0.0, 90.0, 90.0, 80.0]) * DEG),
+        "toward where the base faces, gripper wide open",
+        np.array([-90.0, 0.0, 0.0, 90.0, -90.0, 80.0]) * DEG),
     3: ("folded: upper arm laid back as far as it goes, forearm folded down on it as far as it goes. The wrist and the "
         "gripper don't matter", np.array([0.0, -100.0, 96.8, _N, _N, _N]) * DEG),
 }
@@ -190,9 +190,8 @@ def check_pose(pose: int, q) -> PoseCheck:
         tol = POSE_OFF * (1.6 if n == "gripper" and pose != 1 else 1.0)      # 'wide open' is any wide opening
         if abs(off[k]) <= tol:
             continue
-        # the gripper turns the other way around its closed end, the others around zero
-        c = 2 * model.CLOSED if n == "gripper" else 0.0
-        (flipped if abs(want[k]) > 2 * tol and abs((c - q[k]) - want[k]) <= tol else wrong).append(n)
+        c = model.LO[k] + model.HI[k]            # a motor the other way round reads the travel from its other end
+        (flipped if abs(c - 2 * want[k]) > 4 * tol and abs(c - q[k] - want[k]) <= tol else wrong).append(n)
     return PoseCheck(pose, q, off, flipped, wrong)
 
 

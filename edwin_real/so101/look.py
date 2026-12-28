@@ -36,10 +36,31 @@ class Seen:
 
 
 def boards() -> list[Board]:
+    """On Linux ``edwin_real.boards`` finds them: a board without a serial number is known by its USB socket there, and the
+    seats are kept by that name."""
+    import os
+
+    if os.name == "posix":
+        from edwin_real import boards as b
+
+        return [Board(x.dev, x.serial, b.CHIPS[x.chip]) for x in b.find()]
     from serial.tools import list_ports
 
-    return [Board(p.device, p.serial_number or "", CHIPS[(p.vid, p.pid)]) for p in sorted(list_ports.comports(), key=lambda p: p.device)
-            if (p.vid, p.pid) in CHIPS]
+    return [Board(p.device, p.serial_number or "", CHIPS[(p.vid, p.pid)]) for p in
+            sorted(list_ports.comports(), key=lambda p: p.device) if (p.vid, p.pid) in CHIPS]
+
+
+def port_of(seat: int) -> str:
+    """Where the arm of this seat is plugged in, by its board's serial number (``edwin_real.seats``)."""
+    from edwin_real import seats
+
+    want = seats.serial_at("so101", seat)
+    if want is None:
+        raise ArmError(f"no SO-101 has seat {seat} yet: plug it in alone, then './edwin seat {seat} --so101'")
+    port = next((b.port for b in boards() if b.serial == want), None)
+    if port is None:
+        raise ArmError(f"the SO-101 of seat {seat} isn't plugged in (board {want})")
+    return port
 
 
 def board_of(port: str) -> str:
@@ -51,12 +72,9 @@ def board_of(port: str) -> str:
 
 
 def arm_of(serial: str) -> int | None:
-    if serial:
-        for n in (1, 2, 3, 4):
-            a = Angles.load(n)
-            if a is not None and a.board == serial:
-                return n
-    return None
+    from edwin_real import seats
+
+    return seats.seat_of("so101", serial) if serial else None
 
 
 def look(port: str, serial: str = "") -> Seen:
@@ -105,7 +123,7 @@ def look(port: str, serial: str = "") -> Seen:
             s.lines.append("it holds a calibration that makes sense")
         a = Angles.load(s.arm) if s.arm else None
         if a is None:
-            s.lines.append("this PC doesn't know which arm it is yet")
+            s.lines.append("this PC doesn't know its angles yet" if s.arm else "it has no seat yet: './edwin seat N --so101'")
         else:
             no = a.same_arm(motors, serial)
             s.lines.append(f"it's arm {s.arm}" + (", its three poses checked" if a.checked and not no else ", its poses still to check"))

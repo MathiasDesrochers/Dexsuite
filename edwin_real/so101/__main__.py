@@ -1,9 +1,9 @@
 """The commands for one real SO-101.
 
     python -m edwin_real.so101 look                                       # what's plugged in; moves nothing
-    python -m edwin_real.so101 --port /dev/ttyACM0 --arm 1 read           # one arm, reading only
-    python -m edwin_real.so101 --port /dev/ttyACM0 --arm 1 --go home      # moving
-    python -m edwin_real.so101 read                                       # without --port: a stand-in arm, nothing real
+    python -m edwin_real.so101 --seat 1 read                              # the real arm of seat 1, reading only
+    python -m edwin_real.so101 --seat 1 --go home                         # moving
+    python -m edwin_real.so101 read                                       # without --seat: a stand-in arm, nothing real
 
 Without ``--go`` a command checks everything and says what it would do; it sends nothing. Ctrl+C, or Enter in the window where
 ``stopkey`` runs, stops the arm: it holds its pose. Only ``off`` lets it go.
@@ -35,8 +35,10 @@ DEG = model.DEG
 def parser():
     p = argparse.ArgumentParser(prog="python -m edwin_real.so101", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--port", help="the arm's serial port (see 'look'). Without it: a stand-in arm")
-    p.add_argument("--arm", type=int, default=1, choices=(1, 2, 3, 4), help="which arm of the sim's table (default 1)")
+    p.add_argument("--seat", type=int, choices=(1, 2, 3, 4), help="the real arm of this seat of the table, found by its board's "
+                   "serial number (seats: './edwin seat N --so101'). Without it: a stand-in arm")
+    p.add_argument("--port", help="the real arm on this serial port, instead of --seat")
+    p.add_argument("--arm", type=int, default=1, choices=(1, 2, 3, 4), help="with --port or a stand-in: which seat it has (1)")
     p.add_argument("--go", action="store_true", help="really do it. Without it nothing is sent")
     p.add_argument("--speed", type=float, default=1.0, help="1 (default): 15 deg/s and 50 mm/s at most; up to 4")
     p.add_argument("--base-height", type=float, metavar="MM", help="the underside of the arm's base over the table, by a ruler: "
@@ -112,7 +114,7 @@ def connected(a, say=print):
         return
     from edwin_real.so101.standin import FastClock, StandIn
 
-    say("(a stand-in arm: nothing real. --port for the real one)")
+    say("(a stand-in arm: nothing real. --seat N for a real one)")
     c = FastClock()
     with StandIn(clock=c) as s:
         if os.path.exists(_keep(a)):
@@ -324,6 +326,13 @@ def do_move(arm, a) -> int:
     return 0 if r["ok"] else 1
 
 
+def _stop_all():
+    """The real ones and the stand-ins: whoever presses stop doesn't have to know which it is."""
+    for x in (True, False):
+        pretend(x)
+        ask_stop()
+
+
 def run(a) -> int:
     w = a.what
     if w == "look":
@@ -339,7 +348,7 @@ def run(a) -> int:
                 print(f"      {x}")
         return 0
     if w == "stop":
-        ask_stop()
+        _stop_all()
         print("asked every SO-101 to stop. They hold their pose; the motors stay on")
         return 0
     if w == "stopkey":
@@ -347,7 +356,7 @@ def run(a) -> int:
         while True:
             if not sys.stdin.readline():
                 return 0
-            ask_stop()
+            _stop_all()
             print(time.strftime("%H:%M:%S") + "  STOP sent to every arm")
     with connected(a) as arm:
         if w == "read":
@@ -397,8 +406,14 @@ def run(a) -> int:
 
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
-    pretend(a.port is None)
+    pretend(not (a.port or a.seat))
     try:
+        if a.seat:
+            from edwin_real.so101.look import port_of
+
+            a.arm = a.seat
+            if a.what not in ("look", "stop", "stopkey"):
+                a.port = port_of(a.seat)
         return run(a)
     except KeyboardInterrupt:
         print("stopped by Ctrl+C")

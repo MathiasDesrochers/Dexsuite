@@ -394,7 +394,7 @@ class Arm:
         finally:
             self._moving = False
         rep.sent, rep.took_s = True, self.clock.now() - t0
-        self.log("done", **rep.__dict__)
+        self.log("done", motion=rep.what, **{k: v for k, v in rep.__dict__.items() if k != "what"})
         self.say(str(rep))
         return rep
 
