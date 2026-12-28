@@ -28,6 +28,10 @@ MARGIN = {"arm": 0.015, "table": 0.0015, "fixed": 0.004, "piece": 0.0025, "self"
           "held-table": -0.001}
 STEP = 0.03          # rad between the checked poses of a path (largest joint)
 N_PIECES = 60
+# MuJoCo's first filter compares boxes it worked out when the model was built, and never again. The pieces are resized
+# later, so they are built as large as they may ever be: half sizes (m) of a piece about its middle, and of the space
+# in front of the hand (its middle at HELD_AT) a held piece must stay in.
+PIECE_ROOM, HELD_ROOM, HELD_AT = 0.06, (0.10, 0.10, 0.12), (0.0, 0.0, 0.16)
 
 
 @dataclass
@@ -67,7 +71,7 @@ class Planner:
         self.ik_ = G.IK()
         self.lo, self.hi = self.ik_.lo + 0.02, self.ik_.hi - 0.02
         self._build(bases, table, fixed or {})
-        self.held = None
+        self.hold(None)
         self.pieces: dict = {}
 
     # ------------------------------------------------------------------ the model
@@ -125,16 +129,17 @@ class Planner:
         for i in range(N_PIECES):
             for sh in ("box", "cylinder"):
                 b = wb.add_body(name=f"{sh}{i}", mocap=True, pos=[0, 0, -20])
-                g = b.add_geom(name=f"{sh}{i}", size=[0.01, 0.01, 0.01])
+                g = b.add_geom(name=f"{sh}{i}", size=[PIECE_ROOM] * 3)
                 g.type = mj.mjtGeom.mjGEOM_BOX if sh == "box" else mj.mjtGeom.mjGEOM_CYLINDER
                 g.contype, g.conaffinity = 2, 0
         hand = next(b for b in spec.bodies if b.name == G.HAND)
         for sh in ("box", "cylinder"):
             b = hand.add_body(name=f"held {sh}")
-            g = b.add_geom(name=f"held {sh}", size=[0.001, 0.001, 0.001], pos=[0, 0, 0.02])
+            r = HELD_ROOM if sh == "box" else (HELD_ROOM[0], HELD_ROOM[2], 0)
+            g = b.add_geom(name=f"held {sh}", size=list(r), pos=list(HELD_AT))
             g.type = mj.mjtGeom.mjGEOM_BOX if sh == "box" else mj.mjtGeom.mjGEOM_CYLINDER
             g.mass = 1e-3
-            g.contype, g.conaffinity = 0, 0
+            g.contype, g.conaffinity = 4, 3      # built switched on: a body built without contacts never gets any
             for o in G.HAND_BODIES + ("camera_link",):
                 spec.add_exclude(bodyname1=b.name, bodyname2=o)
         m = self.m = spec.compile()
@@ -161,6 +166,7 @@ class Planner:
         for gi, w in self.what.items():
             m.geom_margin[gi] = big if w in ("me", "held") else 0.0
         self.gid = {m.geom(gi).name: gi for gi in range(m.ngeom) if m.geom(gi).name}
+        self.hold(None)
         self.always = self._always() | {("left_finger_dist_link", "right_finger_dist_link")}      # closed, they meet
 
     def _always(self):
@@ -183,8 +189,12 @@ class Planner:
         return out
 
     # ------------------------------------------------------------------ pieces
-    def _resize(self, gi, s: Solid):
+    def _resize(self, gi, s: Solid, held=False):
         h = s.half()
+        ext = np.abs(s.R) @ h if s.shape == "box" else np.abs(s.R[:, :2]) @ h[[0, 0]] + np.abs(s.R[:, 2]) * h[1]
+        if (np.any(np.abs(np.asarray(s.pos) - HELD_AT) + ext > HELD_ROOM) if held else np.max(h) > PIECE_ROOM):
+            raise ValueError(f"a {s.shape} of {np.round(1000 * np.asarray(s.size), 1).tolist()} mm is larger than the planner "
+                             f"has room for: raise PIECE_ROOM or HELD_ROOM")
         self.m.geom_size[gi] = h
         r = float(np.linalg.norm(h)) if s.shape == "box" else float(math.hypot(h[0], h[1]))
         self.m.geom_rbound[gi] = r
@@ -211,7 +221,7 @@ class Planner:
             on = s is not None and s.shape == sh
             self.m.geom_contype[gi], self.m.geom_conaffinity[gi] = (4, 3) if on else (0, 0)
             if on:
-                self._resize(gi, s)
+                self._resize(gi, s, held=True)
                 self.m.geom_pos[gi], self.m.geom_quat[gi] = s.pos, G.mat_to_quat(s.R)
 
     # ------------------------------------------------------------------ the check
@@ -224,7 +234,7 @@ class Planner:
 
     def hits(self, q, g: float, skip=(), extra: float = 0.0) -> list:
         """What the arm at joint pose ``q``, driven finger at ``g``, touches or comes too near to; [] if nothing.
-        ``skip``: piece ids that don't count; ``extra``: this much more air than MARGIN everywhere but at the table."""
+        ``skip``: pieces and fixed parts that don't count; ``extra``: this much more air than MARGIN everywhere but at the table."""
         q = np.asarray(q, float)
         if np.any(q[:6] < self.lo) or np.any(q[:6] > self.hi):
             return ["a joint limit"]
@@ -246,7 +256,7 @@ class Planner:
                 need = MARGIN["held-table"] if w2 == "table" else max(MARGIN["held"], MARGIN["arm"] if w2 == "arm" else 0.0)
             else:
                 need = MARGIN[w2]
-            if w2 == "piece" and self.link[g2] in skip:
+            if w2 in ("piece", "fixed") and self.link[g2] in skip:
                 continue
             if c.dist < need + (0.0 if w2 == "table" else extra):
                 out.add(f"{self.link[g1]} - {self.link[g2]}")
