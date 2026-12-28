@@ -78,12 +78,14 @@ class Place:
                 f"{1000 * self.pos[2]:.1f} mm above the table, facing {self.yaw / DEG:.1f} deg")
 
 
-def nominal(arm: int = 1) -> Place:
-    """Where the sim puts it: good enough to go high over the sheet, not to touch anything."""
+def nominal(arm: int = 1, height: float | None = None) -> Place:
+    """Where the sim puts it: good enough to go high over the sheet, not to touch anything. ``height``: the base's
+    underside over the table (m), by a ruler: on Kinova's quick-connect plate it stands a few cm up."""
     from edwin_sim import layout_gen3_lite as L
 
     pos, yaw = L.arm_base_pose(arm)
-    return Place(arm, np.asarray(pos, float), float(yaw))
+    pos = np.asarray(pos, float)
+    return Place(arm, pos if height is None else np.r_[pos[:2], height], float(yaw))
 
 
 def on_table(mark) -> np.ndarray:

@@ -65,6 +65,14 @@ def test_the_whole_session(home, capsys):
     assert "from where the arm is" in capsys.readouterr().out
 
 
+def test_a_base_on_its_plate(home):
+    """Before the marks: a ruler says the base stands 35 mm up, and everything is that much lower for the arm."""
+    put(home, M.HOME)
+    assert main(["--go", "--base-height", "35", "over", "--height", "100"]) == 0
+    assert M.hand_point(at(home), (0, 0, M.TIP_CLOSED))[2] == pytest.approx(0.100 - 0.035, abs=0.002)
+    assert main(["--go", "--base-height", "35", "zone", "on"]) == 0
+
+
 def test_marks_out_of_order_or_stale(home, capsys):
     assert main(["mark", "2"]) == 1 and "must be closed" in capsys.readouterr().out
     assert not (home / "place.json").exists()

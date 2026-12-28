@@ -56,6 +56,8 @@ def parser():
     p.add_argument("--speed", type=float, default=1.0, help="1 (default): 10 deg/s and 50 mm/s at most; up to 4")
     p.add_argument("--camera", action="store_true", help="the camera and its collar are on the hand")
     p.add_argument("--arm", type=int, default=1, choices=(1, 2, 3, 4), help="which arm of the sim's table (default 1)")
+    p.add_argument("--base-height", type=float, metavar="MM", help="the base's underside over the table, by a ruler: used "
+                   "until the marks are done (default 0)")
     p.add_argument("--place", help="the arm's place, as 'mark 4' saved it (default: place.json in the home folder)")
     s = p.add_subparsers(dest="what", required=True, metavar="command")
 
@@ -139,7 +141,7 @@ def the_place(a, needed: bool) -> pl.Place:
         return p
     if needed:
         raise SystemExit("where the arm stands isn't known yet: do 'mark 1' to 'mark 4' first")
-    return pl.nominal(a.arm)
+    return pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000)
 
 
 def hand_over(arm, p: pl.Place, xy, height: float, speed: float, what: str):
@@ -226,6 +228,7 @@ def run(a) -> int:
             hand_over(arm, the_place(a, False), (0.0, 0.0), a.height / 1000, a.speed, "over the sheet's middle")
         elif w == "zone":
             if a.state == "on":
+                arm.guards.floor = the_place(a, False).floor()
                 arm.table_zone(a.height / 1000, keep=True)
             else:
                 arm._need_go("taking the table's zone away")

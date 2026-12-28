@@ -235,6 +235,7 @@ def test_the_zone_can_stay_for_the_pad(arm_on, make_guards):
         arm.table_zone(keep=True)
         arm.table_zone(0.015, keep=True)                  # again: the old one goes
         assert len(s.zones) == 1 and len(arm.zone_left()) == 1
+        assert next(iter(s.zones.values())).shape.origin.z == pytest.approx(0.015)
         arm.close()
         assert len(s.zones) == 1
         with Arm(s.ip, ("a", "b"), make_guards(), go=True, port=s.port, say=lambda *_: None) as b:
