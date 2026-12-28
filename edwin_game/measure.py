@@ -15,6 +15,9 @@ in the settings):
   for a random teammate.
 - finished: the team finished one plan (team_build: exactly one shape; tic-tac-toe: the team won a line).
 
+Played both ways round (``swap_seats``): ``both_ways`` gives, per pair of agents, the mean of the two seatings board by
+board, and the seat effect (as given minus swapped).
+
 Per condition: the rates. Across conditions run on the same seeds: paired differences, e.g. "sees the first move"
 minus "can't see it" = intent passed, with a bootstrap 95 % interval over seeds.
 
@@ -42,7 +45,8 @@ def game_measure(recs: list[dict]) -> dict | None:
     if out is None or out.get("status") != "done":
         return None
     turns = [r for r in recs if r["type"] == "turn"]
-    res = {"seed": setup["seed"], "condition": setup["condition"], "teams": {}}
+    res = {"seed": setup["seed"], "condition": setup["condition"], "teams": {}, "pair": setup.get("pair"),
+           "swapped": setup.get("swapped")}
     for team, plist in (setup.get("plans") or {}).items():
         if not plist:
             continue
@@ -113,6 +117,20 @@ def measure_dir(games_dir: str, contrasts=()) -> dict:
                      "saw_first": _rate([m.get("saw_first") for m in ms if m.get("continues") is not None])[0]}
         if cs:
             out["conditions"][cname] = cs
+    for name in sorted({g["pair"] for gs in per.values() for g in gs if g["pair"]}):
+        ways = [{g["seed"]: g for gs in per.values() for g in gs if g["pair"] == name and g["swapped"] == s}
+                for s in (False, True)]
+        for t in sorted({t for w in ways for g in w.values() for t in g["teams"]}):
+            for metric in ("continues", "excess", "finished"):
+                xy = [[w[s]["teams"].get(t, {}).get(metric) for w in ways] for s in sorted(set(ways[0]) & set(ways[1]))]
+                xy = [(float(x), float(y)) for x, y in xy if x is not None and y is not None]
+                if xy:
+                    out.setdefault("both_ways", []).append(
+                        {"pair": name, "team": t, "metric": metric, "boards": len(xy),
+                         "mean": round(statistics.mean((x + y) / 2 for x, y in xy), 4),
+                         "ci95": _boot([(x + y) / 2 for x, y in xy]),
+                         "seat_effect": round(statistics.mean(x - y for x, y in xy), 4),
+                         "seat_ci95": _boot([x - y for x, y in xy])})
     for pair in contrasts or []:
         a, b = pair
         if a not in per or b not in per:

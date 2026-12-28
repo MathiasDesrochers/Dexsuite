@@ -255,6 +255,13 @@ def system_text(view: dict, robot: str, custom: str | None = None) -> str:
         refusal_rule=blind[f"{blind['refusal']}_rule"] if blind else "")
 
 
+def board_lines(view: dict) -> list[str]:
+    _, t = split_words(view["_meta"]["arm"], view["own_words"], view["arm_numbers"])
+    if view["picture"]:
+        return [view["picture_text"]]
+    return [t["board"], view["board_text"], "", t["board_json"] + json.dumps(view["board"], separators=(",", ":"))]
+
+
 def message_text(view: dict) -> str:
     """The turn's message: ``views.render_text`` in the arm's own words."""
     _, t = split_words(view["_meta"]["arm"], view["own_words"], view["arm_numbers"])
@@ -263,11 +270,8 @@ def message_text(view: dict) -> str:
            + (t["with"].format(mates=_and(view["teammates"])) if view["teammates"] else t["alone"])]
     if view.get("moves_left") is not None:
         out.append(t["moves_left"].format(n=view["moves_left"]))
-    if view["picture"]:
-        out += ["", view["picture_text"], ""]
-    elif not blind:
-        out += ["", t["board"], view["board_text"], "",
-                t["board_json"] + json.dumps(view["board"], separators=(",", ":")), ""]
+    if not blind:
+        out += ["", *board_lines(view), ""]
     if view["history"]:
         out.append(t["played"])
         out += [t["passed" if h.get("passed") else "move"].format(turn=h["turn"], arm=h["arm"], kind=h.get("piece"),

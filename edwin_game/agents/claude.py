@@ -13,6 +13,10 @@ takes one short private sentence, ``why``: the clips caption it; default no), ``
 call; default the client's, 120 s and 4).
 
 Thinking is adaptive and summarized (Haiku 5.5: adaptive only, on by default; no sampling parameters, no prefill).
+With a picture kind of view (``view["picture"]``, a PNG, JPEG, WebP or GIF file) the message is the picture, then the
+text; the log keeps its path and its fingerprint, not its bytes. ``read`` asks the model what is on the board
+(``readcheck.py``).
+
 A ``refusal`` stop reason, an API error after the SDK's own retries (a timeout is one), or no tool call after the
 retries lose the turn (logged); an authentication or bad-request error stops the run. A cut-off answer
 (``max_tokens``) is never acted on: the same request is sent again.
@@ -20,7 +24,9 @@ retries lose the turn (logged); an authentication or bad-request error stops the
 
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import json
 import os
 import threading
@@ -101,6 +107,36 @@ def do_move_tool(arm: int, text: str = "sim", why: bool = False, number: bool = 
     return {"name": "do_move", "description": desc, "input_schema": schema, "strict": True}
 
 
+MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+
+
+def user_content(text: str, picture: str | None):
+    """The user message: the text, after the picture if there is one (the API reads a picture best before its text)."""
+    if not picture:
+        return text
+    media = MEDIA.get(os.path.splitext(picture)[1].lower())
+    if media is None:
+        raise ValueError(f"{picture}: a picture is one of {sorted(MEDIA)}")
+    with open(picture, "rb") as f:
+        data = base64.standard_b64encode(f.read()).decode("ascii")
+    return [{"type": "image", "source": {"type": "base64", "media_type": media, "data": data}},
+            {"type": "text", "text": text}]
+
+
+def loggable(params: dict, picture: str | None) -> dict:
+    """The request for the log: a picture's path and fingerprint instead of its bytes."""
+    if not picture:
+        return params
+    out = copy.deepcopy(params)
+    for m in out["messages"]:
+        for b in m["content"] if isinstance(m["content"], list) else []:
+            if b.get("type") == "image":
+                raw = base64.standard_b64decode(b["source"]["data"])
+                b["source"]["data"] = f"<{os.path.abspath(picture)}, {len(raw)} bytes, " \
+                                      f"sha256 {hashlib.sha256(raw).hexdigest()[:16]}>"
+    return out
+
+
 class ClaudeAgent(BaseAgent):
     kind = "claude"
     _client = None
@@ -143,12 +179,11 @@ class ClaudeAgent(BaseAgent):
                 "thinking": {"type": "adaptive", "display": self.display},
                 "output_config": {"effort": self.effort}}
 
-    def call(self, view) -> Action:
+    def send(self, params: dict, meta: dict, picture: str | None = None):
+        """One paid call: (response or None, what to log). ``FatalAPIError`` for what no retry fixes."""
         import anthropic
 
-        params = self.params()
-        meta = {"game": view.get("_game_id"), "arm": self.arm, "turn": view["turn"]}
-        llm = {"request": params}
+        llm = {"request": loggable(params, picture)}
         t0 = time.time()
         try:
             if self.ctx is not None and getattr(self.ctx, "spender", None) is not None:
@@ -160,10 +195,17 @@ class ClaudeAgent(BaseAgent):
             raise FatalAPIError(f"{type(e).__name__}: {getattr(e, 'message', e)}") from e
         except (anthropic.RateLimitError, anthropic.APIStatusError, anthropic.APIConnectionError) as e:
             llm.update(error=f"{type(e).__name__}: {getattr(e, 'message', e)}", latency_s=round(time.time() - t0, 3))
-            return Action(None, None, llm=llm, failure=f"error: {type(e).__name__}", final=True)
-        content = [b.to_dict() for b in resp.content]
+            return None, llm
         llm.update(response=resp.to_dict(), usage=resp.usage.to_dict(), cost_usd=rec["cost_usd"],
                    latency_s=rec["latency_s"], stop_reason=resp.stop_reason, request_id=rec["request_id"])
+        return resp, llm
+
+    def call(self, view) -> Action:
+        resp, llm = self.send(self.params(), {"game": view.get("_game_id"), "arm": self.arm, "turn": view["turn"]},
+                              view.get("picture"))
+        if resp is None:
+            return Action(None, None, llm=llm, failure=f"error: {llm['error'].split(':')[0]}", final=True)
+        content = [b.to_dict() for b in resp.content]
         cut = resp.stop_reason in ("max_tokens", "schema_enforcement_failed")
         if content and not cut:             # a cut-off answer isn't kept: the retry sends the same request again
             self.messages.append({"role": "assistant", "content": content})
@@ -193,8 +235,19 @@ class ClaudeAgent(BaseAgent):
         self.tool = do_move_tool(self.arm, view.get("tool_text", "sim"), self.say_why,
                                  number=not is_own(view) or view["arm_numbers"])
         self.last_tool_id = None
-        self.messages = [{"role": "user", "content": render_text(view)}]
+        self.messages = [{"role": "user", "content": user_content(render_text(view), view.get("picture"))}]
         return self.call(view)
+
+    def read(self, q: dict) -> tuple:
+        """The answer to ``readcheck.question`` (a list of {place, whose}, None without one), and what to log."""
+        self.system = q["system"]
+        self.messages = [{"role": "user", "content": user_content(q["text"], q["picture"])}]
+        params = dict(self.params(), tools=[q["tool"]], tool_choice={"type": "auto", "disable_parallel_tool_use": True})
+        resp, llm = self.send(params, {"game": q["id"], "arm": self.arm, "turn": "read"}, q["picture"])
+        said = None
+        if resp is not None and resp.stop_reason == "tool_use":
+            said = next((b.input.get("pieces") for b in resp.content if b.type == "tool_use"), None)
+        return said, llm
 
     def retry(self, view, refused: Action, reason: str) -> Action:
         if refused.failure == "error" or refused.final:
