@@ -210,9 +210,10 @@ class Views:
         return out
 
     # ------------------------------------------------------------------ the picture
-    def look(self, arm: int, drive: bool = True) -> Look:
+    def look(self, arm: int, drive: bool = True, on_shot=None) -> Look:
         """The arm goes to its look pose, takes its picture and comes back home. ``drive=False``: the picture only, the
-        arm put there and back without moving (for checks: no time passes on the table)."""
+        arm put there and back without moving (for checks: no time passes on the table). ``on_shot(look)``: called at
+        the moment of the picture."""
         a = self.t.arms[arm]
         q, t0 = self.look_q(arm), self.t.world.t
         if drive:
@@ -221,6 +222,8 @@ class Views:
                 raise RuntimeError(f"arm {arm}'s look pose touches {', '.join(hit)}")
             a.leave_home(q)
             shot = self._shoot(arm)
+            if on_shot:
+                on_shot(shot)
             a.go_home()
         else:
             was = a.ent.get_dofs_position().cpu().numpy().copy()

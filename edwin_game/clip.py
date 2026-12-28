@@ -8,6 +8,12 @@ The raw clip and its ``<raw>.marks.json`` (which frames are which turn) come fro
 or ``replay --record``. Frames are read and written one at a time, never kept in memory. A turn with no move gets a
 still moment that says so; the end card gives the result.
 
+    python -m edwin_game.clip <game log.jsonl> --film --out <clip>.mp4 [--view ...]
+
+``--film`` plays the moves of a finished game again on the sim arms and films them, 1920 x 1080: before each move its arm
+goes and looks (``edwin_sim.armview``), and a corner of the clip shows what that arm sees, with a ring on the place it
+chose. The pictures are kept beside the raw clip (``<raw>.own/``).
+
 The reason is the agent's ``why`` (agent setting ``say_why``), else one sentence of its summarized thinking, else
 nothing. It is private: no arm ever sees another's.
 """
@@ -24,6 +30,9 @@ import textwrap
 from edwin_game.measure import read_log
 
 PANEL_H = 216                       # px under a 1280-wide video
+FILM = {"size": (1920, 1080), "video": (1280, 832), "every": 12, "fps": 25}      # the layout with the arm's own view
+LOOK_HOLD_S = 1.0                   # the clip stands still this long on a new picture
+FILM_VIEWS = {"so_101": {"connect4": "rack", "*": "show"}}          # {robot: {scene: view}}, as edwin_sim.showcase's
 INTRO_S, NO_MOVE_S, END_S = 2.5, 2.0, 3.5
 BG, INK, GREY = (18, 20, 24), (245, 245, 245), (165, 170, 180)
 FONTS = {
@@ -149,6 +158,11 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
             m = by_key.get(f"turn:{r['turn']}")
             if not m:
                 continue
+            look = by_key.get(f"look:{r['turn']}")
+            if look:
+                out.append({"frames": [look["from"], look["to"]], "hold_s": 0, "arm": arm, "head": head + " looks",
+                            "line": "Its own camera's picture is all it sees of the board.", "count": count,
+                            "shot": look["shot"], "own": look["own"]})
             head += f" · {place_words(setup['game'], r['move']['to'])}"
             line = reason_of(r)
             if r.get("result") == "arm_failed":
@@ -156,6 +170,8 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
             out.append({"frames": [m["from"], m["to"]], "hold_s": 0, "arm": arm, "head": head, "line": line,
                         "count": count, "quote": bool(line),
                         "to": r["move"]["to"] if r["result"] == "moved" else None})
+            if look:
+                out[-1].update(own=look["own"], pick=look.get("pick"))
         else:
             last = r["attempts"][-1] if r.get("attempts") else None
             asked = last and last["action"].get("to")
@@ -313,6 +329,178 @@ class Painter:
         return int(x0)
 
 
+class FilmPainter(Painter):
+    """1920 x 1080: the video on the left, on its right what the deciding arm sees and the flat board, the words below."""
+
+    def __init__(self, *a, folder: str = "", **k):
+        super().__init__(*a, **k)
+        self.size, self.folder, self.k = FILM["size"], folder, 1.0
+        self.panel = self.size[1] - self.h
+        self.pics: dict = {}
+        self.f.update(small=font("plain", 24), line=font("italic", 30), head=font("bold", 42), title=font("bold", 28),
+                      bar=font("bold", 26), tiny=font("plain", 20))
+
+    def own(self, name: str, size):
+        from PIL import Image
+
+        if name not in self.pics:                 # one turn's picture at a time
+            with Image.open(os.path.join(self.folder, name)) as im:
+                self.pics = {name: im.convert("RGB").resize(size, Image.LANCZOS)}
+        return self.pics[name]
+
+    def frame(self, video, seg: dict, index: int | None = None):
+        import numpy as np
+        from PIL import Image, ImageDraw
+
+        W, H = self.size
+        img = Image.new("RGB", (W, H), BG)
+        img.paste(Image.fromarray(np.asarray(video)[:, :, :3]), (0, 0))
+        d = ImageDraw.Draw(img)
+        for arm, (x, y) in self.spots.items():
+            if arm not in self.colors:
+                continue
+            r = 26 if arm == seg["arm"] else 19
+            d.ellipse([x - r, y - r, x + r, y + r], fill=self.colors[arm][1],
+                      outline=INK if arm == seg["arm"] else (60, 60, 60), width=4)
+            d.text((x, y), str(arm), font=self.f["arm"], fill=INK if sum(self.colors[arm][1]) < 450 else BG, anchor="mm")
+        # what the deciding arm sees
+        x0, x1 = self.w + 16, W - 16
+        size = (x1 - x0, round((x1 - x0) * 9 / 16))
+        y0, bar = 14, 44
+        rgb = self.colors[seg["arm"]][1] if seg["arm"] in self.colors else (60, 64, 74)
+        d.rectangle([x0, y0, x1, y0 + bar], fill=rgb)
+        d.text((x0 + 14, y0 + bar / 2), f"What arm {seg['arm']} sees" if seg["arm"] else "What the deciding arm sees",
+               font=self.f["bar"], fill=INK if sum(rgb) < 450 else BG, anchor="lm")
+        y0 += bar
+        ready = seg.get("own") and (index is None or index >= seg.get("shot", -1))
+        if ready:
+            img.paste(self.own(seg["own"], size), (x0, y0))
+            if seg.get("pick"):
+                px, py = x0 + seg["pick"][0] * size[0], y0 + seg["pick"][1] * size[1]
+                r = max(16, seg["pick"][2] * size[0])
+                for q, c in ((r + 3, BG), (r, (255, 255, 255))):
+                    d.ellipse([px - q, py - q, px + q, py + q], outline=c, width=5 if c != BG else 11)
+        else:
+            d.rectangle([x0, y0, x1, y0 + size[1]], fill=(34, 37, 44))
+            d.text(((x0 + x1) / 2, y0 + size[1] / 2), "looking ..." if seg.get("own") else "", font=self.f["small"],
+                   fill=GREY, anchor="mm")
+        d.rectangle([x0, y0 - bar, x1, y0 + size[1]], outline=rgb, width=4)
+        # the flat board
+        if self.grid:
+            self.flat(d, seg.get("board") or {"cells": {}, "ring": None}, (x0, y0 + size[1] + 18, x1, self.h - 6))
+        # the words
+        y, pad = self.h + 18, 28
+        d.text((pad, y), self.title, font=self.f["title"], fill=INK)
+        d.text((W - pad, y), f"{seg['count']}   {self.speed}".strip(), font=self.f["small"], fill=GREY, anchor="ra")
+        d.text((pad, y + 40), self.subtitle, font=self.f["small"], fill=GREY)
+        x = pad
+        if seg["arm"] in self.colors:
+            d.rounded_rectangle([x, y + 90, x + 38, y + 128], radius=8, fill=self.colors[seg["arm"]][1])
+            x += 54
+        d.text((x, y + 84), seg["head"], font=self.f["head"], fill=INK)
+        line = f"“{seg['line']}”" if seg.get("quote") else seg["line"]
+        chars = max(20, int((W - 2 * pad) / max(1.0, d.textlength("abcdefghij", font=self.f["line"]) / 10)))
+        for i, part in enumerate(textwrap.wrap(line, chars, max_lines=2, placeholder=" …")):
+            d.text((pad, y + 144 + 38 * i), part, font=self.f["line"], fill=(215, 222, 235))
+        return np.asarray(img)
+
+    def flat(self, d, board: dict, box):
+        """The flat board, centred in ``box``."""
+        cols, rows = self.grid
+        x0, y0, x1, y1 = box
+        cell = min((y1 - y0 - 28) / rows, (x1 - x0) / cols)
+        ox = (x0 + x1 - cell * cols) / 2
+        ring = board.get("ring")
+        for c in range(cols):
+            for r in range(rows):
+                x, y = ox + c * cell, y0 + (rows - 1 - r) * cell
+                d.rectangle([x + 1, y + 1, x + cell - 1, y + cell - 1], fill=(44, 48, 58))
+                in_plans = [i for i, p in enumerate(self.plans) if f"{chr(ord('A') + r)}{c + 1}" in p]
+                for i in in_plans:
+                    dx = x + cell * (0.2 if i == 0 else 0.62)
+                    d.rectangle([dx, y + cell * 0.72, dx + cell * 0.18, y + cell * 0.86],
+                                fill=((200, 205, 215), (120, 190, 160))[i % 2])
+                m = cell * 0.13
+                inner = [x + m, y + m, x + cell - m, y + cell - m]
+                arm = board["cells"].get((c, r))
+                if arm in self.colors:
+                    d.ellipse(inner, fill=self.colors[arm][1])
+                elif ring and ring[:2] == (c, r) and ring[2] in self.colors:
+                    d.ellipse(inner, outline=self.colors[ring[2]][1], width=max(2, int(cell * 0.14)))
+        note = "the board from arm 1's side" + (" (marks: the 2 shapes)" if self.plans else "") \
+            + (" (no arm sees it)" if self.blind else "")
+        d.text(((x0 + x1) / 2, y0 + rows * cell + 4), note, font=self.f["tiny"], fill=GREY, anchor="ma")
+
+
+def film(log_path: str, raw: str, view: str | None = None) -> dict:
+    """Play the moves of a finished game again on the sim arms and film them, each arm looking before it moves. Writes
+    ``raw``, its marks and the arms' pictures (``<raw>.own/``)."""
+    import numpy as np
+
+    from edwin_game.sim import SimMirror
+    from edwin_sim.armview import Views, to_pixels
+    from edwin_sim.robots import robot_of
+    from edwin_sim.showcase import parse_view
+
+    recs = read_log(log_path)
+    setup = recs[0]
+    per = FILM_VIEWS.get(robot_of(setup["scene_config"]), {})
+    view = view or per.get(setup["scene"], per.get("*", "show"))
+    views = Views()
+    folder = raw + ".own"
+    os.makedirs(folder, exist_ok=True)
+    rows, bad = [], []
+    with SimMirror(setup["scene"], dict(setup["scene_config"], before_build=views.before_build), setup["seed"], record=raw,
+                   record_every=FILM["every"], fps=FILM["fps"], view=view, res=FILM["video"]) as sim:
+        def do(key, m):
+            start = sim.n_frames
+            r = sim.do(m["arm"], m["piece"], m["to"])
+            sim.marks.append({"key": key, "from": start, "to": sim.n_frames})
+            rows.append(dict(r, key=key, call=m))
+            print(json.dumps(rows[-1]), flush=True)
+            if not r["ok"]:
+                bad.append(key)
+
+        for k, m in enumerate(setup.get("setup_moves", [])):
+            do(f"setup:{k}", m)
+        for r in recs:
+            if r["type"] != "turn" or r.get("result") != "moved":
+                continue
+            m, start, shot = r["move"], sim.n_frames, []
+            look = views.look(m["arm"], on_shot=lambda _: shot.append(sim.n_frames))
+            name = f"turn_{r['turn']:02d}_arm{m['arm']}.png"
+            from PIL import Image
+
+            Image.fromarray(look.rgb).save(os.path.join(folder, name))
+            pl = sim.tab.places[m["to"]]
+            uv, _ = to_pixels(look.T, [[*pl.xy, pl.z], [pl.xy[0] + 0.02, pl.xy[1], pl.z], [pl.xy[0], pl.xy[1] + 0.02, pl.z]])
+            w, h = look.rgb.shape[1], look.rgb.shape[0]
+            wide = float(np.linalg.norm(uv[1:] - uv[0], axis=1).max()) / w
+            sim.marks.append({"key": f"look:{r['turn']}", "from": start, "to": sim.n_frames, "shot": shot[0],
+                              "own": name, "look_s": look.seconds,
+                              "pick": [round(float(uv[0][0]) / w, 4), round(float(uv[0][1]) / h, 4), round(1.3 * wide, 4)]})
+            do(f"turn:{r['turn']}", m)
+        # where each arm's base shows, for its number
+        pos, at = (np.asarray(v, float) for v in parse_view(view))
+        f = (at - pos) / np.linalg.norm(at - pos)
+        side = np.cross(f, (0.0, 0.0, 1.0) if abs(f[2]) < 1 - 1e-9 else (0.0, 1.0, 0.0))
+        side /= np.linalg.norm(side)
+        T = np.eye(4)
+        T[:3, 0], T[:3, 1], T[:3, 2], T[:3, 3] = side, np.cross(side, f), -f, pos
+        W, H = FILM["video"]
+        spots = {}
+        for a, arm in sim.tab.arms.items():
+            p = np.array(arm.base_pos, float)
+            p[:2] *= 1 + 0.07 / np.linalg.norm(p[:2])                   # just behind the base
+            (u, v), _ = to_pixels(T, p, (W, H), float(sim.tab.cams["scene"].fov))
+            spots[a] = [int(min(max(u, 30), W - 30)), int(min(max(v, 30), H - 30))]
+    with open(raw + ".marks.json") as fh:
+        meta = json.load(fh)
+    with open(raw + ".marks.json", "w") as fh:
+        json.dump(dict(meta, spots=spots, own_folder=os.path.basename(folder)), fh)
+    return {"moves": len(rows), "failed": bad, "frames": meta["frames"]}
+
+
 def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict:
     """The captioned clip of one game log. Returns what was made."""
     import imageio
@@ -333,11 +521,16 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
         raise RuntimeError(f"{raw} has no frame") from None
     index = 0
     h, w = current.shape[:2]
-    spots = arm_spots(meta["view"], (w, h)) if meta.get("view") else {}
+    if meta.get("spots"):
+        spots = {int(a): tuple(p) for a, p in meta["spots"].items()}
+    else:
+        spots = arm_spots(meta["view"], (w, h)) if meta.get("view") else {}
     plans = next(iter((setup.get("plans") or {}).values()), []) if setup["game"] == "team_build" else []
-    paint = Painter(w, h, arm_colors(setup), spots, TITLES.get(setup["game"], setup["game"]), who_plays(setup), speed,
-                    grid=board_shape(setup) if "settings" in setup else None, plans=plans,
-                    blind=(setup.get("view") or {}).get("board") == "blind")
+    kind, more = (FilmPainter, {"folder": os.path.join(os.path.dirname(os.path.abspath(raw)), meta["own_folder"])}) \
+        if meta.get("own_folder") else (Painter, {})
+    paint = kind(w, h, arm_colors(setup), spots, TITLES.get(setup["game"], setup["game"]), who_plays(setup), speed,
+                 grid=board_shape(setup) if "settings" in setup else None, plans=plans,
+                 blind=(setup.get("view") or {}).get("board") == "blind", **more)
     writer = imageio.get_writer(out, fps=fps, codec="libx264", quality=7, macro_block_size=8,
                                 ffmpeg_log_level="error")
     n, thumbs = 0, []
@@ -363,9 +556,10 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
                 pic = None
                 for i in range(a, b):
                     read_to(i)
-                    pic = paint.frame(current, seg)
-                    writer.append_data(pic)
-                    n += 1
+                    pic = paint.frame(current, seg, i) if "own" in seg else paint.frame(current, seg)
+                    for _ in range(1 + (int(LOOK_HOLD_S * fps) if i == seg.get("shot") else 0)):
+                        writer.append_data(pic)
+                        n += 1
                     if i == (a + b) // 2 and sheet:
                         thumbs.append(Image.fromarray(pic).resize((w // 3, pic.shape[0] // 3)))
             if sheet and seg["frames"] is None:
@@ -387,11 +581,16 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("log")
-    ap.add_argument("--raw", required=True)
+    ap.add_argument("--raw", default=None, help="the raw clip (default: <out>_raw.mp4)")
+    ap.add_argument("--film", action="store_true", help="first play the game's moves again on the sim arms and film them")
+    ap.add_argument("--view", default=None, help="with --film: a name from edwin_sim.showcase.VIEWS, or x,y,z,x,y,z")
     ap.add_argument("--out", required=True)
     ap.add_argument("--sheet", default=None, help="a PNG with one frame per part of the clip, to check it")
     a = ap.parse_args(argv)
-    print(json.dumps(compose(a.log, a.raw, a.out, a.sheet)))
+    raw = a.raw or os.path.splitext(a.out)[0] + "_raw.mp4"
+    if a.film:
+        print(json.dumps(film(a.log, raw, a.view)), flush=True)
+    print(json.dumps(compose(a.log, raw, a.out, a.sheet)))
 
 
 if __name__ == "__main__":
