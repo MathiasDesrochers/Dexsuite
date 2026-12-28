@@ -53,7 +53,8 @@ C4 = {
 
 SCENE_CAMERAS: dict = {}                   # no fixed cameras yet (the arms carry theirs)
 MARKERS: dict = {}
-VIEWS = {"scene": {"pos": (0.0, -0.80, 1.60), "lookat": (0.0, -0.02, 0.0), "fov": 42},
+# The scene view looks over arm 1 folded at home (0.50 m high), so it hides none of the board.
+VIEWS = {"scene": {"pos": (0.0, -0.40, 1.80), "lookat": (0.0, -0.03, 0.0), "fov": 36},
          "top": {"pos": (0.0, 0.0, 2.05), "lookat": (0.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "fov": 28}}
 
 
