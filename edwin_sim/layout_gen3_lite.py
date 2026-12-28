@@ -27,6 +27,7 @@ TABLE_THICK = 0.03
 
 PITCH = 0.068              # m, spot pitch on the shape grid
 CUBE = 0.040               # m, cube side
+SLOT_INNER = 0.210         # m, the supply slots' first row and column, from the table's middle lines
 
 # Home: folded back, the elbow behind the base, the hand over the shoulder. Searched on the collision shapes with the
 # camera on: nothing more than 50 mm in front of the base's axis or 90 mm to its side, 12 mm between any two links.
@@ -69,17 +70,17 @@ def arm_frame(arm: int, forward: float, lateral: float) -> np.ndarray:
     return arm_pan_xy(arm) + forward * f + lateral * np.array([-f[1], f[0]])
 
 
-def grid(n: int, pitch: float = PITCH, center=(0.0, 0.0)):
-    return _grid(n, pitch, center)
+def grid(n: int, pitch: float | None = None, center=(0.0, 0.0)):
+    return _grid(n, PITCH if pitch is None else pitch, center)
 
 
-def corner_slots(pitch: float = 0.068, inner: float = 0.210):
+def corner_slots(pitch: float | None = None, inner: float | None = None):
     """Supply slots: a 3 x 3 block in each table corner, split between the corner's two arms as on the SO-101's table
     (9 slots an arm). Each arm's list starts with the slots its own camera sees with the board: the ones farthest in
     front of it. Returns {arm: [(x, y), ...]}."""
     from edwin_sim import layout as so
 
-    out = so.corner_slots(pitch, inner)
+    out = so.corner_slots(pitch or PITCH, inner or SLOT_INNER)
     for a, sl in out.items():
         d = np.array(ARM_DIRS[a])
         side = np.array([-d[1], d[0]])

@@ -250,9 +250,13 @@ def run_move(t, arm_id, pid, target):
     before = {a: x.q() for a, x in t.arms.items()}
     others0 = t.others_snapshot(pid)
 
+    def close():                        # the other arms' planners take an arm at home with its fingers closed
+        arm.grip(G.GRIP_CLOSED, 0.3, settle=0.05)
+
     def stop(why):
         arm.let_go(grasp.g_open)
         arm.go_home()
+        close()
         probs = _after(t, arm, before, others0)
         return {"ok": False, "reason": "; ".join([why] + probs), "moved": True}
 
@@ -280,6 +284,7 @@ def run_move(t, arm_id, pid, target):
     ok, why = arm.run(mv.back)
     if not ok:
         return stop("going home: " + why)
+    close()
     probs = _after(t, arm, before, others0)
     err, reasons = _landed(t, p, target)
     reasons += probs
