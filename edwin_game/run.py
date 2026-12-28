@@ -29,7 +29,7 @@ from edwin_game.games import deep_merge, make_game
 from edwin_game.games.base import Move
 from edwin_game.board import natural
 from edwin_game.spend import LEDGER, BudgetExceeded, Spender, key_file_exists, ledger_total, make_client
-from edwin_game.views import build_view
+from edwin_game.views import build_view, is_own, real_move, refusal_for
 
 PAID_KINDS = {"claude"}
 
@@ -49,17 +49,35 @@ def load_config(path: str) -> dict:
     for c in cfg["conditions"].values():
         if c and "agents" in c:
             c["agents"] = {int(k): v for k, v in c["agents"].items()}
-    return cfg
+    return swap_seats(cfg) if cfg.get("swap_seats") else cfg
+
+
+def swap_seats(cfg: dict) -> dict:
+    """``swap_seats: true``: each condition is also played as ``<name>_swapped``, on the same boards, with the agents of
+    each team changing seats. A condition whose teams hold the same agent in every seat is played once: swapping would
+    change nothing."""
+    out = {}
+    for name, c in cfg["conditions"].items():
+        out[name] = c
+        full = condition(cfg, name)
+        agents = dict(full["agents"])
+        for arms in make_game(cfg["game"], full["settings"], 0).teams.values():
+            agents.update({a: full["agents"].get(b) for a, b in zip(arms, reversed(arms)) if b in full["agents"]})
+        if agents != full["agents"]:
+            out[name] = {**(c or {}), "pair": name}
+            out[name + "_swapped"] = {**(c or {}), "pair": name, "seats": agents}
+    return {**cfg, "conditions": out}
 
 
 def condition(cfg: dict, name: str) -> dict:
     c = cfg["conditions"][name] or {}
-    agents = {a: deep_merge(cfg["agents"].get(a, {}), c.get("agents", {}).get(a)) for a in
-              set(cfg["agents"]) | set(c.get("agents", {}))}
+    agents = c.get("seats") or {a: deep_merge(cfg["agents"].get(a, {}), c.get("agents", {}).get(a)) for a in
+                                set(cfg["agents"]) | set(c.get("agents", {}))}
     return {"name": name, "settings": deep_merge(cfg["settings"], c.get("settings")),
             "view": deep_merge(cfg["view"], c.get("view")), "agents": agents,
             "live": deep_merge(cfg.get("live", {}), c.get("live")),
-            "retries": int(c.get("retries", cfg.get("retries", 1)))}
+            "retries": int(c.get("retries", cfg.get("retries", 1))),
+            **({"pair": c["pair"], "swapped": "seats" in c} if "pair" in c else {})}
 
 
 class Ctx:
@@ -86,7 +104,8 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
         agents[arm] = make_agent(cond["agents"][arm], arm, f"{seed}", ctx)
     setup = game.setup_record()
     setup.update(type="setup", run=ctx.run_id, game_id=game_id, condition=cond["name"], view=cond["view"],
-                 retries=cond["retries"], agents={a: ag.describe() for a, ag in agents.items()}, backend=backend)
+                 retries=cond["retries"], agents={a: ag.describe() for a, ag in agents.items()}, backend=backend,
+                 **{k: cond[k] for k in ("pair", "swapped") if k in cond})
     sim = None
     os.makedirs(os.path.dirname(path), exist_ok=True)
     f = open(path, "w")
@@ -130,10 +149,15 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                 summ["status"] = "stopped: fatal"
                 break
             arm = game.to_move()
-            view = build_view(game, arm, cond["view"])
+            show = getattr(ctx, "pictures", None)       # f(game, arm, kind) -> the path of a picture, for the picture kinds
+            kind = cond["view"].get("kind", "world_text")
+            view = build_view(game, arm, cond["view"],
+                              picture=show(game, arm, kind) if show and kind.endswith("picture") else None)
+            own = is_own(view)
             view["_game_id"] = game_id
             rec = {"type": "turn", "turn": game.turn, "arm": arm, "agent": agents[arm].kind,
-                   "legal": [m["to"] for m in view["legal_moves"]], "hidden_turns": view["_meta"]["hidden_turns"],
+                   "legal": view["_meta"]["legal"] if own else [m["to"] for m in view["legal_moves"]],
+                   "hidden_turns": view["_meta"]["hidden_turns"],
                    "attempts": []}
             if ctx.log_mode == "full":
                 rec["view"] = {k: v for k, v in view.items() if k != "_game_id"}
@@ -147,13 +171,17 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                 continue
             agent = agents[arm]
             act = agent.act(view)
-            reason, piece = "", None
+            reason, piece, to = "", None, None
             for k in range(cond["retries"] + 1):
-                piece = act.piece
+                piece, to, unknown = act.piece, act.to, ""
+                if act.piece is not None:
+                    piece, to, unknown = real_move(game, view, act.piece, act.to)
                 if blind and piece is not None:
                     piece = game.supply(arm)[0]     # "next": whatever it is called, the arm's next piece
-                reason = act.failure if act.piece is None else game.check(arm, piece, act.to)
+                reason = act.failure if act.piece is None else unknown or game.check(arm, piece, to)
                 att = {"action": act.record(), "engine": reason or "ok"}
+                if own and act.piece is not None:   # the action is in the arm's own words: the real names beside it
+                    att["real"] = {"piece": piece, "to": to}
                 if act.llm:
                     att["llm"] = act.llm if ctx.log_mode == "full" else _lean_llm(act.llm)
                     summ["llm_calls"] += 1 if "usage" in act.llm else 0
@@ -173,22 +201,25 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                     summ["illegal"] += 1
                 if not reason or k == cond["retries"] or act.final:
                     break
-                told = reason
+                told = reason if act.piece is None or unknown else refusal_for(game, view, reason, piece, to)
                 if blind and act.piece is not None:     # the sim's refusal text would say where a piece is
                     if blind["refusal"] == "lose":
                         break
                     told = blind["refused_text"]
                 act = agent.retry(view, act, told)
             first = rec["attempts"][0]["action"]
-            rec["decision"] = {"piece": first["piece"], "to": first["to"]} if first["piece"] is not None else None
-            summ["choices"].append([arm, first["to"] if first["piece"] is not None else None, rec["legal"]])
+            answered, words = first["piece"] is not None, first["to"]
+            if own and answered:
+                first = rec["attempts"][0]["real"]
+            rec["decision"] = {"piece": first["piece"], "to": first["to"]} if answered else None
+            summ["choices"].append([arm, (first["to"] or words) if answered else None, rec["legal"]])
             if not reason:
-                mv = Move(arm, piece, act.to)
+                mv = Move(arm, piece, to)
                 if sim is not None:
                     after = game.board.copy()
-                    after.apply(piece, act.to)
+                    after.apply(piece, to)
                     broken = live["fail_move"] or {}
-                    r = sim.play(arm, piece, act.to, after.on, retries=live["arm_retries"],
+                    r = sim.play(arm, piece, to, after.on, retries=live["arm_retries"],
                                  fail_tries=int(broken.get("tries", 0)) if broken.get("at") == game.turn else 0,
                                  key=f"turn:{game.turn}")
                     rec["sim"] = r
@@ -197,10 +228,10 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                         summ["status"] = "stopped: arm"
                         rec.update(result="arm_failed", move=mv.call())
                         w(rec)
-                        w({"type": "stopped", "why": f"arm {arm} didn't get {piece} to {act.to}: {r['reason']}",
+                        w({"type": "stopped", "why": f"arm {arm} didn't get {piece} to {to}: {r['reason']}",
                            "asked": r["asked"], "ended": r["ended"], "pos": r["pos"], "differences": r["differences"]})
                         break
-                summ["landed"].append([arm, act.to])
+                summ["landed"].append([arm, to])
                 game.play(mv)
                 rec.update(result="moved", move=mv.call())
                 summ["moves"] += 1
@@ -338,6 +369,10 @@ def write_md(path, run):
              "## Where the pieces went", ""]
     for name, c in run["conditions"].items():
         lines += where_table(name, c["where"])
+    if run.get("read_check"):
+        from edwin_game.readcheck import table
+
+        lines += ["## Can each model read its board?", "", *table(run["read_check"]), ""]
     lines += ["## Per condition", "", "```json",
              json.dumps({n: {k: v for k, v in c.items() if k != "where"} for n, c in run["conditions"].items()},
                         indent=1), "```", "", "## Measure", "",
@@ -386,6 +421,11 @@ def main(argv=None):
     jobs = [(conds[n], s) for s in seeds for n in names]       # seed-major: a budget stop leaves whole seeds
     t0 = time.time()
     results = []
+    read = None
+    if cfg.get("read_check"):               # before any game: can each model read its board?
+        from edwin_game import readcheck
+
+        read = readcheck.run(cfg["game"], conds, cfg["read_check"], ctx, os.path.join(out_dir, "read_check.jsonl"), a.seed)
 
     def job(cond, seed):
         path = os.path.join(out_dir, "games", cond["name"], f"{seed:06d}.jsonl")
@@ -423,6 +463,7 @@ def main(argv=None):
     run = {"run_id": run_id, "config_path": a.config, "game": cfg["game"], "seeds": seeds, "backend": a.backend,
            "concurrency": a.concurrency, "wall_s": wall, "games_played": len(results), "not_started": not_started,
            "fatal": ctx.fatal, "conditions": summarize(cfg["game"], results), "measure": meas,
+           **({"read_check": read} if read is not None else {}),
            "spend": {"run_usd": round(spender.spent, 6) if spender else 0.0, "calls": spender.calls if spender else 0,
                      "budget_usd": a.budget_usd, "ledger_cap_usd": a.ledger_cap_usd,
                      "ledger_after_usd": round(ledger_total(a.ledger), 6),
