@@ -13,7 +13,8 @@ A pose counts when, from each of the four seats:
 - the view is from the arm's own side: at most 65 deg steep (90 = straight down), from the board's centre. Steeper, the
   board is a little bigger in the picture (11 % wider at best), but it's nearly the view from above, turned: the pieces
   show only their tops and the arm's own shadow falls on the board.
-The best one has the board biggest in the picture; among those within 5 % of it, the one the arm reaches soonest.
+The best one has the board biggest in the picture; among those within 10 % of it (5 % in width), the one the arm reaches
+soonest.
 If no pose shows the whole supply, the most pieces of it come first; the file says how many.
 """
 
@@ -32,8 +33,8 @@ from edwin_sim.armview import LOOK_FILE, hull_area
 from edwin_sim.gen3lite import GRIP_CLOSED, rotz
 
 KEEP = 0.97                        # of each half side of the picture
-NEAR = 0.95                        # as good as the best: at least this share of its board size
-ENOUGH = 40                        # poses worked out before choosing
+NEAR = 0.90                        # as good as the best: at least this share of its board size
+ENOUGH = 60                        # poses worked out before choosing
 STEEP = 65.0                       # deg, at most
 
 

@@ -64,6 +64,12 @@ def compose(world, own: dict, colours: dict, teams: dict | None, title: str, not
     bar(x, y, MID, (52, 56, 64), "The table from above", "no arm sees this")
     im.paste(Image.fromarray(world).convert("RGB").resize((MID, MID), Image.LANCZOS), (x, y + BAR))
     d.rectangle([x, y, x + MID - 1, y + BAR + MID - 1], outline=(52, 56, 64), width=6)
+    r = 46                                                 # whose side is whose: the arm's number, in its colour
+    mx, my, far = x + MID // 2, y + BAR + MID // 2, MID // 2 - r - 22
+    for a, (ux, uy) in {1: (0, 1), 2: (-1, 0), 3: (0, -1), 4: (1, 0)}.items():
+        rgb, (px, py) = colours[a][1], (mx + ux * far, my + uy * far)
+        d.ellipse([px - r, py - r, px + r, py + r], fill=rgb, outline=(255, 255, 255), width=8)
+        d.text((px, py), str(a), font=font("bold", 58), fill=INK if sum(rgb) > 450 else (255, 255, 255), anchor="mm")
 
     # the title and the key in the free corners
     d.text((MARGIN + 8, MARGIN + 4), title, font=big, fill=INK)

@@ -182,7 +182,7 @@ class Views:
         self.t = t
         t.cams["own"] = scene.add_camera(res=self.res, pos=(0, 0, 1), lookat=(0, 0, 0), up=(0, 1, 0), fov=FOV_V,
                                          GUI=False, near=0.02, far=6.0)
-        half = 1.03 * table_size(t) / 2
+        half = 1.12 * table_size(t) / 2
         t.cams["world"] = scene.add_camera(res=self.world_res, pos=(0.0, 0.0, WORLD_UP), lookat=(0.0, 0.0, 0.0),
                                            up=(0.0, 1.0, 0.0), fov=2 * math.degrees(math.atan(half / WORLD_UP)),
                                            GUI=False, near=0.1, far=6.0)
