@@ -191,6 +191,8 @@ def build_view(game, arm: int, settings: dict | None = None, picture: str | None
         "robot": game.settings.get("robot") or "so_101",
         "picture": picture if pic else None,
         "history_shown": show_history,
+        # history: none with nothing hidden: the message says nothing of past moves, not that there were none
+        "past_untold": not show_history and not blind and (pic or s["hide"] == "none"),
         "board_text": None if blind or pic else game.render(board),
         "board": None if blind or pic else game.board_json(board),
         "my_pieces": None if blind else game.supply(arm, board),
@@ -275,8 +277,8 @@ def render_text(view: dict) -> str:
         for h in view["history"]:
             out.append(f"- turn {h['turn']}: arm {h['arm']} passed" if h.get("passed")
                        else f"- turn {h['turn']}: arm {h['arm']} put {h['piece']} on {h['to']}")
-    elif view.get("picture") and not view["history_shown"]:
-        pass                                  # the picture shows what has been played
+    elif view["past_untold"]:
+        pass                                  # the board shows what has been played
     else:
         out.append("No moves have been played yet.")
     if view.get("plans"):

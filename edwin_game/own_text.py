@@ -91,6 +91,11 @@ LEGAL_ALL = (("and your legal moves.", "and the places of this game, taken or no
              ("a place from your legal moves.", "a free place from that list. A taken place is refused."))
 
 
+def without_past(system: str) -> str:
+    """A system prompt for ``view.history: none`` with the board in text: no list of past moves is promised."""
+    return system.replace("you get the board, the moves played so far that you can see, and", "you get the board and")
+
+
 def with_every_place(system: str) -> str:
     """A system prompt for ``view.legal: all``: the list isn't the legal moves any more."""
     for a, b in LEGAL_ALL:
@@ -265,6 +270,8 @@ def system_text(view: dict, robot: str, custom: str | None = None) -> str:
         raise ValueError("view.system says {arm}: an arm's own view has no shared number (view.arm_numbers: true)")
     template = custom or t["system_blind" if blind else ("system_picture" if view["picture"] else "system")
                            + ("_all" if view["legal"] == "all" else "")]
+    if view["past_untold"] and not custom:
+        template = without_past(template)
     return template.format(
         arm=number, arm_is=f"arm {number}, " if number else "", robot=robot, rules=view["rules"],
         each_side=t["each_side"] + " " if t["each_side"] else "", piece=blind["piece_name"] if blind else "",

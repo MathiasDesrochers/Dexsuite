@@ -73,6 +73,8 @@ def system_prompt(view: dict, arm: int) -> str:
     template = view.get("system") or (SYSTEM_BLIND if blind else SYSTEM_PICTURE if view.get("picture") else SYSTEM)
     if view.get("legal") == "all" and not view.get("system"):
         template = own_text.with_every_place(template)
+    if view.get("past_untold") and not view.get("system"):
+        template = own_text.without_past(template)
     fields = {"arm": arm, "rules": view["rules"], "piece": "", "refusal_rule": "", "robot": robot}
     if blind:
         fields.update(piece=blind["piece_name"], refusal_rule=blind[f"{blind['refusal']}_rule"])
