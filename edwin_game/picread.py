@@ -8,7 +8,8 @@ decides from its picture (``agents/seer.py``). The camera's place is worked out 
 collar's file and the arm's own base, so a picture taken from another seat is read as a wrong board.
 
 How a place is read: the outline, in the picture, of the top of the cube that would stand there (it leans over no
-neighbour); in the rack, of the middle of the disc's face turned to the camera. ``FULL`` of it in one colour is a piece.
+neighbour); in the rack, of the upper part of the disc's face turned to the camera (through the lower part of an empty
+cell the rim of the disc below shows). ``FULL`` of it in one colour is a piece.
 From straight above, a column of the rack only shows its top disc: ``read`` gives that one alone.
 """
 
@@ -22,6 +23,7 @@ import numpy as np
 
 FULL = 0.6                  # the share of the outline in one colour that makes a piece
 CUBE_IN, DISC_IN = 0.8, 0.7     # the outline's own size against the piece's: its edges are left out
+FACE_FROM = 0.35            # a disc's face is looked at from this share of its radius above its middle
 
 
 @functools.lru_cache(maxsize=None)
@@ -74,7 +76,8 @@ def outlines(t, eye, above: bool) -> dict:
                     out[i, k] = np.array([top + x * 0.3 * g["disc_d"] * u + y * 0.35 * g["disc_t"] * v
                                           for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
                     continue
-                w = np.linspace(0, 2 * math.pi, 24, endpoint=False)[:, None]
+                low = math.asin(FACE_FROM / DISC_IN)
+                w = np.linspace(low, math.pi - low, 16)[:, None]
                 mid = np.r_[pl.xy, g["base_h"] + (k + 0.5) * g["disc_d"]] + side * g["disc_t"] / 2 * v
                 out[i, k] = mid + DISC_IN * g["disc_d"] / 2 * (np.cos(w) * u + np.sin(w) * np.array([0.0, 0.0, 1.0]))
     return out
