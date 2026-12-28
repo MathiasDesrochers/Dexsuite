@@ -11,6 +11,8 @@ the same one, turned. Definitions, fixed before the first run:
   10 mm of the table, and the camera stands on the arm's own side of the centre.
 - A square of the table is "held whole" when its border, on the table and 40 mm above it (a piece's top), is in the
   picture with nothing of the arm in front, the fingers closed or open.
+- The arm's own supply: slots to the left and right of the board, beside its near half. "Supply to S" means that strip,
+  from the board's edge out to S from the middle line, is in the same picture as the whole board, both sides.
 - The view's steepness: the angle over the table of the line from the board's centre to the camera (90 = from above).
 - The picture is upright with the fingers at its bottom ("fingers low"), or upside down with the fingers at its top and
   then turned by the code ("fingers high"): the wrist decides.
@@ -348,6 +350,45 @@ def _two(got, D):
     return got[0], D, got[1]
 
 
+def supply(arm, cams, D, half, lo=45, hi=75):
+    """The pose that holds a board of this half width whole and sees farthest to its two sides, beside its near half."""
+    ok = widest(cams, D, [half]) > 0
+    best = None
+    S = np.arange(half + 0.02, 0.60, 0.01)
+    for i in np.where(ok)[0]:
+        k = cams[i]
+        if k["x"] > D or not lo <= steepness(k, D) < hi:
+            continue
+        s_ok = 0.0
+        for s in S:
+            c = np.array([[D + f, y, z] for f in (-half, 0.0) for y in (-s, s) for z in (0.0, PIECE_H)])
+            if not np.all(in_picture(k["R"], k["lens"], c)):
+                break
+            s_ok = s
+        cams[i]["_s"] = s_ok
+    for i in sorted((i for i in np.where(ok)[0] if cams[i].get("_s")), key=lambda i: (-round(cams[i]["_s"], 3), strain(cams[i]["q"]))):
+        k = cams[i]
+        s = np.linspace(half, k["_s"], 6)
+        strip = np.array([[D + f, y, z] for f in np.linspace(-half, 0, 6) for y in np.r_[-s, s] for z in (0.0, PIECE_H)])
+        if clear(arm, k, np.concatenate([border(half, D), strip])):
+            best = dict(row(arm, k, D, half), supply_to_mm=round(1000 * k["_s"]), pose=k)
+            break
+    for k in cams:
+        k.pop("_s", None)
+    return best
+
+
+def own_parts(arm, how, n=(97, 55)):
+    """The share of the picture the arm's own gripper takes, and how high from the picture's edge it comes (0 to 1)."""
+    arm.fingers(how)
+    q = np.zeros(6)
+    lens, T = arm.camera(q)
+    x, y = np.meshgrid(np.linspace(-1, 1, n[0]), np.linspace(-1, 1, n[1]))
+    ray = np.c_[x.ravel() * TH, y.ravel() * TV, -np.ones(x.size)] @ T[:3, :3].T
+    hid = arm.hidden(q, lens, lens + 0.4 * ray).reshape(x.shape)
+    return {"share": round(float(hid.mean()), 3), "up_to": round(float((y[hid].max() + 1) / 2), 3) if hid.any() else 0.0}
+
+
 def seen_table(arm, k, D, step=0.02, half=0.60):
     """(grid of forward, sideways from the table's centre, seen or not): the table as this pose sees it, fingers closed."""
     s = np.arange(-half, half + 1e-9, step)
@@ -386,6 +427,7 @@ def main():
     ap.add_argument("--dist", default="0.26,0.28,0.30,0.32,0.34,0.36,0.38,0.40,0.42")
     ap.add_argument("--grid", type=float, default=0.03, help="m, between two camera places tried")
     ap.add_argument("--pitch", type=float, default=5.0, help="deg, between two pitches tried")
+    ap.add_argument("--pictures", default=None, help="distance:pose:board mm, ...: what those poses see, drawn by MuJoCo")
     ap.add_argument("--rack", default="0.34,0.056,0.27", help="m: the Connect Four rack's width, thickness, height")
     a = ap.parse_args()
     t0 = time.time()
@@ -400,26 +442,95 @@ def main():
     bands = [(35, 45), (45, 55), (55, 65), (65, 75), (75, 90.1)]
     halves = np.arange(0.06, 0.4501, 0.005)
     rack = tuple(float(v) for v in a.rack.split(","))
-    res = {"camera": arm.cam["source"], "rack_m": rack, "places_held": len(cams), "by_distance": {}}
-    pics = []
+    res = {"camera": arm.cam["source"], "rack_m": rack, "places_held": len(cams), "by_distance": {},
+           "own_gripper_in_the_picture": {h: own_parts(arm, h) for h in FINGERS}}
+    say(f"own gripper in the picture: {res['own_gripper_in_the_picture']}")
+    pics, poses = [], {}
     for D in (float(v) for v in a.dist.split(",")):
         b = boards(arm, cams, D, bands, halves)
         r = racks(arm, cams, D, rack, 60.0)
+        sup = {str(w): supply(arm, cams, D, w / 2000.0) for w in (240, 280, 320, 360, 400)}
         best = max((v for v in b.values() if v), key=lambda v: v["board_mm"], default=None)
         pics.append((D, best and best["pose"], best and best["board_mm"], r and r["pose"]))
-        for v in list(b.values()) + [r]:
+        poses[f"{D:.2f}"] = {"widest": best and best["pose"], "rack": r and r["pose"],
+                             **{f"supply{w}": v and v["pose"] for w, v in sup.items()}}
+        for v in list(b.values()) + [r] + list(sup.values()):
             if v:
                 v.pop("pose")
-        res["by_distance"][f"{D:.2f}"] = {"boards": b, "rack": r}
+        res["by_distance"][f"{D:.2f}"] = {"boards": b, "rack": r, "supply": sup}
         say(f"D {D:.2f} | " + " | ".join(f"{k}: {v['board_mm'] if v else '-'}" for k, v in b.items())
-            + f" | rack: {r['steep_deg'] if r else '-'} deg")
+            + f" | rack: {r['steep_deg'] if r else '-'} deg | supply to: "
+            + ", ".join(f"{w}: {v['supply_to_mm'] if v else '-'}" for w, v in sup.items()))
     res["wall_s"] = round(time.time() - t0, 1)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
         json.dump(res, f, indent=1)
     if a.fig:
         draw(arm, pics, a.fig)
+    if a.pictures:
+        for D, which, half in (p.split(":") for p in a.pictures.split(",")):
+            k = poses[f"{float(D):.2f}"].get(which)
+            if k:
+                picture(k, float(D), int(half) / 2000.0, rack, which == "rack", os.path.splitext(a.out)[0] + f"_{D}_{which}.png")
     say(f"{res['wall_s']} s")
+
+
+def picture(k, D, half, rack, with_rack, path, size=(960, 540)):
+    """What the camera sees at a pose, beside the arm seen from the side: four arms, a board with a cube on each of its
+    corners and edges (or the rack), drawn by MuJoCo from the arm's joints, so it also checks this file's geometry."""
+    import mujoco
+    from PIL import Image
+
+    cam = camera_on_gripper()
+    spec = mujoco.MjSpec()
+    spec.compiler.degree = False
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = size
+    wb = spec.worldbody
+    wb.add_light(pos=[0, 0, 3], dir=[0.2, 0.1, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
+
+    def box(pos, half_size, rgba, yaw=0.0):
+        g = wb.add_geom()
+        g.type, g.pos, g.size, g.rgba = mujoco.mjtGeom.mjGEOM_BOX, list(pos), list(half_size), list(rgba)
+        g.quat = [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)]
+
+    box((0, 0, -0.01), (0.6, 0.6, 0.01), (0.85, 0.83, 0.78, 1))
+    if with_rack:
+        box((0, 0, rack[2] / 2), (rack[0] / 2, rack[1] / 2, rack[2] / 2), (0.2, 0.35, 0.8, 1), math.pi / 4)
+    else:
+        box((0, 0, 0.0005), (half, half, 0.0005), (0.25, 0.25, 0.28, 1))
+        for i, (x, y) in enumerate([(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1)]):
+            e = half - PIECE_H / 2
+            box((x * e, y * e, PIECE_H / 2), [PIECE_H / 2] * 3, ((0.85, 0.15, 0.12, 1), (0.15, 0.35, 0.85, 1))[i % 2])
+    qadr = {}
+    for n, yaw in enumerate((math.pi / 2, 0.0, -math.pi / 2, math.pi)):          # arms 1 to 4 at -y, -x, +y, +x
+        child = mujoco.MjSpec.from_file(XML)
+        g = child.body("gripper_base_link")
+        if n == 0:
+            q = _quat(cam["T"][:3, :3])
+            g.add_camera(name="own", pos=list(cam["lens"]), quat=q, fovy=FOV_V)
+        fr = wb.add_frame(pos=[-D * math.cos(yaw), -D * math.sin(yaw), 0], quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+        fr.attach_body(child.worldbody.first_body(), f"a{n + 1}_", "")
+    side = wb.add_camera(name="side", pos=[1.25, -0.9, 0.75], fovy=40)
+    z = np.array([1.25, -0.9, 0.55]) / np.linalg.norm([1.25, -0.9, 0.55])
+    x = np.cross([0, 0, 1], z)
+    x /= np.linalg.norm(x)
+    side.quat = _quat(np.column_stack([x, np.cross(z, x), z]))
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    names = [m.joint(i).name for i in range(m.njnt)]
+    for n in range(4):
+        q = k["q"] if n == 0 else np.radians([0, 20, 140, 90, 60, 0])            # the others: folded, just to be there
+        for j in range(6):
+            d.qpos[m.jnt_qposadr[names.index(f"a{n + 1}_joint_{j + 1}")]] = q[j]
+    mujoco.mj_forward(m, d)
+    ren = mujoco.Renderer(m, size[1], size[0])
+    out = []
+    for c in ("a1_own", "side"):
+        ren.update_scene(d, camera=c)
+        im = ren.render().copy()
+        out.append(im[::-1, ::-1] if c == "a1_own" and k["flip"] else im)
+    ren.close()
+    Image.fromarray(np.concatenate(out, axis=1)).save(path)
 
 
 def draw(arm, pics, path):
