@@ -1,28 +1,53 @@
-# edwin_real: one real Kinova Gen3 lite
+# edwin_real: real Kinova Gen3 lite, one or four
 
-The LLM asks for one thing, `do_move(arm, piece, place)`. This package does it on a real arm, with the sim's own planner
-and the sim's names. Everything also runs on a stand-in arm, a local server that speaks Kinova's protocol.
+The LLM asks for one thing, `do_move(arm, piece, place)`. This package does it on real arms, with the sim's own planner
+and the sim's names. Everything also runs on stand-in arms, local servers that speak Kinova's protocol.
 
 **Nothing here has moved a real arm yet.** What only a real arm can tell is listed at the end.
 
-## Install
-Python 3.11, in an environment of its own: see `requirements.txt` (Kinova's API needs an old `protobuf`). The API is
-Kinova's `kortex_api` 2.3.0, made for a Gen3 lite with firmware 2.3.x; with another firmware the code reads the arm and
-refuses to move it.
+## On franka2, the robots' PC
+Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`:
+```
+cd ~/edwin-coord
+./edwin doctor             # what's plugged in, which one is which, is it well. Reads, never moves
+./edwin seat 1             # the arm just plugged in gets seat 1, by its serial number (--so101 for an SO-101)
+./edwin --seat 1 read      # one real arm, reading only
+./edwin --seat 1 --go home # moves it
+./edwin old <command>      # the same with Kinova's older API
+./edwin update             # our latest code, the two environments, then doctor
+./edwin test [old]         # the tests
+```
+`franka2/root_setup.sh` is the one thing that needs root there: names and fixed addresses for the arms' USB plugs, so that
+four arms at the same address work and none becomes the PC's way to the internet; permissions for the SO-101s' boards.
+`franka2/try_root.sh` and `try_rules.sh` try it without root and without touching the PC.
+
+## Install elsewhere
+Python 3.11 or 3.12, in an environment of its own: see `requirements.txt`. Kinova's API is `kortex_api` 2.9.1.dev1, which
+isn't public and isn't in this repo: `requirements.txt` has its fingerprint. The code also runs with the public 2.3.0. Both
+are for firmware 2.3.x here: with another firmware the code reads the arm and refuses to move it.
 
 ## Use
 ```
-python -m edwin_real read                         # without --ip: a stand-in arm
-python -m edwin_real --ip 192.168.1.10 read       # the real one (this is its address by USB)
-python -m edwin_real --ip 192.168.1.10 home       # checks, says what it would do, sends nothing
-python -m edwin_real --ip 192.168.1.10 --go home  # moves
+python -m edwin_real read                         # without --seat or --ip: a stand-in arm
+python -m edwin_real --ip 192.168.1.10 read       # a PC with one arm (this is its address by USB)
+python -m edwin_real --seat 1 read                # Linux, several arms: the one of seat 1
+python -m edwin_real --seat 1 home                # checks, says what it would do, sends nothing
+python -m edwin_real --seat 1 --go home           # moves
 ```
 In the order they are used at an arm: `read`, `joint 6 5`, `home`, `grip open`, `grip close`, `zone on`, `over`, `mark 1` to
 `mark 4`, `zone off`, `hover C2`, `move --height 150 --empty`, `move --empty`, `move`. Also `stop` (from another
-terminal), `clear`, `retract`, `replay <file>`. `python -m edwin_real <command> --help` for each.
+terminal), `clear`, `retract`, `home --table`, `replay <file>`. `python -m edwin_real <command> --help` for each.
 
 The arm's login is never in this repo: `EDWIN_ARM_LOGIN` (`user:password`), or `login.txt` in the home folder, or typed.
-The home folder (`EDWIN_REAL_HOME`, else `~/edwin-real`) also keeps the arm's place, the logs and the last move.
+The home folder (`EDWIN_REAL_HOME`, else `~/edwin-real`) also keeps the seats, each arm's place, the logs and the last move.
+
+## A whole game
+```
+python -m edwin_game.run --config edwin_game/configs/gen3_tictactoe_scripted.yaml --games 1 --backend real
+```
+plays it on four stand-in arms. `--real-arms --go` instead: on the four real ones, only with somebody next to them; without
+`--go` it refuses. One arm moves at a time. Before each move the three others are read: home, still, fingers closed, no
+fault, or nobody moves. There is no camera yet: where a cube is, is what the arm says it did. Cubes only, no discs.
 
 From code:
 ```python
@@ -58,12 +83,16 @@ its four marks, driven there with the Xbox pad; three give the base's place and 
 ## Files
 `driver.py` the arm · `guards.py` what a path must pass · `paths.py` joint-path files and their slowing down · `model.py`,
 `shape.py`, `body.py` the arm on paper · `place.py`, `sheet.py` the marks · `move.py` the move · `standin.py` the stand-in ·
-`draw.py` a move in pictures · `tests/` (`python -m pytest edwin_real/tests`, about 3 minutes, no arm).
+`draw.py` a move in pictures · `game.py` a game on four arms · `usb.py` one plug per arm · `seats.py` who sits where ·
+`doctor.py`, `boards.py` what's plugged in · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about
+5 minutes, no arm).
 
 ## Not known until a real arm says
 - How far it goes on after a normal stop: Kinova's release notes say "significantly far". `joint 1 20 --stop-after 1` measures
   it, with `--quick` for the emergency stop.
 - That it holds its pose after an emergency stop from here or from the pad's RB, and that it stops by itself when the
   cable comes out.
+- By USB on Linux: the driver (`rndis_host`, expected), how four arms behave on one hub, and that Kinova's 2.9.1 gets along
+  with a Gen3 lite.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
 - How well it follows a path, and where its fingertips really are: the model's arm is perfect, a real one isn't.
