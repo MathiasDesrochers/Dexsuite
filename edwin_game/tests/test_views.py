@@ -82,3 +82,29 @@ def test_sheet_puts_each_picture_on_its_arm_s_side():
     for a, (x, y) in at.items():
         assert tuple(im[y, x]) == c[a]
     assert tuple(im[h // 2, w // 2]) == (128, 128, 128)
+
+
+def test_put_fills_a_column_in_the_order_given():
+    from edwin_sim.viewcheck import put
+
+    t = stand_in("connect4", {"robot": "gen3_lite"})
+
+    class Ent:
+        def set_pos(self, p):
+            self.pos = p
+
+        def set_quat(self, q):
+            pass
+
+        def zero_all_dofs_velocity(self):
+            pass
+
+    was = {p: (pc.ent, pc.pos.copy()) for p, pc in t.pieces.items()}
+    t._initial = {p: (pc.pos.copy(), np.array([1.0, 0, 0, 0])) for p, pc in t.pieces.items()}
+    for pc in t.pieces.values():
+        pc.ent = Ent()
+    put(t, {"O9": "c2", "X4": "c2", "O1": "c2"})                  # not the order they are built in
+    assert t.pieces["O9"].ent.pos[2] < t.pieces["X4"].ent.pos[2] < t.pieces["O1"].ent.pos[2]
+    for p, (e, pos) in was.items():
+        t.pieces[p].ent, t.pieces[p].pos = e, pos
+    del t._initial

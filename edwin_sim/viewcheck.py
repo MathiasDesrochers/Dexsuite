@@ -10,8 +10,10 @@ Per board, for each of the four arms (the others at home): a picture, what it sh
 - **the seats**: how big the board is in the picture, from seat to seat (the outline of the board's places);
 - **the text against the picture**, read a second way that shares nothing with the first: the text's drawing is read
   back mark by mark, each mark's place found from the arm's own words, and the picture's COLOURS looked at there. A piece
-  the text names must show its colour on at least 30 % of its outline; a place the text calls empty must be free of
-  piece colours on at least half of its patch;
+  the text names must show its colour on at least 30 % of its outline; a place the text calls empty must have no piece,
+  and be free of piece colours on at least half of its patch. In the rack the patch is a disc's outline in that cell,
+  and colours seen through it from pieces that stand elsewhere don't count (corrected on 28 Dec, before the real
+  boards' check: the first patch lay on the front wall, where a slanted view shows the disc of the row below);
 - **the names**: every place in the arm's own words comes back to the same place.
 - once, the view from above by the same rules, and the time the look adds when the arm really drives there.
 """
@@ -55,7 +57,9 @@ def random_board(t, seed: int) -> dict:
 def put(t, board: dict):
     """The pieces of ``board`` on their places (a column fills from the bottom, in the order given), the others back
     where the scene was built. No time passes."""
-    level: dict = {}
+    level, order = {}, {}                       # each piece's height in its column, from the board's own order
+    for pid, pl in board.items():
+        level[pid] = order[pl] = order.get(pl, -1) + 1
     for pid, (pos, quat) in t._initial.items():
         p = t.pieces[pid]
         if not p.movable:
@@ -65,8 +69,7 @@ def put(t, board: dict):
             if pl.kind == "column":
                 g = t.config["c4"]
                 a = math.radians(g["angle_deg"]) + math.pi / 2                  # the rack's normal: the disc's axis
-                k = level[pl.id] = level.get(pl.id, -1) + 1
-                pos = np.r_[pl.xy, g["base_h"] + (k + 0.5) * g["disc_d"] + 2e-4]
+                pos = np.r_[pl.xy, g["base_h"] + (level[pid] + 0.5) * g["disc_d"] + 2e-4]
                 h = math.sqrt(0.5)                                              # z turned onto (cos a, sin a, 0)
                 quat = np.array([h, -h * math.sin(a), h * math.cos(a), 0.0])
             else:
@@ -118,6 +121,29 @@ def read_text(text: str, scene: str, arm: int, config: dict, cols: int, rack: bo
     return out
 
 
+def disc_in_cell(t, place, k):
+    """The outline points of a disc in row ``k`` (0 = bottom) of a column of the rack."""
+    g = t.config["c4"]
+    a = math.radians(g["angle_deg"])
+    u, v = np.array([math.cos(a), math.sin(a), 0.0]), np.array([-math.sin(a), math.cos(a), 0.0])
+    w = np.linspace(0, 2 * math.pi, 32, endpoint=False)[:, None]
+    mid, r = np.r_[t.places[place].xy, g["base_h"] + (k + 0.5) * g["disc_d"]], g["disc_d"] / 2
+    ring = mid + r * (np.cos(w) * u + np.sin(w) * np.array([0.0, 0.0, 1.0]))
+    return np.concatenate([ring + s * g["disc_t"] / 2 * v for s in (-1, 1)])
+
+
+def elsewhere(t, look):
+    """The picture's pixels inside the outline of any piece (a piece in the looked-at cell is reported before)."""
+    import cv2
+
+    img = np.zeros(look.rgb.shape[:2], np.uint8)
+    for p in t.pieces.values():
+        q, z = V.to_pixels(look.T, V.body_points(p))
+        if np.all(z > 0.03):
+            cv2.fillPoly(img, [np.round(cv2.convexHull(q.astype(np.float32))).astype(np.int32)], 1)
+    return img > 0
+
+
 def against_colours(t, look, text, board) -> list:
     """What the text says and the picture's colours don't."""
     from edwin_game.seats import SEATS
@@ -131,21 +157,22 @@ def against_colours(t, look, text, board) -> list:
     hue = hue_masks(look.rgb)
     any_hue = np.any([hue[t.pieces[p].color] for p in board if t.pieces[p].color in hue] or [np.zeros(look.rgb.shape[:2], bool)], 0)
     order = sorted(SEATS)
+    taken = elsewhere(t, look) if rack else None
     side = {k: order[(order.index(look.arm) + n) % 4] for k, n in (("Y", 0), ("L", 1), ("A", 2), ("R", 3))}
     team = next((k for k, v in t.teams.items() if look.arm in v), None)
     at: dict = {}
     for pid, pl in board.items():
         at.setdefault(pl, []).append(pid)
-    cells = V.rack_cells(t, look.T[:3, 3]) if rack else {}
     for (place, k), mark in marks.items():
         there = at.get(place, [])
         pid = there[k] if k < len(there) else None
         if mark == "?":
             continue
         if mark in ".#":
-            patch = cells[place][k] if rack else V.footprint(t, t.places[place])
-            uv, _ = V.to_pixels(look.T, patch)
-            if share_in(any_hue, uv) > 0.5:
+            if pid is not None:
+                bad.append(f"{place}.{k}: the text says empty, but {pid} stands there")
+            uv, _ = V.to_pixels(look.T, disc_in_cell(t, place, k) if rack else V.footprint(t, t.places[place]))
+            if share_in(any_hue & ~taken if rack else any_hue, uv) > 0.5:
                 bad.append(f"{place}.{k}: the text says empty, the picture shows a piece's colour")
             continue
         if pid is None:
