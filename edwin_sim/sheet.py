@@ -129,6 +129,9 @@ def moment(log: str, after: int):
     if setup["game"] == "team_build":
         who = " and ".join(str(a) for a in sorted(int(a) for a in setup["agents"]))
         more = f" Arms {who} are one team. Violet: the two shapes they may build."
+    n = len((setup["scene_config"] or {}).get("blocked") or ())
+    if n:
+        more += f" Dark: {'a blocked cell' if n == 1 else f'{n} blocked cells'}, nobody plays there."
     return setup["scene"], setup["scene_config"], board, f"A scripted game after {after} moves{nxt}.{more}"
 
 
