@@ -131,9 +131,9 @@ class Push:
     d: np.ndarray            # the push direction, world
     depth: float             # m, the way the block is to be pushed
     g: float
-    go: Traj                 # home to in front of the slot
+    go: Traj                 # home to in front of the slot, the gripper closed; it opens there
     push: Traj               # into the slot
-    path: list               # the push's joint poses, for the way back
+    way: list                # the joint poses of ``go``, for the way home
     finger: str = ""
 
 
@@ -193,18 +193,22 @@ def plan_push(pl: TowerPlanner, tower: dict, pid: str, depth: int = DEPTHS[0]) -
             why = why or "into the slot: " + w
             continue
         pl.close = {}
-        go, w = pl.connect(pl.home, q, g)
-        if go is None:
+        h = next((h for h in (pl.hits(q, x) for x in np.linspace(G.GRIP_CLOSED, g, 9)) if h), None)
+        if h:
+            why = why or "opening in front of the slot: " + "; ".join(h)
+            continue
+        there, w = pl.connect(pl.home, q, G.GRIP_CLOSED)
+        if there is None:
             why = why or "going there: " + w
             continue
-        go, w = pl.timed([go], g)
+        go, w = pl.timed([there], G.GRIP_CLOSED)
         pl.close = {(k, "*"): 0.0003 for k in fingers(side)}
         push, w2 = pl.timed([way], g, (pid,), slow=(1.0, V_PUSH))
         pl.close = {}
         if go is None or push is None:
             why = why or (w or w2)
             continue
-        return Push(pl.id, d3, depth * 1e-3, g, go, push, way, side), ""
+        return Push(pl.id, d3, depth * 1e-3, g, go, push, there, side), ""
     pl.close = {}
     return None, f"arm {pl.id}: {why}"
 
@@ -517,13 +521,13 @@ def drive(arm, traj: Traj, look=None, every=5, settle=0.1):
     return s / T, why
 
 
-def back_along(arm, pl, traj: Traj, done, then=None, g=None, speed=0.08):
-    """From where a path was left, back to its start, and ``then`` on (joint poses); one motion."""
+def back_along(arm, pl, traj: Traj, done, speed=0.08):
+    """From where a path was left, back to its start."""
     s = done * float(traj.t[-1])
     ts = np.linspace(s, 0.0, max(3, int(s / 0.05)))
     way = [np.array([np.interp(x, traj.t, traj.q[:, i]) for i in range(6)]) for x in ts]
     way[0] = arm.target.copy()
-    tr, _ = pl.timed([way] + ([then] if then is not None else []), None, slow=(0.05, speed))
+    tr, _ = pl.timed([way], None, slow=(1.0, speed))
     return drive(arm, tr)
 
 
@@ -556,17 +560,17 @@ def do_push(t, arm_id, pid, depths=DEPTHS, tol=FEEL_TOL):
         m, k = eye.moved()
         return f"{pid} is tight: {k} moved {m * 1000:.1f} mm with it" if m > tol else ""
 
-    arm.grip(mv.g, 0.4, wait=False)
     done, why = drive(arm, mv.go, every=10)
     if why:
         arm.go_home()
-        close_up(arm)
         return {"ok": False, "reason": f"arm {arm_id} going to {pid}: {why}", "moved": True}
+    arm.grip(mv.g, 0.6)
     done, why = drive(arm, mv.push, look)
     m_push, _ = eye.moved()
-    home, _ = pl.connect(mv.path[0], pl.home, mv.g)
-    back_along(arm, pl, mv.push, done, home)
-    close_up(arm)
+    back_along(arm, pl, mv.push, done)
+    arm.grip(G.GRIP_CLOSED, 0.6, settle=0.05)
+    home, _ = pl.timed([mv.way[::-1]], None)
+    drive(arm, home, every=10)
     b1 = blocks_now(t)[pid]
     m_end, _ = eye.moved()
     went = float((np.asarray(b1.pos) - np.asarray(b0.pos)) @ mv.d)
