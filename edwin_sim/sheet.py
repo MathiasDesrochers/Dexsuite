@@ -116,9 +116,23 @@ def sheet(views, title=None, note="", drive=False):
     return compose(views.world_picture(), own, c, t.teams if team_game else None, title or TITLES.get(t.name, t.name), note)
 
 
+def moment(log: str, after: int):
+    """A finished game's board after so many moves: (scene, its config, {piece: place}, a line saying which moment)."""
+    with open(log, encoding="utf8") as f:
+        recs = [json.loads(x) for x in f]
+    setup = recs[0]
+    turns = [r for r in recs if r["type"] == "turn" and r.get("result") == "moved"]
+    moves = list(setup.get("setup_moves", [])) + [r["move"] for r in turns]
+    board = {m["piece"]: m["to"] for m in moves[:len(moves) - len(turns) + after]}
+    nxt = f", then it's arm {turns[after]['arm']}'s turn" if after < len(turns) else ": the end"
+    return setup["scene"], setup["scene_config"], board, f"A scripted game after {after} moves{nxt}."
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scene", required=True)
+    ap.add_argument("--scene")
+    ap.add_argument("--log", default=None, help="a finished game's log (edwin_game) instead of --scene, with --after")
+    ap.add_argument("--after", type=int, default=0, help="with --log: the board after so many moves")
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=0, help="a random board")
     ap.add_argument("--board", default=None, help="this board instead: {piece: place}, a column from the bottom up")
@@ -133,10 +147,16 @@ def main():
     from edwin_sim.scene import Table
     from edwin_sim.viewcheck import put, random_board
 
-    v = Views()
-    t = Table.build(a.scene, robot=a.robot, before_build=v.before_build, **json.loads(a.config))
-    put(t, json.loads(a.board) if a.board else random_board(t, a.seed))
-    im = sheet(v, note=a.note)
+    v, note = Views(), a.note
+    if a.log:
+        scene, config, board, when = moment(a.log, a.after)
+        note = note or when
+        t = Table.build(scene, before_build=v.before_build, **config)
+    else:
+        t = Table.build(a.scene, robot=a.robot, before_build=v.before_build, **json.loads(a.config))
+        board = json.loads(a.board) if a.board else random_board(t, a.seed)
+    put(t, board)
+    im = sheet(v, note=note)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     im.save(a.out)
     if a.single:
