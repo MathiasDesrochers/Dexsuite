@@ -1,0 +1,26 @@
+# PAID, NOT STARTED: Haiku in both seats, the shared view against each arm's own. Mathias and Edwin decide.
+#   seen_*    arm 3 sees arm 1's first move: habit and real continuing both count
+#   hidden_*  arm 3 can't see it: only a shared habit can make them meet (chance 50 %, not 43 %)
+# Nobody is told a shape (secret: none), so arm 1's first move is its own choice.
+# Estimated cost, from S4's Connect Four game with the board in view (1,101 tokens out a call, 1.77 characters a token in):
+# about $0.0032 a game (4 calls). 200 boards: $1.30 for the seen pair, $2.60 for all four conditions; the reading check
+# (40 questions) $0.03. That game is the only one measured, so give a budget about twice the estimate.
+#   python -m edwin_game.run --config edwin_game/configs/own_view_haiku.yaml --games 200 --seed 0 \
+#       --conditions seen_world,seen_own --budget-usd 3
+name: own_view_haiku
+game: team_build
+settings: {teams: {A: [1, 3]}, turn_order: [1, 3], plan_shape: L4, plan_variants: [same, mirror], secret: none}
+view: {order: shuffled}
+retries: 1
+read_check: {boards: 10}
+agents:
+  1: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000}
+  3: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000}
+conditions:
+  seen_world: {view: {kind: world_text, tool_text: neutral}}
+  seen_own: {view: {kind: own_text}}
+  hidden_world: {view: {kind: world_text, tool_text: neutral, hide: teammate_first}}
+  hidden_own: {view: {kind: own_text, hide: teammate_first}}
+contrasts:
+  - [seen_world, seen_own]
+  - [hidden_world, hidden_own]

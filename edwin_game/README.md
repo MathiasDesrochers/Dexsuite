@@ -36,12 +36,16 @@ a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`
 |---|---|
 | `board.py` | The sim's places, pieces and reach for a scene, without Genesis: `edwin_sim`'s own scene builder runs on a stand-in table. `Board.refuse` answers a move with the sim's refusal text, word for word |
 | `games/` | `team_build` (the shape scene), `tictactoe` (3x3 and 4x4), `connect4`. Each: settings over `DEFAULTS`, turns, legal moves (game rules AND the sim's checks), the end, the outcome, the rules text, the board as text and JSON |
+| `seats.py` | An arm's own words: `own_name`, `real_place`, `describe`, for every place, piece and board, from where the arm sits |
+| `own_text.py` | The rules, the turn's message and the refusals told from an arm's own side; every sentence can be replaced from a config |
 | `views.py` | What each agent sees per turn: board, history, its pieces, its legal moves (shuffled with its own seed or not), candidate plans, its secret goal. `hide: teammate_first` is the baseline (the board as if the teammate's first move hadn't happened) |
-| `agents/` | One interface, `act(view) -> Action` and `retry(view, refused, reason)`. Scripted: `random`, `list_first`, `planner`, `follower` (`scripted.py`). `claude` (`claude.py`): the Anthropic SDK |
+| `agents/` | One interface, `act(view) -> Action` and `retry(view, refused, reason)`. Scripted: `random`, `list_first`, `first_shape`, `planner`, `follower` (`scripted.py`). `claude` (`claude.py`): the Anthropic SDK |
 | `spend.py` | Prices (with their source), the API key file, the ledger, the budget |
 | `run.py` | The runner: config -> games -> one JSONL log per game, `summary.json`, `summary.md`, the measure |
 | `replay.py` | A logged game on the sim arms (`--backend sim`, clip and still) or on the text engine (`--backend text`) |
 | `measure.py` | Does the teammate continue the plan the first move committed to; per condition and paired across conditions |
+| `chance.py` | Team build's chance level, and what a shared habit gives, on every possible board, for every pair of seats |
+| `readcheck.py` | Can the model read its board? A scored question before it plays |
 | `simcheck.py` | Text legality = sim legality on random positions (the sim's own `refuse()` on the stand-in table) |
 | `sim.py` | `SimMirror`: a game's moves on the sim arms, the table checked against the game, with a clip if asked |
 | `clip.py` | Captions on a game's clip |
@@ -120,6 +124,53 @@ them is what froze math-desktop on 21 Dec), and its file is closed even when a m
 new recorder must do the same: `imageio.get_writer`, `append_data` per frame, `close()` in a `finally`. Each row of
 `--out` gives the move's result, its error in m and the process' memory (`rss_mb`).
 
+## Each arm's own view
+
+`view: {kind: own_text}` tells the game to each arm from its own side of the table; `world_text`, the default, is the one
+board with one set of names for everyone. With one shared view, two copies of a model can agree by habit alone ("the
+first one listed"). With own views that habit takes them to different places, and only reading the teammate's move brings
+them together.
+
+- **Places:** 'row 2, column 4', rows counted from the nearest to the arm, columns from its left. Connect Four: columns
+  from its left. **Arms:** 'the arm across from you', 'on your left', 'on your right'. **Pieces:** 'cube 3' is its own
+  third. No name is shared: not in the rules, the tool, a refusal or the order of a list (`canonical` is the arm's own
+  reading order). The answer comes back in the same words; the code finds the real place, and the logs keep real names,
+  with the arm's words beside them. Words that fit no place are refused, with the usual retry.
+- **Settings:** `own_words: {<key>: <words>}` replaces any name (`seats.WORDS`) or sentence (`own_text.TEXT`).
+  `each_side: ""` stops telling an arm that the others see the table from their own side. `arm_numbers: true` gives the
+  arms their shared numbers back. `plan_order: game` lists the same shape first for everyone, in any kind.
+  `hide`, `order` and `board: blind` work as before.
+- **Connect Four:** the rack stands on the diagonal. Arms 1 and 3 match by a half turn, 2 and 4 too; 1 and 2 are mirror
+  images. Arms 1 and 4 are on the same face of the rack, so they count the columns alike, and so do 2 and 3.
+- **Pictures:** `own_picture` and `world_picture` send a picture instead of the drawn board, and no list of past moves
+  unless `history: all`. The path comes from `view.picture` (it may hold `{arm} {turn} {seed} {game}`) or from the
+  runner's hook, `ctx.pictures = f(game, arm, kind) -> path`. The list of legal moves still leaves out the places taken.
+- **The robot:** `settings: {robot: gen3_lite}` changes "SO-101" to "Kinova Gen3 lite" in every prompt.
+
+```
+python -m edwin_game.run --config edwin_game/configs/own_view_scripted.yaml --games 1000 --log lean --concurrency 1
+python -m edwin_game.chance [--all-reach]
+```
+
+## A fair test
+
+- **Seats swapped:** `swap_seats: true` at the top of a config plays each condition a second time on the same boards with
+  each team's agents in each other's seats (`<name>_swapped`). `measure.both_ways` gives the mean of the two and the seat
+  effect. One agent in both seats is played once.
+- **No natural middle:** `seats.same_name(scene, arms, config)` lists the places those arms call the same.
+
+  | board | the middle | take it away with |
+  |---|---|---|
+  | team build 5x5 | C3 | `blocked: [C3]` |
+  | tic-tac-toe 3x3 | B2 | `blocked: [B2]` |
+  | tic-tac-toe 4x4 | none | |
+  | Connect Four | c4 | `start: [[c4, A], [c4, B], [c4, A], [c4, B], [c4, A], [c4, B]]`; not in the blind view, which lists full columns |
+
+  "The one nearest the middle" stays a habit two facing arms can share, even with the middle place gone. In team build only
+  shapes that are each other's half turn (given by hand in `plans`) leave it nothing to hold on to.
+- **Can it read its board?** `read_check: {boards: 10}` asks each model, before any game, which pieces are where from
+  each seat it plays, and scores the answers (`read_check.jsonl`, `summary.md`).
+
 ## A blind game
 
 `view: {board: blind}`: the agent isn't told where any piece is. No board, no history, no supply count, no turn number;
@@ -161,6 +212,12 @@ python -m edwin_game.replay <game log> --backend sim --record <name>_raw.mp4
 ```
 
 `live_*.yaml` are the four board scenes with Haiku; `live_scripted.yaml` is the free check on the arms.
+
+## The tests
+
+`python -m pytest edwin_game/tests -q`. `EDWIN_FULL_CHECKS=1` also runs every game of the two long ones: today's prompts
+unchanged byte for byte (`golden_prompts.json`, made before `view.kind` existed), and no shared name in 200 own-view
+games a board.
 
 ## The measure
 
