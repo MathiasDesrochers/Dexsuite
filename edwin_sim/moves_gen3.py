@@ -1,0 +1,333 @@
+"""The scripted moves of the Gen3 lite: take a piece straight down, carry it, put it down, go home.
+
+``plan`` works out the whole move before anything moves (MuJoCo only: ``gen3lite_plan.Planner``) and says why when there
+is none; ``run_move`` plays it in Genesis. A move is three motions without a stop in between: home to the piece, the
+piece to its place, the place to home.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from edwin_sim import gen3lite as G
+from edwin_sim.gen3lite_plan import Planner, Solid, Traj
+
+TIP_GAP = 0.004        # m: the fingertips stop this far above the table
+SIDE_GAP = 0.006       # m: the fingers open this much wider than the piece, each side
+LIFT = 0.060           # m: a piece travels with its underside this high, over the others (cubes are 0.040)
+DROP = 0.0015          # m: let go this high above its resting height
+OVER_RACK = 0.003      # m: the fingertips stop this far above the rack
+HANG = 0.002           # m: the fingertips stop this far above a disc's middle: its lower half hangs free
+SLOW = (0.035, 0.10)   # the hand no faster than 0.10 m/s in the last 35 mm to and from a piece
+PLACE_TOL = 0.005
+
+
+@dataclass
+class Grasp:
+    """How a piece may be held: the hand's yaws, how far the hand's frame is above the piece's middle, the fingers."""
+    yaws: list
+    up: float
+    g_open: float
+    g_hold: float
+
+
+@dataclass
+class Plan:
+    to_piece: Traj
+    carry: Traj
+    back: Traj
+    grasp: Grasp
+    yaw_pick: float
+    yaw_place: float
+
+    @property
+    def seconds(self):
+        return self.to_piece.duration + self.carry.duration + self.back.duration
+
+
+def cube_grasp(side: float, yaw: float, height: float | None = None) -> Grasp:
+    h = side if height is None else height
+    tip = max(G.Grip.tip_z(g) for g in np.linspace(0.0, 0.6, 13))
+    up = tip + TIP_GAP - h / 2                        # hand's frame above the piece's middle
+    z = (max(tip + TIP_GAP - h, 0.120), tip - 0.004)  # the heights of the hand's frame where the pads face the piece
+    return Grasp([G.wrap(yaw + k * math.pi / 2) for k in range(4)], up, G.Grip.angle_for(side + 2 * SIDE_GAP, *z),
+                 G.Grip.angle_for(side, *z))
+
+
+def disc_grasp(d: float, thick: float, axis_yaw: float) -> Grasp:
+    """A disc standing on its edge, held across its thickness by its upper half."""
+    tip = G.Grip.tip_z(G.Grip.angle_for(thick, 0.145, 0.158))
+    z = (tip - (d / 2 - HANG), tip - 0.003)
+    # the fingers open along the hand's y: the hand's x is a quarter turn from the disc's axis
+    return Grasp([G.wrap(axis_yaw + math.pi / 2), G.wrap(axis_yaw - math.pi / 2)], tip + HANG,
+                 G.Grip.angle_for(thick + 2 * SIDE_GAP, *z), G.Grip.angle_for(thick, *z))
+
+
+def _time(a, b):
+    """About how long a joint move takes (speed and acceleration limits)."""
+    d = np.abs(np.asarray(a) - np.asarray(b))
+    return float(np.max(np.where(d > G.QD_MAX ** 2 / G.QDD_MAX, d / G.QD_MAX + G.QD_MAX / G.QDD_MAX,
+                                 2 * np.sqrt(d / G.QDD_MAX))))
+
+
+def held_solid(piece: Solid, hand_pos, hand_R) -> Solid:
+    return Solid(piece.shape, piece.size, hand_R.T @ (np.asarray(piece.pos) - hand_pos), hand_R.T @ piece.R)
+
+
+def _raised_carry(pl: Planner, qa, qb, g, rises=(0.0, 0.05, 0.10, 0.18)):
+    """From above the piece to above the place: a joint move; else the same higher up; else around (RRT)."""
+    why = ""
+    pa, Ra = pl.fk(qa)
+    pb, Rb = pl.fk(qb)
+    for r in rises:
+        if r == 0.0:
+            up, dn = [qa], [qb]
+        else:
+            up, _ = pl.line(qa, pa + [0, 0, r], Ra, g, step=0.02)
+            dn, _ = pl.line(qb, pb + [0, 0, r], Rb, g, step=0.02)
+            if up is None or dn is None:
+                continue
+        path, w = pl.joint(up[-1], dn[-1], g)
+        why = why or w
+        if path is not None:
+            return up + path[1:] + dn[::-1][1:], ""
+    path, w = pl.connect(qa, qb, g)
+    return (path, "") if path is not None else (None, why or w)
+
+
+def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target, place_yaws, above_place=LIFT,
+         q_start=None, tries=24) -> tuple:
+    """The whole move of ``piece`` (its pose now) to ``target`` (its middle's place, world), the hand at one of
+    ``place_yaws`` there. ``others``: every other piece. ``above_place``: how far over the target it arrives.
+    Returns (Plan or None, why)."""
+    home = pl.home if q_start is None else np.asarray(q_start, float)
+    up = np.array([0.0, 0.0, grasp.up])
+    p_pick, p_place = np.asarray(piece.pos, float) + up, np.asarray(target, float) + up
+
+    def ends(p, yaws, lift):
+        out = []
+        for y in yaws:
+            R = G.hand_down(y)
+            for q in pl.solutions(p + [0, 0, lift], R):
+                out.append((y, R, q))
+        return out
+
+    picks, places = ends(p_pick, grasp.yaws, LIFT), ends(p_place, place_yaws, above_place)
+    if not picks:
+        return None, f"{pid} is out of reach"
+    if not places:
+        return None, "the place is out of reach"
+    pairs = sorted(((_time(home, a[2]) + _time(a[2], b[2]) + _time(b[2], pl.home), i, j)
+                    for i, a in enumerate(picks) for j, b in enumerate(places)), key=lambda x: x[0])
+    downs, lands, first = {}, {}, ""
+    here = {pid: piece, **others}
+
+    def fail(w):
+        nonlocal first
+        first = first or w
+
+    n = 0
+    for _, i, j in pairs:
+        if n >= tries:
+            break
+        yp, Rp, qa = picks[i]
+        yt, Rt, qb = places[j]
+        if i not in downs:                             # down to the piece, fingers open
+            pl.hold(None)
+            pl.set_pieces(here)
+            h = pl.hits(qa, grasp.g_open)
+            d, w = (None, "; ".join(h)) if h else pl.line(qa, p_pick, Rp, grasp.g_open)
+            if d is None:
+                fail(f"over {pid}: {w}")
+            downs[i] = d
+        if downs[i] is None:
+            continue
+        held = held_solid(piece, p_pick, Rp)
+        if (i, j) not in lands:                        # down to the place, the piece in hand
+            pl.set_pieces(others)
+            pl.hold(held)
+            h = pl.hits(qb, grasp.g_hold)
+            d, w = (None, "; ".join(h)) if h else pl.line(qb, p_place, Rt, grasp.g_hold)
+            if d is None:
+                fail(f"over the place: {w}")
+            lands[(i, j)] = d
+        if lands[(i, j)] is None:
+            continue
+        n += 1
+        pl.set_pieces(others)
+        pl.hold(held)
+        lift, w = pl.line(downs[i][-1], p_pick + [0, 0, LIFT], Rp, grasp.g_hold)
+        if lift is None:
+            fail("lifting: " + w)
+            continue
+        way, w = _raised_carry(pl, lift[-1], lands[(i, j)][0], grasp.g_hold)
+        if way is None:
+            fail("carrying: " + w)
+            continue
+        carry, w = pl.timed([lift, way, lands[(i, j)]], grasp.g_hold, slow=SLOW)
+        if carry is None:
+            fail("carrying: " + w)
+            continue
+        pl.hold(None)
+        pl.set_pieces(here)
+        go, w = pl.connect(home, qa, grasp.g_open)
+        if go is None:
+            fail("going to the piece: " + w)
+            continue
+        go, w = pl.timed([go, downs[i]], grasp.g_open, slow=SLOW)
+        if go is None:
+            fail("going to the piece: " + w)
+            continue
+        R_end = Rt @ held.R
+        put = Solid(piece.shape, piece.size, np.asarray(target, float), R_end)
+        pl.set_pieces({pid: put, **others})
+        off, w = pl.line(lands[(i, j)][-1], p_place + [0, 0, above_place], Rt, grasp.g_open)
+        if off is None:
+            fail("leaving the place: " + w)
+            continue
+        ret, w = pl.connect(off[-1], pl.home, grasp.g_open)
+        if ret is None:
+            fail("going home: " + w)
+            continue
+        ret, w = pl.timed([off, ret], grasp.g_open, slow=SLOW)
+        if ret is None:
+            fail("going home: " + w)
+            continue
+        return Plan(go, carry, ret, grasp, yp, yt), ""
+    return None, first or "no way found"
+
+
+# ====================================================================== what a scene's pieces and places ask
+def solid_of(p) -> Solid:
+    """A scene piece as the planner sees it, where it is now."""
+    pos, q = p.pose()
+    if p.kind == "disc":
+        return Solid("cylinder", (p.size[0], p.size[1]), pos, G.quat_to_mat(q))
+    return Solid("box", tuple(p.size), pos, G.quat_to_mat(q))
+
+
+def around(t, pid) -> dict:
+    return {k: solid_of(p) for k, p in t.pieces.items() if k != pid}
+
+
+def spec(t, pid, target, piece: Solid):
+    """(grasp, the piece's middle at its place, hand yaws there, how far above it arrives) for a cube or a disc."""
+    p, pl = t.pieces[pid], t.places[target]
+    if p.kind == "cube":
+        yaw = math.atan2(piece.R[1, 0], piece.R[0, 0])
+        g = cube_grasp(p.size[0], yaw, p.size[2])
+        return g, np.r_[pl.xy, pl.z + p.size[2] / 2 + DROP], [k * math.pi / 2 for k in range(-1, 3)], LIFT
+    ax = piece.R[:, 2]
+    g = disc_grasp(p.size[0], p.size[1], math.atan2(ax[1], ax[0]))
+    if pl.kind == "column":
+        from edwin_sim.scenes import c4_frame
+
+        _, n = c4_frame(t)
+        a = math.atan2(n[1], n[0])
+        z = t.config["c4"]["height"] + OVER_RACK - HANG       # the disc's middle with the fingertips over the rack
+        over = p.size[0] / 2 + 0.006
+    else:
+        a = 0.0 if pl.extra.get("axis_x") else math.pi / 2
+        z, over = p.size[0] / 2 + DROP, LIFT
+    return g, np.r_[pl.xy, z], [G.wrap(a + math.pi / 2), G.wrap(a - math.pi / 2)], over
+
+
+def run_move(t, arm_id, pid, target):
+    arm = t.arms[arm_id]
+    p = t.pieces[pid]
+    if p.kind == "block":
+        from edwin_sim.scenes import move_block
+
+        return move_block(t, arm_id, pid, target)
+    piece = solid_of(p)
+    grasp, goal, yaws, over = spec(t, pid, target, piece)
+    mv, why = plan(arm.planner, pid, piece, around(t, pid), grasp, goal, yaws, over, q_start=arm.target)
+    if mv is None:
+        return {"ok": False, "reason": f"arm {arm_id}: {pid} to {target}: {why}; refused before moving", "moved": False}
+    before = {a: x.q() for a, x in t.arms.items()}
+    others0 = t.others_snapshot(pid)
+
+    def stop(why):
+        arm.let_go(grasp.g_open)
+        arm.go_home()
+        probs = _after(t, arm, before, others0)
+        return {"ok": False, "reason": "; ".join([why] + probs), "moved": True}
+
+    arm.grip(grasp.g_open, 0.2, wait=False)
+    ok, why = arm.run(mv.to_piece)
+    if not ok:
+        return stop("going to the piece: " + why)
+    arm.grip(G.GRIP_CLOSED, 0.5)
+    ok, why = arm.holds(p)
+    if not ok:
+        return stop(f"grasp of {pid} missed: {why}")
+    arm.weld(p)
+    hand_p, hand_R = arm.hand_pose()
+    off0 = hand_R.T @ (p.pose()[0] - hand_p)
+    ok, why = arm.run(mv.carry)
+    if not ok:
+        return stop("carrying: " + why)
+    hand_p, hand_R = arm.hand_pose()
+    slip = float(np.linalg.norm(hand_R.T @ (p.pose()[0] - hand_p) - off0))
+    if slip > 0.01:
+        return stop(f"{pid} slipped {slip * 1000:.0f} mm in the fingers")
+    arm.let_go(grasp.g_open)
+    if t.places[target].kind == "column":
+        t.world.step(40)
+    ok, why = arm.run(mv.back)
+    if not ok:
+        return stop("going home: " + why)
+    probs = _after(t, arm, before, others0)
+    err, reasons = _landed(t, p, target)
+    reasons += probs
+    return {"ok": not reasons, "reason": "; ".join(reasons) if reasons else "done", "moved": True,
+            "error_m": round(err, 4), "yaw_pick": round(mv.yaw_pick, 3), "yaw_place": round(mv.yaw_place, 3),
+            "off_in_hand_mm": np.round(1000 * (off0 - [0, 0, grasp.up]), 2).tolist()}
+
+
+def _after(t, arm, before, others0):
+    t.world.step(20)
+    out = []
+    kn = t.knocked(others0)
+    if kn:
+        out.append("knocked " + ", ".join(f"{k} ({d * 1000:.0f} mm)" for k, d in kn))
+    hit = t.arms_still(arm.id, before)
+    if hit:
+        out.append("bumped arm " + ", ".join(hit))
+    return out
+
+
+def _landed(t, p, target):
+    """(how far off its place, what's wrong with how it ended)."""
+    from edwin_sim import scenes
+
+    pl = t.places[target]
+    pos, q = p.pose()
+    R = G.quat_to_mat(q)
+    if pl.kind == "column":
+        g = t.config["c4"]
+        a, _ = scenes._rack_coords(t, pos)
+        err = abs(a - g["offs"][pl.extra["index"]])
+        want = g["base_h"] + (scenes.column_count(t, target) - 0.5) * g["disc_d"]
+        if not scenes.disc_in_rack(t, p.id) or err > g["pitch"] / 2:
+            return err, [f"{p.id} did not go down {target} (z {pos[2] * 1000:.0f} mm)"]
+        if abs(pos[2] - want) > 0.006:
+            return err, [f"{p.id} stuck in {target} at z {pos[2] * 1000:.0f} mm (lowest free slot {want * 1000:.0f})"]
+        return err, []
+    err = float(np.linalg.norm(pos[:2] - pl.xy))
+    out = []
+    if err > PLACE_TOL:
+        out.append(f"{p.id} ended {err * 1000:.1f} mm off {target}")
+    if p.kind == "disc":
+        if abs(pos[2] - p.size[0] / 2) > 0.006:
+            out.append(f"{p.id} fell over (z {pos[2] * 1000:.0f} mm)")
+        return err, out
+    tilt = math.degrees(math.acos(float(np.clip(R[2, 2], -1, 1))))
+    if tilt > 10:
+        out.append(f"{p.id} tipped ({tilt:.0f} deg)")
+    if abs(pos[2] - (pl.z + p.size[2] / 2)) > 0.006:
+        out.append(f"{p.id} not resting on {target} (z {pos[2] * 1000:.0f} mm)")
+    return err, out
