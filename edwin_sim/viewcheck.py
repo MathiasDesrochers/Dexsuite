@@ -3,7 +3,10 @@
     python -m edwin_sim.viewcheck --scene tictactoe --boards 50 --out check.json [--pictures DIR] [--config '{...}']
 
 Per board, for each of the four arms (the others at home): a picture, what it shows, its text, and then
-- **seen**: every board place, every piece on the board and the arm's own supply; and the other arms' supplies;
+- **seen**: every board place, every piece on the board and the arm's own supply; and the other arms' supplies. A supply
+  is the slots that hold a piece when the game starts, full or already emptied, and the pieces still in them. Slots the
+  game never uses are listed apart (``unused_slots_not_seen``): written on 28 Dec before the real boards, after a
+  rehearsal showed tables with 9 slots for 3 pieces;
 - **the seats**: how big the board is in the picture, from seat to seat (the outline of the board's places);
 - **the text against the picture**, read a second way that shares nothing with the first: the text's drawing is read
   back mark by mark, each mark's place found from the arm's own words, and the picture's COLOURS looked at there. A piece
@@ -193,8 +196,11 @@ def main():
     t = Table.build(a.scene, robot=a.robot, before_build=views.before_build, **json.loads(a.config))
     print(f"built, {time.time() - t0:.0f} s", flush=True)
     res = {"scene": a.scene, "robot": views.robot, "config": a.config, "boards": a.boards, "pictures": 4 * a.boards,
-           "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {}}
-    slots = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n] for n in t.arms}
+           "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {},
+           "unused_slots_not_seen": {}}
+    start = {t.piece_place(p) for p in t.pieces if t.pieces[p].movable}
+    slots = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p in start] for n in t.arms}
+    unused = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p not in start] for n in t.arms}
     for n in t.arms:
         for p in t.places:
             try:
@@ -220,6 +226,7 @@ def main():
                     m = res["missed"].setdefault(str(n), {}).setdefault(i, [0, 1.0])
                     m[0] += 1
                     m[1] = round(min(m[1], s), 2)
+            res["unused_slots_not_seen"][str(n)] = [p for p in unused[n] if p not in look.seen]
             other = [p for m in t.arms if m != n for p in slots[m]]
             res["others_supply_seen"].append([n, sum(p in look.seen for p in other), len(other)])
             text = views.own_text(look)
