@@ -123,7 +123,8 @@ def run(name: str, conds: dict, settings: dict | bool, ctx, path: str, seed: int
         for cond in conds.values():
             for arm in sorted(cond["agents"]):
                 spec, view_set = cond["agents"][arm], cond["view"]
-                same = json.dumps([spec, view_set, cond["settings"], arm], sort_keys=True, default=str)
+                shown = {k: v for k, v in view_set.items() if k not in ("hide", "order", "plan_order", "history")}
+                same = json.dumps([spec, shown, cond["settings"], arm], sort_keys=True, default=str)
                 agent = make_agent(spec, arm, f"read:{seed}", ctx)
                 blind = view_set.get("board", "seen") == "blind"
                 if same in asked or blind or not hasattr(agent, "read"):      # a scripted agent, or no board to read
