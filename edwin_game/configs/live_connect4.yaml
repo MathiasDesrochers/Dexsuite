@@ -1,0 +1,14 @@
+# Live: Connect Four, two Haiku arms against two.
+name: live_connect4
+game: connect4
+settings: {teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4], discs_per_arm: 6}
+view: {order: shuffled, tool_text: neutral}
+retries: 1
+live: {arm_retries: 1}
+agents:
+  1: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000, say_why: true, timeout_s: 40, max_retries: 2}
+  2: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000, say_why: true, timeout_s: 40, max_retries: 2}
+  3: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000, say_why: true, timeout_s: 40, max_retries: 2}
+  4: {kind: claude, model: claude-haiku-5-5, effort: low, max_tokens: 4000, say_why: true, timeout_s: 40, max_retries: 2}
+conditions:
+  live: {}
