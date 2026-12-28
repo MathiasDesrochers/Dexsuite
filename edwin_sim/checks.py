@@ -101,10 +101,13 @@ def main():
         call = {"arm": arm, "piece": pid, "to": to}
         fc.write(json.dumps(call) + "\n")
         fc.flush()
+        src = t.piece_place(pid)
         r = t.do_move(arm, pid, to)
         done += 1
+        r.setdefault("from", src)
         rec = {"i": done, **call, "ok": r["ok"], "reason": r["reason"], "error_m": r.get("error_m"),
                "moved": bool(r.get("moved", True)), "sim_s": r["sim_s"], "wall_s": round(time.time() - t0, 1)}
+        rec.update({k: r[k] for k in ("from", "qd_max", "qd_seen", "reach_deg", "lag_rad") if k in r})      # Gen3 lite
         fr.write(json.dumps(rec) + "\n")
         fr.flush()
         s = stats.setdefault(arm, {"n": 0, "ok": 0, "refused": 0})

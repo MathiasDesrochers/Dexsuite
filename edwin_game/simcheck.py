@@ -9,7 +9,7 @@ arm (1-4), every movable piece and every place of the scene the move is answered
 Both the verdict and the reason text must match. Then each arm's game legal moves (all pieces) must be exactly the
 moves that pass the game's rules and the sim's checks.
 
-    python -m edwin_game.simcheck --positions 200 --seed 0 [--out result.json]
+    python -m edwin_game.simcheck --positions 200 --seed 0 [--robot gen3_lite] [--out result.json]
 """
 
 from __future__ import annotations
@@ -130,11 +130,12 @@ def main(argv=None):
     ap.add_argument("--positions", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--games", default=",".join(GAMES))
+    ap.add_argument("--robot", default=None, help="the scenes' robot (so_101 if not given)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     res = []
     for key in a.games.split(","):
-        r = check_game(key, GAMES[key], a.positions, a.seed)
+        r = check_game(key, dict(GAMES[key], **({"robot": a.robot} if a.robot else {})), a.positions, a.seed)
         print(json.dumps({k: v for k, v in r.items() if k not in ("mismatches", "legal_list_mismatches")}
                          | {"mismatches": len(r["mismatches"]), "legal_list_mismatches": len(r["legal_list_mismatches"])}),
               flush=True)

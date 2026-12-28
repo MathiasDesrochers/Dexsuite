@@ -40,7 +40,8 @@ def _supply(t, gs, sc, n_per_arm, colour_of, prefix_of, team_of=None):
         for k, xy in enumerate(sl):
             sid = f"s{a}_{k + 1}"
             t.places[sid] = so101_place(sid, "slot", xy, owner=a)
-            t.add_marker(gs, sc, xy, (m, m), color=tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35))
+            tint = tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35)
+            t.add_marker(gs, sc, xy, (m, m), color=L.LOOK["slot"] or tint)
         for k in range(min(n_per_arm, len(sl))):
             xy = sl[k]
             pid = f"{prefix_of(a)}{_count(t, prefix_of(a)) + 1}"
@@ -72,7 +73,7 @@ def build_shape(t, gs, sc, n=5, colors="per_arm", target="L", blocked=(), cubes_
     tgt = set(SHAPES.get(target, target) if isinstance(target, str) else (target or []))
     for sid, xy in spots.items():
         t.places[sid] = so101_place(sid, "spot", xy)
-        t.add_marker(gs, sc, xy, (m, m), color=(0.55, 0.80, 0.55) if sid in tgt else (0.70, 0.70, 0.68))
+        t.add_marker(gs, sc, xy, (m, m), color=L.LOOK["target"] if sid in tgt else L.LOOK["spot"])
     t.config["target_shape"] = sorted(tgt)
     for sid in blocked:
         _block_spot(t, gs, sc, sid)
@@ -150,12 +151,12 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
     width = c["cols"] * pitch + c["sep"]
     foot = c.get("foot", (0.024, 0.09, 0.006))
     ang = c["angle_deg"]
-    col = (0.30, 0.45, 0.85)
+    col, wall = L.LOOK["rack"], L.LOOK["rack_wall"]
     for s in (-1, 1):   # the two walls, see-through
         p = n * s * (c["gap"] / 2 + c["wall_t"] / 2)
         t.solid(f"the rack's wall {s}", (width, c["wall_t"], height), (p[0], p[1], height / 2), ang)
         sc.add_entity(gs.morphs.Box(size=(width, c["wall_t"], height), pos=(p[0], p[1], height / 2), euler=(0, 0, ang),
-                                    fixed=True), surface=gs.surfaces.Default(color=col + (0.35,)))
+                                    fixed=True), surface=gs.surfaces.Default(color=wall))
     for i in range(c["cols"] + 1):
         p = u * ((i - c["cols"] / 2.0) * pitch)
         t.solid(f"the rack's divider {i}", (c["sep"], c["gap"], height), (p[0], p[1], height / 2), ang)
