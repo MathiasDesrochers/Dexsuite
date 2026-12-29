@@ -6,7 +6,7 @@ of turning), four touches 24; what's looked for is eight: the base's place (3) a
 wrist and roll joints, which a travel's middle only gives to a few degrees (the first joint's zero and the base's turn are one
 and the same thing).
 
-    python -m edwin_real.so101.place         # how good it is, on made-up marks read with 2 mm of noise
+    python -m edwin_real.so101.place         # how good it is, on made-up marks read with 2 mm of noise, and with play
 """
 
 from __future__ import annotations
@@ -161,13 +161,18 @@ def by_hand(planner, k: int, rng, touch_mm: float, lean_deg: float):
 
 
 def study(touch_mm: float = 2.0, lean_deg: float = 3.0, zero_deg: float = 3.0, n: int = 200, arm: int = 1, seed: int = 0,
-          refine: bool = True) -> dict:
+          refine: bool = True, play_deg: float = 0.0) -> dict:
     """``n`` made-up arms: the base a bit off, the zeros off by ``zero_deg``, the marks touched ``touch_mm`` off on each axis
-    and ``lean_deg`` off straight. How far off the base comes out, and what counts: the fingertips over the block's spots."""
+    and ``lean_deg`` off straight. How far off the base comes out, and what counts: the fingertips over the block's spots.
+
+    ``play_deg``: each joint also ends anywhere within +- that much of where its motor says. Then ``side``, ``across``: how far
+    off the open fingers come down around the cube, along their opening and across it; ``cube``: how far from its target the
+    cube ends. Along the opening, closing puts it right in the hand; across it, what was off stays."""
     from edwin_real.so101.move import Planner
 
     rng = np.random.default_rng(seed)
-    out = {"base": [], "turn": [], "height": [], "tip": [], "tip_z": [], "yaw": [], "zeros": [], "refused": 0}
+    out = {"base": [], "turn": [], "height": [], "tip": [], "tip_z": [], "yaw": [], "zeros": [], "side": [], "across": [],
+           "cube": [], "refused": 0}
     nom = nominal(arm)
     while len(out["base"]) + out["refused"] < n:
         true = Place(arm, nom.pos + rng.uniform(-0.01, 0.01, 3), nom.yaw + rng.uniform(-3, 3) * DEG)
@@ -189,19 +194,23 @@ def study(touch_mm: float = 2.0, lean_deg: float = 3.0, zero_deg: float = 3.0, n
         out["zeros"].append(np.abs(add - off)[1:4].max())
         # ask for a spot, by what was found; see where the true arm goes
         mine = Planner(p)
-        worst = []
+        worst, hand = [], []
         for x, y in sheet.SPOTS.values():
             at = np.array([x / 1000, y / 1000, 0.012])
             q, ok, *_ = mine.ik(at, p.yaw + np.pi / 2, model.FOOT, init_q=mine.ready_q(0.0))
-            really = q[:5] - add + off
+            really = q[:5] - add + off + rng.uniform(-play_deg, play_deg, 5) * DEG
             R, _ = model.frames(really)
             g = true.R @ R[0, 4]
             d = true.to_table(model.point(really)) - at
+            hand.append(g[:2, :2].T @ d[:2])                 # the hand points down: its x is the fingers' opening
             worst.append((np.hypot(d[0], d[1]), abs(d[2]), abs((math.atan2(g[1, 0], g[0, 0]) - p.yaw - np.pi / 2 + np.pi) %
                                                              (2 * np.pi) - np.pi)))
         w = np.max(worst, axis=0)
         for key, v in zip(("tip", "tip_z", "yaw"), w):
             out[key].append(v)
+        out["side"].append(abs(hand[0][0]))
+        out["across"].append(abs(hand[0][1]))
+        out["cube"].append(np.hypot(hand[1][0], hand[1][1] - hand[0][1]))
     return {k: v if k == "refused" else np.array(v) for k, v in out.items()}
 
 
@@ -214,6 +223,16 @@ def main():
               f"height {1000 * a['height'][0]:.1f} / {1000 * a['height'][1]:.1f} mm; fingertips over a spot {1000 * a['tip'][0]:.1f} / "
               f"{1000 * a['tip'][1]:.1f} mm, their height {1000 * a['tip_z'][0]:.1f} / {1000 * a['tip_z'][1]:.1f} mm, turned "
               f"{a['yaw'][0] / DEG:.1f} / {a['yaw'][1] / DEG:.1f} deg; {r['refused']} of 200 refused", flush=True)
+    from edwin_real.so101.move import SIDE_GAP, TIP_GAP
+
+    for t, play in ((2.0, 0.0), (0.0, 0.5), (1.0, 0.5), (2.0, 0.5), (2.0, 1.0)):
+        r = study(t, 3.0 if t else 0.0, 3.0, play_deg=play)
+        a = {k: 1000 * np.percentile(r[k], [50, 95]) for k in ("side", "across", "tip_z", "cube")}
+        fits = np.mean((r["side"] < SIDE_GAP) & (r["tip_z"] < TIP_GAP))
+        print(f"marks {t:.0f} mm off, {play} deg of play in every joint: around the cube {a['side'][0]:.1f} / {a['side'][1]:.1f} mm "
+              f"along the opening, {a['across'][0]:.1f} / {a['across'][1]:.1f} across, height {a['tip_z'][0]:.1f} / "
+              f"{a['tip_z'][1]:.1f}; the fingers fit around it {100 * fits:.0f} % of the time; the cube ends {a['cube'][0]:.1f} / "
+              f"{a['cube'][1]:.1f} mm from its target", flush=True)
 
 
 if __name__ == "__main__":

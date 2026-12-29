@@ -10,6 +10,7 @@ again; one program at a time on a port; errors in our words; and a port that can
 from __future__ import annotations
 
 import os
+import socket
 import time
 
 import scservo_sdk as scs
@@ -73,6 +74,7 @@ class _Port(PortHandler):
             self.closePort()
         if "://" in self.port_name:
             self.ser = serial.serial_for_url(self.port_name, baudrate=baud, timeout=0.002)
+            self.ser._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)      # Linux waits 40 ms without it
         else:
             kw = {"exclusive": True} if os.name == "posix" else {}
             self.ser = serial.Serial(self.port_name, baudrate=baud, timeout=0.002, write_timeout=0.5, **kw)
