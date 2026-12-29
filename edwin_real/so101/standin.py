@@ -261,7 +261,15 @@ class StandIn:
             self.port = f"socket://127.0.0.1:{self._srv.getsockname()[1]}"
         self._th = threading.Thread(target=self._serve, daemon=True)
         self._th.start()
+        if isinstance(self.clock, Clock):                    # it lives between two questions too, or the next answer is late
+            threading.Thread(target=self._live, daemon=True).start()
         return self
+
+    def _live(self):
+        while not self._stop:
+            with self.lock:
+                self.step()
+            self.clock.sleep(0.02)
 
     def __exit__(self, *_):
         self._stop = True

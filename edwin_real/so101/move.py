@@ -104,6 +104,8 @@ class Scene:
             add(w, f"piece {i}", (0.01,) * 3, (0, 0, -5 - i), margin=KEEP)
         add(spec.body("gripper"), "held", (0.01,) * 3, (0, 0, 0))
         self.m = spec.compile()
+        # its shortcut is drawn up once, here, and doesn't see what is moved later: the pieces, the cube in the hand
+        self.m.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_MIDPHASE
         self.d = mujoco.MjData(self.m)
 
         def gid(n):

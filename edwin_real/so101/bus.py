@@ -132,10 +132,11 @@ class Bus:
         finally:
             self.port.is_using = False
 
-    def _fresh(self):
-        """An answer came broken or not at all: give a late one the time to come before asking again (``writePort`` drops it)."""
+    def _fresh(self, r: int):
+        """An answer came broken, or not at all: before asking again, give the rest of it, or a late one, the time to come
+        (``writePort`` then drops it). Asked again at once, a late answer passes for the new one, and the new one for the next."""
         self.missed += 1
-        time.sleep(0.005)
+        time.sleep(ANSWER / 1000 if r == scs.COMM_RX_TIMEOUT else 0.005)
 
     # ---- one motor ---------------------------------------------------------------------------------------------------
     def ping(self, i: int) -> int | None:
@@ -153,7 +154,7 @@ class Bus:
             data, r, _e = self._do(self.ph.readTxRx, i, at, size)
             if r == scs.COMM_SUCCESS and len(data) == size:
                 return signed(int.from_bytes(bytes(data), "little"), bit)
-            self._fresh()
+            self._fresh(r)
         raise LinkLost(f"motor {i} doesn't answer")
 
     def put(self, i: int, name: str, value: int, tries: int = 3):
@@ -161,10 +162,11 @@ class Bus:
         at, size, bit = REG[name]
         raw = unsigned(value, bit).to_bytes(size, "little")
         for _ in range(tries):
-            self._do(self.ph.writeTxRx, i, at, size, list(raw))
+            r, _e = self._do(self.ph.writeTxRx, i, at, size, list(raw))
+            if r != scs.COMM_SUCCESS:
+                self._fresh(r)
             if self.get(i, name) == value:
                 return
-            self._fresh()
         raise ArmError(f"motor {i} doesn't take {name} = {value} (it keeps {self.get(i, name)})")
 
     # ---- all of them at once -----------------------------------------------------------------------------------------
@@ -186,7 +188,7 @@ class Bus:
                 out[i] = ({n: signed(int.from_bytes(b[o:o + s], "little"), bit) for n, o, s, bit in names}, err)
             if silent is None:
                 return out
-            self._fresh()
+            self._fresh(r)
         raise LinkLost(f"motor {silent} doesn't answer any more")
 
     def put_all(self, first: str, rows: dict[int, bytes]):

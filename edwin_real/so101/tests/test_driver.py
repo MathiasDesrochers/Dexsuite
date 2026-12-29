@@ -400,3 +400,18 @@ def test_the_log(rig, tmp_path):
         arm.joint(1, 5)
     what = [json.loads(x)["what"] for x in (tmp_path / "log.jsonl").read_text().splitlines()]
     assert {"connected", "plan", "at", "done"} <= set(what)
+
+
+def test_a_late_answer_is_not_taken_for_the_next_one(rig):
+    """One motor answers after we stopped waiting: its answer must not pass for another register's."""
+    with rig() as (s, arm):
+        right, feed, n = A.read_motors(arm.bus), s._feed, [0]
+
+        def slow(buf):
+            n[0] += len(buf) >= 8
+            if n[0] in (2, 5, 9):
+                time.sleep(0.056)
+            return feed(buf)
+
+        s._feed = slow
+        assert A.read_motors(arm.bus) == right and arm.bus.missed >= 3
