@@ -5,6 +5,7 @@
     t.get_state()                       # dict, JSON-ready
     t.do_move(2, "R1", "C3")            # {"ok", "reason", "state_after"}
     t = Table.build("shape", robot="gen3_lite")     # the same on 4 Kinova Gen3 lite instead of 4 SO-101
+    t = Table.build("shape", arm_camera=False)      # the SO-101 without the camera on its gripper (so101_camera.py)
 
 Pieces are known by id and their poses come from the sim (state-based, no vision). Places are the spots, cells,
 columns or slots a move can involve. Moves run one at a time: the other three arms wait at home.
@@ -20,7 +21,7 @@ import time
 import numpy as np
 
 from edwin_sim import layout as L
-from edwin_sim import so101
+from edwin_sim import so101, so101_camera
 from edwin_sim.robots import layout_of, reach_path, robot_of
 from edwin_sim.world import World
 
@@ -65,6 +66,7 @@ class Table:
         self.config = config
         self.robot = robot_of(config)    # "so_101" (default) or "gen3_lite"
         self.L = layout_of(self.robot)
+        self.arm_camera = so101_camera.on(config)    # the SO-101's gripper carries its D435i
         self.solids: dict = {}           # name -> the scene's fixed parts, for the Gen3 lite's planner
         self.path: dict | None = None    # the last move's joint path (Gen3 lite), as written to ``paths``
         self.paths: str | None = os.environ.get("EDWIN_JOINT_PATHS")    # a folder: each move's joint path is written there
@@ -76,6 +78,7 @@ class Table:
         self.cams = {}
         self.log: list[dict] = []
         self.reach: dict | None = None   # (arm, place) -> bool, loaded from the reach check if present
+        self.no_take: set = set()        # (arm, place) where it can put a piece down but not pick it up again
 
     # ------------------------------------------------------------------ build
     @classmethod
@@ -87,7 +90,8 @@ class Table:
 
         t = cls(name, config)
         L, so = t.L, t.robot == "so_101"
-        t.world = World(seed=seed)
+        t.seed = seed
+        t.world = World(seed=seed, **scenes.world_options(name, config))
         gs = t.world.gs
         sc = t.world.scene
         # table and risers
@@ -107,7 +111,9 @@ class Table:
         for a in L.ARM_DIRS:
             bp, by = L.arm_base_pose(a)
             if so:
-                ents[a] = sc.add_entity(gs.morphs.MJCF(file=so101.model_path(), pos=tuple(bp),
+                file = (so101_camera.model_path(riser_color(name, config, t.teams, a)) if t.arm_camera
+                        else so101.model_path())
+                ents[a] = sc.add_entity(gs.morphs.MJCF(file=file, pos=tuple(bp),
                                                        euler=(0.0, 0.0, math.degrees(by))))
             else:       # the camera's collar carries the colour the SO-101's risers have
                 from edwin_sim.gen3lite_arm import add_arm
@@ -139,7 +145,7 @@ class Table:
 
                 t.arms[a] = Arm(t, e, a)
                 continue
-            t.arms[a] = so101.Arm(t.world, e, a, bp, by, home=L.HOME_Q)
+            t.arms[a] = so101.Arm(t.world, e, a, bp, by, home=L.HOME_Q, camera=t.arm_camera)
             e.set_dofs_position(L.HOME_Q)
             e.control_dofs_position(L.HOME_Q)
         scenes.after_build(t)
@@ -173,10 +179,11 @@ class Table:
         self.world.step(settle)
 
     def _load_reach(self):
-        path = reach_path(self.robot, self.name)
+        path = so101_camera.reach_path(self.name) if self.arm_camera else reach_path(self.robot, self.name)
         if os.path.exists(path):
             d = json.load(open(path))
             self.reach = {(int(r["arm"]), r["place"]): bool(r["reachable"]) for r in d["rows"]}
+            self.no_take = {(int(r["arm"]), r["place"]) for r in d["rows"] if r.get("take_back") is False}
 
     # ------------------------------------------------------------------ helpers
     def add_piece(self, gs, sc, pid, kind, color, size, pos, euler=(0, 0, 0), owner=None, team=None, rho=650.0,
@@ -263,6 +270,11 @@ class Table:
         if self.reach is not None and (arm, place_id) in self.reach:
             return self.reach[(arm, place_id)]
         return self.L.place_reach_ok(arm, self.places[place_id].xy)
+
+    def can_take(self, arm: int, place_id: str) -> bool:
+        """Can the arm pick a piece up there? As ``can_reach``, but for the few places it can only put one down (the SO-101
+        with its camera, near a neighbour)."""
+        return self.can_reach(arm, place_id) and (arm, place_id) not in self.no_take
 
     def do_move(self, arm: int, piece: str, target: str) -> dict:
         from edwin_sim import scenes

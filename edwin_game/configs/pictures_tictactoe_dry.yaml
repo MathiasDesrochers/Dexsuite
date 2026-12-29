@@ -1,0 +1,15 @@
+# The check that no picture is mixed up (S11, check 3), free: ONLY with --dry-run (the stand-in answers at random). Two agents
+# that differ (their effort), so half the games have the seats swapped; four games at once.
+#   python -m edwin_game.run --config edwin_game/configs/pictures_tictactoe_dry.yaml --games 25 --concurrency 4 --dry-run
+#   python -m edwin_game.picturecheck read <run>; python -m edwin_game.picturecheck leaks <run>
+name: pictures_tictactoe_dry
+game: tictactoe
+settings: {robot: gen3_lite, n: 3, teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4]}
+swap_seats: true
+retries: 2
+agents: {1: {kind: claude, effort: low}, 2: {kind: claude, effort: low}, 3: {kind: claude, effort: medium}, 4: {kind: claude, effort: medium}}
+conditions:
+  own: {view: {kind: own_picture}}
+  own_all: {view: {kind: own_picture, legal: all}}
+  world: {view: {kind: world_picture}}
+  world_all: {view: {kind: world_picture, legal: all}}

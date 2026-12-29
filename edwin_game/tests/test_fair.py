@@ -84,10 +84,12 @@ def test_todays_settings_that_take_the_middle_away():
 
 # ---------------------------------------------------------------------- the chance levels
 def test_every_board_is_counted_once():
-    bs = {tuple(map(tuple, b)) for b in boards({}, (1, 3))}
-    seen = {tuple(map(tuple, TeamBuild({}, s)._plans)) for s in range(400)}
-    assert seen == bs and len(bs) == 22
-    row = table({}, pairs=[(1, 3)])["1 then 3"]
+    bare = {"arm_camera": False}
+    for settings, n in ((bare, 22), ({}, 6)):           # with its camera an SO-101 reaches less: fewer boards (S14)
+        bs = {tuple(map(tuple, b)) for b in boards(settings, (1, 3))}
+        seen = {tuple(map(tuple, TeamBuild(settings, s)._plans)) for s in range(400)}
+        assert seen == bs and len(bs) == n
+    row = table(bare, pairs=[(1, 3)])["1 then 3"]
     assert row["random"] == pytest.approx(3 / 7, abs=1e-4)
     assert (row["first_shape/world_text"], row["first_shape/own_text"], row["list_first/own_text"]) == (1.0, 0.0, 0.0)
 

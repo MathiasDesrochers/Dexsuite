@@ -1,7 +1,7 @@
 """connect4, 2 vs 2 (the sim's ``connect4`` scene): a 7-column, 6-row rack; a disc drops to the lowest free slot.
 
-Each arm drops discs from its own supply slots, only in the columns it reaches (the sim's reach table: all 7 per arm
-since the wrist cameras came off, S1d). Four of a team's discs in a row, a column or a diagonal win. Placeholder rules.
+Each arm drops discs from its own supply slots, only in the columns it reaches (the sim's reach table: with
+its camera, arms 2 and 4 reach all 7, arms 1 and 3 the middle five; bare, every arm reaches all 7). Four of a team's discs in a row, a column or a diagonal win. Placeholder rules.
 """
 
 from __future__ import annotations

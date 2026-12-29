@@ -80,7 +80,8 @@ def test_same_prompt_in_the_other_board_games(tmp_path):
 def test_nothing_about_the_pieces_is_shown():
     g = _full_c3_game()
     v = build_view(g, g.to_move(), BLIND)
-    assert sorted(m["to"] for m in v["legal_moves"]) == [f"c{i}" for i in range(1, 8)]     # c3 is full, still listed
+    assert sorted(m["to"] for m in v["legal_moves"]) == [f"c{i}" for i in range(2, 7)]     # c3 is full, still listed;
+    assert v["arm"] == 1                                    # with its camera, arm 1 keeps to the five middle columns (S14)
     assert {m["piece"] for m in v["legal_moves"]} == {"next"}                              # no supply count
     assert v["history"] == [] and v["board"] is None and v["board_text"] is None and v["my_pieces"] is None
     text = render_text(v)

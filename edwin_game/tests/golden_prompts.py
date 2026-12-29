@@ -27,6 +27,8 @@ GAMES = {
     "tictactoe4": ("tictactoe", {"n": 4, "start": {"B2": "A", "C3": "B"}}, (1, 2, 3, 4)),
     "connect4": ("connect4", {}, (1, 2, 3, 4)),
 }
+# The fingerprints are the bare SO-101's: with its camera an arm reaches a little less, so fewer moves are listed (S14).
+GAMES = {k: (game, {**settings, "arm_camera": False}, arms) for k, (game, settings, arms) in GAMES.items()}
 VIEWS = {
     "default": {},
     "canonical": {"order": "canonical"},

@@ -33,8 +33,8 @@ SIZES = {"spot_mark": 0.032, "slot_mark": 0.030, "tile": (0.030, 0.030, 0.004), 
 
 ARM_DIRS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}
 
-# The arms carry no camera (S1d): their moves are scripted, so what counts is where everything is in the world. Two
-# fixed cameras watch the table and film the demo: Intel RealSense D435i colour streams (datasheet 69 x 42 deg,
+# The moves are scripted: what counts is where everything is in the world, not what a camera sees (each arm carries one,
+# ``so101_camera.py``). Two fixed cameras watch the table and film the demo: Intel RealSense D435i colour streams (datasheet 69 x 42 deg,
 # 1920 x 1080 at most) on tripods beside the table. ``pos``: the colour lens (m); ``lookat``: the point of the table
 # its image centre looks at. PROVISIONAL, NOT MEASURED: the two poses below are placeholders until
 # ``python -m edwin_sim.camcover --search`` has run (S1d stopped before it did). Do not build from them.

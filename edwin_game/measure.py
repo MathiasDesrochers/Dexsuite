@@ -13,6 +13,9 @@ in the settings):
 - excess: continues minus chance, per game. Compare conditions on it: hiding a move also changes chance (the hidden
   cell is still listed as free, and it lies on the committed plan), so a raw difference of "continues" moves even
   for a random teammate.
+- With every place in the list (``view.legal: all``), a first try onto a place that is already taken is a reading error,
+  not a continuation: it counts as "doesn't continue", chance is taken over the whole list, and ``tried_taken`` says how
+  often it happened. (Without this an arm that sees nothing scores above chance by trying its teammate's own cube.)
 - finished: the team finished one plan (team_build: exactly one shape; tic-tac-toe: the team won a line).
 
 Played both ways round (``swap_seats``): ``both_ways`` gives, per pair of agents, the mean of the two seatings board by
@@ -67,11 +70,16 @@ def game_measure(recs: list[dict]) -> dict | None:
                 if nxt is not None:
                     d = nxt.get("decision")
                     legal = nxt.get("legal") or []
+                    listed = nxt.get("listed") or legal
+                    if nxt.get("listed"):
+                        taken = set(listed) - set(legal)
+                        union = union - taken
+                        m["tried_taken"] = (d["to"] in taken) if d else None
                     m.update(teammate_arm=nxt["arm"], teammate_turn=nxt["turn"],
                              saw_first=first["turn"] not in (nxt.get("hidden_turns") or []),
                              teammate_cell=d["to"] if d else None,
                              continues=(d["to"] in union) if d else None,
-                             chance=(sum(1 for x in legal if x in union) / len(legal)) if legal else None)
+                             chance=(sum(1 for x in legal if x in union) / len(listed)) if legal else None)
                     if m["continues"] is not None and m["chance"] is not None:
                         m["excess"] = float(m["continues"]) - m["chance"]
                     lf = first.get("legal") or []
@@ -114,6 +122,8 @@ def measure_dir(games_dir: str, contrasts=()) -> dict:
                      "n_continues": n_cont, "chance": round(statistics.mean(chance), 4) if chance else None,
                      "continues_minus_chance": round(cont - statistics.mean(chance), 4) if chance and cont is not None else None,
                      "list_agree": la, "n_list_agree": n_la, "finished": fin, "n_finished": n_fin,
+                     **({"tried_taken": _rate([m["tried_taken"] for m in ms if "tried_taken" in m])[0]}
+                        if any("tried_taken" in m for m in ms) else {}),
                      "saw_first": _rate([m.get("saw_first") for m in ms if m.get("continues") is not None])[0]}
         if cs:
             out["conditions"][cname] = cs

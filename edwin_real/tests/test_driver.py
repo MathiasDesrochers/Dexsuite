@@ -2,6 +2,7 @@
 
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import threading
@@ -283,13 +284,24 @@ def test_the_program_is_killed(tmp_path):
         assert s.path is None and s.stopped_alone == 1 and time.time() - t0 < 1.5
 
 
+def _camera_kg():
+    """What the camera and its collar weigh, added up from the camera file itself: the number changes with the collar."""
+    def masses(v):
+        return sum(x if k == "mass_g" else masses(x) for k, x in v.items()) if isinstance(v, dict) else 0
+    f = pathlib.Path(__file__).resolve().parents[2] / "edwin_sim" / "gen3lite_camera.json"
+    return masses(json.loads(f.read_text(encoding="utf-8"))) / 1000
+
+
+CAMERA_KG = _camera_kg()
+
+
 # ---- settings are put back -------------------------------------------------------------------------------------------------------
 def test_settings_put_back(arm_on):
     with arm_on() as (s, arm):
         s.tool.tool_mass = 0.02
         arm.carry_camera()
         arm.table_zone()
-        assert s.tool.tool_mass == pytest.approx(0.165, abs=1e-3) and len(s.zones) == 1
+        assert s.tool.tool_mass == pytest.approx(0.02 + CAMERA_KG, abs=1e-3) and len(s.zones) == 1
     assert s.tool.tool_mass == pytest.approx(0.02) and not s.zones and s.sessions_closed == 1
 
 
@@ -302,7 +314,7 @@ def test_settings_after_a_crashed_run(arm_on, tmp_path, make_guards):
             a.connect()
             a.carry_camera()
             a.table_zone()
-            assert s.tool.tool_mass == pytest.approx(0.165, abs=1e-3) and len(s.zones) == 1
+            assert s.tool.tool_mass == pytest.approx(0.02 + CAMERA_KG, abs=1e-3) and len(s.zones) == 1
             a._undo = [] if dies else a._undo
             a.close()
         assert s.tool.tool_mass == pytest.approx(0.02) and not s.zones and not os.listdir(tmp_path)

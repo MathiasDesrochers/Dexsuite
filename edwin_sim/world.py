@@ -13,14 +13,22 @@ SUBSTEPS = 4       # 2.5 ms substeps: contacts stay stiff when a jaw squeezes a 
 TIMECONST = 0.005  # s, contact resolve time (MuJoCo's timeconst): 2 substeps, the stiffest Genesis allows
 NOSLIP = 0         # Genesis' experimental no-slip pass (0 = off)
 
+# The light (S5c). The four seats must be copies of each other, so the light is too: one lamp straight above, soft
+# (a strong even light with it), so the only shadows are right under things. A slanted lamp put a different shadow over
+# the board for each seat. The renderer takes at most 4 lights, and only those given here, before the build.
+LAMP_DIRS = ((0.0, 0.0, -1.0),)
+LAMP = 2.8
+AMBIENT = 0.55
+BACKGROUND = (0.90, 0.91, 0.93)
 
-def init_genesis(backend: str = "cpu", seed: int = 0):
+
+def init_genesis(backend: str = "cpu", seed: int = 0, precision: str = "32"):
     import genesis as gs
 
     if not _INIT["done"]:
         os.environ.pop("DISPLAY", None)
         gs.init(backend=gs.cpu if backend == "cpu" else gs.gpu, logging_level="warning", seed=seed,
-                precision="32", theme="dark")
+                precision=precision, theme="dark")
         _INIT["done"] = True
     return gs
 
@@ -29,16 +37,22 @@ class World:
     """A Genesis scene plus a step counter and the recording hooks."""
 
     def __init__(self, dt: float | None = None, substeps: int | None = None, backend: str = "cpu", seed: int = 0,
-                 timeconst: float | None = None, noslip: int | None = None):
+                 timeconst: float | None = None, noslip: int | None = None, precision: str = "32", **rigid):
+        """``precision`` (one for the whole process) and ``rigid`` (more of Genesis' RigidOptions): what a scene asks for
+        (``scenes.world_options``)."""
         import edwin_sim.world as _w
 
         dt = _w.DT if dt is None else dt
         substeps = _w.SUBSTEPS if substeps is None else substeps
         timeconst = _w.TIMECONST if timeconst is None else timeconst
         noslip = _w.NOSLIP if noslip is None else noslip
-        gs = init_genesis(backend, seed)
+        gs = init_genesis(backend, seed, precision)
+        if rigid.get("box_box_detection"):
+            from edwin_sim.boxbox import install
+
+            install()
         self.gs = gs
-        self.dt = dt
+        self.dt, self.timeconst = dt, timeconst
         self.scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=dt, substeps=substeps),
             rigid_options=gs.options.RigidOptions(
@@ -50,13 +64,14 @@ class World:
                 max_collision_pairs=400,
                 constraint_timeconst=timeconst,
                 noslip_iterations=noslip,
+                **rigid,
             ),
             vis_options=gs.options.VisOptions(
                 show_world_frame=False,
-                ambient_light=(0.35, 0.35, 0.35),
-                lights=[
-                    {"type": "directional", "dir": (-0.4, -0.3, -1.0), "color": (1.0, 1.0, 1.0), "intensity": 4.0},
-                ],
+                background_color=_w.BACKGROUND,
+                ambient_light=(_w.AMBIENT,) * 3,
+                lights=[{"type": "directional", "dir": d, "color": (1.0, 1.0, 1.0), "intensity": _w.LAMP}
+                        for d in _w.LAMP_DIRS],
                 shadow=True,
                 plane_reflection=False,
             ),

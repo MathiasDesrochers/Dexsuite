@@ -6,6 +6,8 @@ along -z, the moving jaw sits on +x and closes toward the fixed jaw on -x, the r
 
 from __future__ import annotations
 
+import heapq
+import itertools
 import math
 
 import numpy as np
@@ -134,9 +136,11 @@ class Arm:
     """
 
     n = 5              # joints, the gripper not counted
+    camera = False     # True: the D435i on its bracket is on the gripper (``so101_camera``)
 
-    def __init__(self, world, entity, arm_id: int, base_pos, base_yaw: float, home=None):
+    def __init__(self, world, entity, arm_id: int, base_pos, base_yaw: float, home=None, camera: bool = False):
         self.world = world
+        self.camera = bool(camera)
         self.ent = entity
         self.id = arm_id
         self.base_pos = np.asarray(base_pos, dtype=np.float64)
@@ -149,6 +153,14 @@ class Arm:
         self.target = self.home.copy()
         import edwin_sim.so101 as _s
         entity.set_dofs_force_range(np.array([-_s.GRIP_FORCE]), np.array([_s.GRIP_FORCE]), dofs_idx_local=[GRIP_DOF])
+
+    def model(self) -> str:
+        """The model file this arm plans with."""
+        if not self.camera:
+            return model_path()
+        from edwin_sim import so101_camera
+
+        return so101_camera.model_path()
 
     # ---------- state ----------
     def q(self) -> np.ndarray:
@@ -169,17 +181,18 @@ class Arm:
         return p[:2].astype(np.float64)
 
     # ---------- IK ----------
-    def ik(self, pos, yaw: float, local_point, init_q=None, tol_pos=1.5e-3, tol_rot=0.02, quat=None):
+    def ik(self, pos, yaw: float, local_point, init_q=None, tol_pos=1.5e-3, tol_rot=0.02, quat=None, near=False):
         """IK: ``local_point`` of the gripper at world ``pos``; fingers down with the closing axis at ``yaw``
         (or the world orientation ``quat``). Solved in MuJoCo on the same model, in this arm's base frame
         (``edwin_sim.mjik``: Genesis 0.4.3's IK corrupts other arms' state when several arms share a scene).
 
+        ``near``: only from ``init_q``, not from the other starting poses too.
         Returns (q (6,), ok, pos_err m, rot_err rad). The gripper dof of q is the current target.
         """
         from edwin_sim.mjik import SO101IK
 
         if getattr(self, "_mjik", None) is None:
-            self._mjik = SO101IK(model_path(), JOINTS, self.q_lo, self.q_hi)
+            self._mjik = SO101IK(self.model(), JOINTS, self.q_lo, self.q_hi)
         if quat is None:
             quat = quat_down(yaw)
         if init_q is None:
@@ -189,7 +202,8 @@ class Arm:
         pb = Rinv @ (np.asarray(pos, float) - self.base_pos)
         qb = quat_mul(np.array([math.cos(-self.base_yaw / 2), 0.0, 0.0, math.sin(-self.base_yaw / 2)]),
                       np.asarray(quat, float))
-        q5, pe, re = self._mjik.solve(pb, qb, np.asarray(local_point, float), list(self._seeds(init_q)))
+        q5, pe, re = self._mjik.solve(pb, qb, np.asarray(local_point, float),
+                                      [np.asarray(init_q, float)] if near else list(self._seeds(init_q)))
         qs = np.r_[q5, self.target[GRIP_DOF]]
         inside = bool(np.all(qs[:5] >= self.q_lo[:5] - 1e-3) and np.all(qs[:5] <= self.q_hi[:5] + 1e-3))
         ok = pe < tol_pos and re < tol_rot and inside
@@ -208,7 +222,7 @@ class Arm:
             table = (np.array([0.0, 0.0, -L.TABLE_THICK / 2]), np.array([L.TABLE_SIZE / 2, L.TABLE_SIZE / 2,
                                                                          L.TABLE_THICK / 2]))
             others = {a: L.arm_base_pose(a) for a in L.ARM_DIRS if a != self.id}
-            self._scene_check = SceneCheck(model_path(), JOINTS, self.base_pos, self.base_yaw, risers, table, others,
+            self._scene_check = SceneCheck(self.model(), JOINTS, self.base_pos, self.base_yaw, risers, table, others,
                                            self.home)
         return self._scene_check.hits(np.asarray(q, float))
 
@@ -257,7 +271,8 @@ class Arm:
         qs = []
         for i in range(1, n + 1):
             p = p_from + (p_to - p_from) * (i / n)
-            q, ok, pe, re = self.ik(p, yaw + dyaw * (i / n), local_point, init_q=q_prev, quat=quat)
+            # a line goes on from where the arm is; with the camera many more lines get tried, so no other start for them
+            q, ok, pe, re = self.ik(p, yaw + dyaw * (i / n), local_point, init_q=q_prev, quat=quat, near=self.camera)
             if not ok:
                 return None, f"IK failed at {np.round(p, 3).tolist()} (pos err {pe*1000:.1f} mm, rot err {re:.3f} rad)"
             if np.max(np.abs(q[:5] - q_prev[:5])) > 0.6:
@@ -323,6 +338,8 @@ class Arm:
     # Ready: grasp point 0.08 m in front of the pan axis, 0.18 m above the table (0.05 over the base). Measured on
     # the collision shapes: the whole arm stays within 0.140 m of its pan axis there (the neighbours' bodies start
     # at 0.151 m), and unfolding to it wrist-first stays within 0.197 m ahead (the opposite arm starts at 0.258).
+    # With the camera on, the gripper is half a turn round: the camera is on the outer side, over the board. The other
+    # way pushes it into the arm's own shoulder.
     READY_FWD = 0.08
     READY_UP = 0.18
 
@@ -333,7 +350,10 @@ class Arm:
             tgt = np.r_[pax + self.READY_FWD * f, self.base_pos[2] - 0.13 + self.READY_UP]
             seed = self.home.copy()
             seed[1:4] = [0.3, 0.5, 1.0]
-            q, ok, pe, re = self.ik(tgt, self.base_yaw + math.pi / 2, np.array([0.0, 0.0, -0.09]), init_q=seed)
+            yaw = self.base_yaw + math.pi / 2
+            if self.camera:
+                seed[4], yaw = -1.5, self.base_yaw - math.pi / 2
+            q, ok, pe, re = self.ik(tgt, yaw, np.array([0.0, 0.0, -0.09]), init_q=seed)
             q[0] = 0.0
             q[GRIP_DOF] = 0.0
             self._ready = q
@@ -347,7 +367,7 @@ class Arm:
         from edwin_sim.mjik import SO101IK
 
         if getattr(self, "_mjik", None) is None:
-            self._mjik = SO101IK(model_path(), JOINTS, self.q_lo, self.q_hi)
+            self._mjik = SO101IK(self.model(), JOINTS, self.q_lo, self.q_hi)
         p, R = self._mjik.fk(np.asarray(q, float)[:5], np.asarray(local_point, float))
         c, s_ = math.cos(self.base_yaw), math.sin(self.base_yaw)
         Rz = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
@@ -392,8 +412,82 @@ class Arm:
             self.move_q(self.ready_q(self.target[0]), speed=speed)
         self.move_q(self.ready_q(pan), speed=speed)
 
+    # Lowest height of the grasp point at (x, y) on the way back, beside not going below where it starts (the Connect
+    # Four rack: set by ``scenes.plan_disc_carry``).
+    over = None
+
+    def way_back(self, local_point, q_start=None):
+        """With the camera on: joint poses from ``q_start`` (just off the place, fingers down) to a ready pose, every one
+        clear of the fixed scene and of the arm itself; None if there is no such way.
+
+        The gripper mostly has to turn half round on the way, and the camera swings wide with it: into a neighbour's
+        shoulder if it turns beside one. So the straight joint move first, then the shortest way through a grid of poses
+        between the two: how far the arm is folded back, where the pan points, how far the gripper has turned."""
+        q0 = (self.target if q_start is None else np.asarray(q_start, float)).copy()
+        qr = self.ready_q(q0[0])
+        z0 = min(self.fk_world(q0, local_point)[0][2], self.fk_world(qr, local_point)[0][2]) - 0.002
+
+        def clear(q):
+            if self.hits(q):
+                return False
+            p = self.fk_world(q, local_point)[0]
+            return p[2] >= max(z0, (self.over(p[0], p[1]) if self.over else 0.0) - 1e-3)
+
+        def leg(qa, qb):
+            n = max(1, int(math.ceil(float(np.max(np.abs(qb[:5] - qa[:5]))) / 0.05)))
+            qs = [qa + (qb - qa) * (k / n) for k in range(1, n + 1)]
+            return qs if all(clear(q) for q in qs) else None
+
+        qs = leg(q0, qr)
+        if qs is not None:
+            return qs
+        FOLD, PAN, ROLL = 6, 6, 8          # steps of the grid
+
+        def pose(c):
+            f, p, r = c[0] / FOLD, c[1] / PAN, c[2] / ROLL
+            q = q0 + (qr - q0) * f
+            q[0], q[4], q[GRIP_DOF] = q0[0] * (1 - p), q0[4] + (qr[4] - q0[4]) * r, q0[GRIP_DOF]
+            return q
+
+        done, best, back, free = set(), {(0, 0, 0): 0.0}, {}, {}
+        heap = [(0.0, (0, 0, 0))]
+        while heap:
+            cost, c = heapq.heappop(heap)
+            if c in done:
+                continue
+            done.add(c)
+            if c[0] == FOLD and c[2] == ROLL:              # ready, turned to some pan: home from there is clear
+                way = [c]
+                while way[-1] in back:
+                    way.append(back[way[-1]])
+                qs = []
+                for a, b in zip(way[:0:-1], way[-2::-1]):
+                    qs += leg(pose(a), pose(b))
+                return qs
+            qc = pose(c)
+            for d in itertools.product((-1, 0, 1), repeat=3):
+                n = tuple(x + y for x, y in zip(c, d))
+                if n in done or not (0 <= n[0] <= FOLD and 0 <= n[1] <= PAN and 0 <= n[2] <= ROLL):
+                    continue
+                qn = pose(n)
+                if n not in free:
+                    free[n] = clear(qn)
+                if not free[n]:
+                    continue
+                new = cost + float(np.max(np.abs(qn[:5] - qc[:5]))) + 0.01
+                if new < best.get(n, 1e9) and leg(qc, qn) is not None:
+                    best[n], back[n] = new, c
+                    heapq.heappush(heap, (new, n))
+        return None
+
     def come_back(self, local_point, speed: float = 1.3):
         """From wherever the gripper is (fingers down) straight back to ready, then home."""
+        if self.camera:
+            qs = self.way_back(local_point)
+            if qs is not None:
+                self.follow(qs, 0.05 * len(qs), speed)
+                self.go_home(speed)
+                return
         qr = self.ready_q(self.target[0])
         p0 = self.fk_world(self.target, local_point)[0]
         p1, R1 = self.fk_world(qr, local_point)

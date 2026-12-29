@@ -78,7 +78,7 @@ def test_todays_prompts_are_unchanged():
     want = json.load(open(os.path.join(os.path.dirname(__file__), "golden_prompts.json")))
     got = golden_prompts.fingerprints(golden_prompts.SEEDS if FULL else (1,))
     want = {k: v for k, v in want.items() if FULL or k.endswith("/1")}
-    reach = make_game("connect4", {}, 0).legal_moves(1)
+    reach = make_game("connect4", {"arm_camera": False}, 0).legal_moves(1)
     if len(reach) != 5:            # the reach tables changed since (S1d: all 7 columns), so did Connect Four's prompts
         want, got = ({k: v for k, v in d.items() if not k.startswith("connect4/")} for d in (want, got))
     assert len(got) >= (120 if FULL else 40) and got == want

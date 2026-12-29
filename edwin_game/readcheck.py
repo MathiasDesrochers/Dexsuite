@@ -136,6 +136,7 @@ def run(name: str, conds: dict, settings: dict | bool, ctx, path: str, seed: int
                 rows[same] = row
                 for k in range(seed, seed + int(s["boards"])):
                     g = position(name, cond["settings"], k, s["moves"])
+                    g.tag = f"read/{cond['name']}/{k}"
                     show = getattr(ctx, "pictures", None)
                     view = build_view(g, arm, {**view_set, "hide": "none"},
                                       picture=show(g, arm, row["view"]) if show and row["view"].endswith("picture") else None)
@@ -149,7 +150,9 @@ def run(name: str, conds: dict, settings: dict | bool, ctx, path: str, seed: int
                         return list(rows.values())
                     got = score(q["truth"], said, bool(g.board.cols))
                     f.write(json.dumps({"type": "read", "seed": k, **{x: row[x] for x in ("condition", "arm", "agent", "view")},
-                                        "truth": q["truth"], "said": said, "score": got, "llm": llm}, default=str) + "\n")
+                                        "truth": q["truth"], "said": said, "score": got, "llm": llm,
+                                        **({"picture": getattr(show, "info", {}).get(view["picture"], view["picture"])}
+                                           if view["picture"] else {})}, default=str) + "\n")
                     row["boards"] += 1
                     for x in ("answered", "exact", "pieces", "right", "missed", "made_up"):
                         row[x] += int(got[x])

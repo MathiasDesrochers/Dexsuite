@@ -1,4 +1,6 @@
-# Not checked since the wrist cameras came off the arms (S1d): Jenga is parked, nothing was run on it.
+# Jenga needs bare arms, Table.build(scene, arm_camera=False). With the camera on its bracket (S14, tried once on each
+# tower) do_move refuses the push, 'no hook pose solves': in every push pose the bracket is in the next arm's riser.
+# Nothing here was run again since the first cameras came off (S1d).
 """Jenga with SO-101 grippers: take a block out (hook push from one end, grip and pull from the other), put it on top.
 
 Why this shape (S1b, measured in MuJoCo on the collision model, ``~/edwin-coord/scratch/s1b/probe*.py``):
@@ -64,13 +66,14 @@ class JengaCheck:
 
     TOWER_MARGIN = 0.001
 
-    def __init__(self, arm_id, boxes, margin=None):
+    def __init__(self, arm_id, boxes, margin=None, camera=False):
         import mujoco
 
-        from edwin_sim.mjik import SO101IK
+        from edwin_sim import so101_camera
+        from edwin_sim.mjik import SO101IK, own_camera
 
         self.mj = mujoco
-        path = so101.model_path()
+        path = so101_camera.model_path() if camera else so101.model_path()
         bp, by = L.arm_base_pose(arm_id)
         self.bp, self.by = np.asarray(bp, float), float(by)
         c, s = math.cos(-by), math.sin(-by)
@@ -124,6 +127,7 @@ class JengaCheck:
                 self.m.geom_margin[gi] = 0.004
             else:
                 self.label[gi] = None
+        self.cam = own_camera(self.m, self.label)
         self.grip_bid = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_BODY, "gripper")
         m0 = mujoco.MjModel.from_xml_path(path)
         names = [m0.joint(i).name for i in range(m0.njnt)]
@@ -136,7 +140,9 @@ class JengaCheck:
         for k, a in enumerate(self.qadr):
             d.qpos[a] = q6[k]
         self.mj.mj_fwdPosition(m, d)
-        out = set()
+        from edwin_sim.mjik import camera_on_self, too_far
+
+        out = camera_on_self(m, d, self.label, self.cam) if self.cam else set()
         for i in range(d.ncon):
             c = d.contact[i]
             g1, g2 = int(c.geom1), int(c.geom2)
@@ -144,7 +150,7 @@ class JengaCheck:
             if (l1 is None) == (l2 is None):
                 continue
             go, gr = (g1, g2) if l1 is not None else (g2, g1)
-            if self.label[go] == "table" and c.dist > -0.0005:
+            if self.label[go] == "table" and c.dist > -0.0005 or too_far(m, c, gr, go, self.cam):
                 continue
             out.add(f"{m.body(m.geom_bodyid[gr]).name} - {self.label[go]}")
         return sorted(out)
@@ -416,7 +422,7 @@ def plan_hook(t, arm_id, pid, d, want=PUSH_WANT, chk=None):
     p = t.pieces[pid]
     pos, _ = p.pose()
     l, w, h = p.size
-    chk = chk or JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)))
+    chk = chk or JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), camera=t.arms[arm_id].camera)
     pan = L.arm_pan_xy(arm_id)
     face = pos[:2] - d * l / 2
     floor = pos[2] - h / 2
@@ -511,7 +517,7 @@ def hook_push(t, arm_id, pid, d, want=PUSH_WANT):
     arm = t.arms[arm_id]
     p = t.pieces[pid]
     pos0, _ = p.pose()
-    chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)))
+    chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), camera=t.arms[arm_id].camera)
     plan, why = plan_hook(t, arm_id, pid, d, want, chk)
     if plan is None:
         return {"ok": False, "reason": f"arm {arm_id}: {why} (hook push of {pid})", "travel_m": 0.0}
@@ -574,7 +580,7 @@ def plan_pull(t, arm_id, pid, d, chk=None, extra=0.025):
     p = t.pieces[pid]
     pos, _ = p.pose()
     l, w, h = p.size
-    chk = chk or JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)))
+    chk = chk or JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), camera=t.arms[arm_id].camera)
     pan = L.arm_pan_xy(arm_id)
     # how far the block sticks out past the far face of the tower (its neighbours in the layer, or the layer's
     # place when it is alone)
@@ -681,7 +687,7 @@ def pull(t, arm_id, pid, d):
     arm = t.arms[arm_id]
     p = t.pieces[pid]
     l, w, h = p.size
-    chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), margin=PULL_MARGIN)
+    chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), camera=t.arms[arm_id].camera, margin=PULL_MARGIN)
     plan, why = None, ""
     for ex in (0.045, 0.025, 0.0):
         plan, w_ = plan_pull(t, arm_id, pid, d, chk, extra=ex)
@@ -776,7 +782,7 @@ def pull(t, arm_id, pid, d):
     scenes.unweld(t)
     arm.set_gripper(plan["qo"], 0.35, 0.2)
     stage("released")
-    _retreat(arm, JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), margin=0.004), plan["lp"], plan["quat"])
+    _retreat(arm, JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), camera=t.arms[arm_id].camera, margin=0.004), plan["lp"], plan["quat"])
     t.world.step(40)
     stage("home")
     pf, qf = p.pose()
@@ -887,7 +893,7 @@ def put_on_top(t, arm_id, pid, slot):
     place_z = tgt[2] + 0.0015
     top_now = max(t.pieces[q].pose()[0][2] for q in tower_blocks(t, (pid,))) + j["h"] / 2
     carry_z = max(place_z + 0.010, top_now + h / 2 + 0.006)
-    chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), margin=0.003)
+    chk = JengaCheck(arm_id, tower_boxes(t, exclude=(pid,)), camera=t.arms[arm_id].camera, margin=0.003)
     plan, why = None, "no grip of the block solves"
     yaws_t = [so101.wrap(psi + math.pi / 2), so101.wrap(psi - math.pi / 2)]
     for shift in (0.015, 0.0, 0.025, 0.03, -0.015):       # 0.03: about where the puller held it

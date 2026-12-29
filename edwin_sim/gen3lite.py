@@ -18,6 +18,7 @@ import tempfile
 
 import numpy as np
 
+from edwin_sim import meshes
 from edwin_sim.gen3lite_camera import camera_on_gripper
 
 JOINTS = [f"joint_{i}" for i in range(1, 7)]
@@ -54,15 +55,17 @@ def model_source() -> str:
 
 @functools.lru_cache(maxsize=16)
 def model_path(collar_rgb: tuple = (0.45, 0.45, 0.47)) -> str:
-    """DexSuite's Gen3 lite with the camera and its collar on the gripper as solid bodies, and Kinova's own torques and
-    ranges on the motors. Written once to the temp folder (its name carries what's in it); returns the file's path."""
+    """DexSuite's Gen3 lite with the camera and its collar on the gripper (simple shapes that collide, the real ones
+    drawn), and Kinova's own torques and ranges on the motors. Written once to the temp folder (its name carries what's
+    in it); returns the file's path."""
     import mujoco
 
     src = model_source()
     spec = mujoco.MjSpec.from_file(src)
     hand = next(b for b in spec.bodies if b.name == HAND)
     link = hand.add_body(name="camera_link")
-    for s in camera_on_gripper()["solids"]:
+    camera = camera_on_gripper()
+    for s in camera["solids"]:                            # what collides and weighs: simple shapes, never drawn
         g = link.add_geom(name=s["name"])
         if s["shape"] == "box":
             g.type, g.size = mujoco.mjtGeom.mjGEOM_BOX, list(np.asarray(s["size"]) / 2)
@@ -71,10 +74,14 @@ def model_path(collar_rgb: tuple = (0.45, 0.45, 0.47)) -> str:
         g.pos, g.quat = list(s["pos"]), list(mat_to_quat(s["R"]))
         g.mass = max(float(s["mass"]), 1e-3)
         g.contype, g.conaffinity, g.group = 1, 1, 3
-        g.rgba = [0.12, 0.12, 0.13, 1.0] if s["name"] == "camera" else [*collar_rgb, 1.0]
-        v = link.add_geom(name=s["name"] + " seen")       # Genesis draws only the shapes that don't collide
-        v.type, v.size, v.pos, v.quat, v.rgba = g.type, g.size, g.pos, g.quat, g.rgba
-        v.mass, v.contype, v.conaffinity, v.group = 0.0, 0, 0, 2
+    # what is drawn instead (Genesis draws only the shapes that don't collide): the real collar, in the arm's or team's
+    # colour, and a D435i whose colour lens is at the camera file's lens
+    lens = camera["T"]
+    meshes.draw(spec, link, meshes.COLLAR, tint=collar_rgb)
+    meshes.draw(spec, link, meshes.D435I, lens[:3, 3] - lens[:3, :3] @ meshes.LENS, lens[:3, :3])
+    for g in spec.geoms:            # the navy fingertips: Genesis drew some navy and some grey, differently on each arm
+        if g.rgba[2] > 0.5 and g.rgba[0] < 0.05:
+            g.rgba = [0.5, 0.5, 0.5, 1.0]
     rng = {j.name: list(j.range) for j in spec.joints}
     for a in spec.actuators:
         j = a.target
