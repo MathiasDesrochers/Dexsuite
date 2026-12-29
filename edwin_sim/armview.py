@@ -40,6 +40,7 @@ PIECE_SHARE, PIECE_PX, PLACE_SHARE = 0.30, 200, 0.50
 FACE_SHARE = 0.50                                # a Jenga block is seen when at least this much of one of its faces shows
 DEPTH_TOL = 0.004                                # m
 CLEAR = 0.99                                     # alpha under this: see-through
+OPEN_EVERY, CLOSE_STEPS = 5, 60                  # steps of 10 ms: how often the way is tested, how long closing may take
 
 # Where the camera sits on each robot: the gripper's link, and the turn from the camera file's axes (z toward the
 # fingertips, y along the fingers' opening, x out of a broad side) to that link's own.
@@ -238,8 +239,8 @@ class Views:
         return out
 
     def _ways(self, arm: int, q):
-        """The Gen3 lite's way to its look pose and back, timed inside Kinova's limits: (there, back). It goes around
-        the pieces and the other arms."""
+        """The Gen3 lite's way to its look pose and back, timed inside Kinova's limits, around the pieces and the other
+        arms: (there, back, the step at which the fingers open)."""
         from edwin_sim.moves_gen3 import around
 
         a, pl = self.t.arms[arm], self.t.arms[arm].planner
@@ -260,10 +261,13 @@ class Views:
         a = self.t.arms[arm]
         q, t0 = self.look_q(arm), self.t.world.t
         if drive and self.robot != "so_101":
-            there, back = self._ways(arm, q)
+            there, back, open_at = self._ways(arm, q)
             for tr, shoot in ((there, True), (back, False)):
-                a.grip(GRIP_OPEN if shoot else GRIP_CLOSED, wait=False)
-                ok, why = a.run(tr)
+                if shoot:
+                    ok, why = self._run_opening(a, tr, open_at)
+                else:
+                    a.grip(GRIP_CLOSED, wait=False)
+                    ok, why = a.run(tr)
                 if not ok:
                     raise RuntimeError(f"arm {arm} on its way {'to' if shoot else 'back from'} its look pose: {why}")
                 if shoot:
@@ -291,6 +295,29 @@ class Views:
         shot.seconds = round((self.t.world.t - t0) * self.t.world.dt, 2)
         self._last[arm] = (self._stamp(), shot)
         return shot
+
+    def _run_opening(self, a, tr, open_at: int):
+        """The arm plays ``tr`` and opens its fingers from step ``open_at`` on, while it moves. They are wide open when
+        this returns: (ok, why)."""
+        from edwin_sim.gen3lite import GRIP_OPEN
+
+        rec, n = self.t.world.recorders, [0]
+
+        def fingers(_):
+            n[0] += 1
+            if n[0] == max(1, open_at):
+                a.grip(GRIP_OPEN, wait=False)
+
+        rec.append(fingers)
+        try:
+            ok, why = a.run(tr)
+        finally:
+            rec.remove(fingers)
+        for _ in range(100):
+            if not ok or a.grip_angle() > GRIP_OPEN - 0.03:
+                return ok, why
+            self.t.world.step()
+        return False, f"its fingers stopped at {a.grip_angle():.2f} of {GRIP_OPEN}"
 
     def _stamp(self):
         return self.t.world.t, tuple(np.round(np.concatenate([p.pose()[0] for p in self.t.pieces.values()]), 4))
@@ -428,23 +455,33 @@ class Views:
 
 
 def look_trip(pl, home, q):
-    """((there, back) timed, why not): from home to a look pose and back with the fingers wide open. They open and close
-    on the way, so the way must be free with them closed too. ``pl``: the arm's planner, its pieces set."""
+    """((there, back, open_at), why not): from home to a look pose and back, timed, and the step of ``there`` at which the
+    fingers open. An arm leaves home with them closed (open, one would touch its own upper arm), opens them on the way,
+    as soon as nothing is near any more, and closes them as it leaves. ``pl``: the arm's planner, its pieces set."""
     from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN
 
-    path, why = pl.connect(home, q, GRIP_OPEN)
+    opening = np.linspace(GRIP_CLOSED, GRIP_OPEN, 5)[1:]
+    tight = lambda v: next((h for h in (pl.hits(v, g) for g in opening) if h), None)
+    hit = tight(q)
+    if hit:
+        return None, "the fingers can't open there: " + "; ".join(hit)
+    path, why = pl.connect(home, q, GRIP_CLOSED)
     if path is None:
         return None, why
     out = []
     for p in (path, path[::-1]):
-        tr, why = pl.timed([p], GRIP_OPEN)
+        tr, why = pl.timed([p], GRIP_CLOSED)
         if tr is None:
             return None, why
-        hit = next((h for h in (pl.hits(v, GRIP_CLOSED) for v in tr.q[::3]) if h), None)
-        if hit:
-            return None, "with the fingers closed: " + "; ".join(hit)
         out.append(tr)
-    return out, ""
+    there, back = out
+    k = len(there.q) - 1
+    while k >= OPEN_EVERY and not tight(there.q[k - OPEN_EVERY]):
+        k -= OPEN_EVERY
+    hit = next((h for h in map(tight, back.q[:CLOSE_STEPS:OPEN_EVERY]) if h), None)
+    if hit:
+        return None, "no room to close the fingers: " + "; ".join(hit)
+    return (there, back, k), ""
 
 
 def slots_of(t, arm: int) -> dict:

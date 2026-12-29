@@ -12,7 +12,8 @@ A pose counts when, from each of the four seats:
   camera is right beside them: closed, they'd be in front of the board);
 - the joints stay 5 deg inside Kinova's limits, and joint 5 within 115 deg: the collar's own rule, so that the camera,
   its plug and its cable stay 20 mm off the arm whatever the other joints do (gen3lite-d435i-collar);
-- nothing is touched, and there is a way there from home and back, the fingers open or closed;
+- nothing is touched, and there is a way there from home and back, with room for the fingers to open before the picture
+  and to close after it;
 - the view is from the arm's own side: at most 65 deg steep (90 = straight down), from the board's centre. Steeper, the
   board is a little bigger in the picture (11 % wider at best), but it's nearly the view from above, turned: the pieces
   show only their tops and the arm's own shadow falls on the board.
@@ -38,7 +39,7 @@ import numpy as np
 
 from edwin_sim import lookpose as P
 from edwin_sim.armview import LOOK_FILE, hull_area, look_trip
-from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN, rotz
+from edwin_sim.gen3lite import GRIP_OPEN, rotz
 
 KEEP = 0.97                        # of each half side of the picture
 NEAR = 0.90                        # as good as the best: at least this share of its board size
@@ -172,10 +173,6 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, joint5=JOINT5, say=print):
         pl.hold(None)
         pl.set_pieces(solids(t))
     home = np.asarray(L.HOME_Q, float)
-    for a, pl in plans.items():
-        for g in (GRIP_CLOSED, GRIP_OPEN):
-            if pl.hits(home, g):
-                say(f"arm {a} at home, driven finger at {g}: {pl.hits(home, g)}")
     cs = candidates(seats, L.D_ARM, grid, pitch_step, steep, tower_of(t))
     n_own = min(len(s[2]) for s in seats.values())
     say(f"{len(cs)} camera places hold the board, {sum(c[0] == n_own for c in cs)} with all {n_own} own pieces "
