@@ -1,25 +1,27 @@
 # edwin_game
 
 LLM and scripted agents playing the sim's board games: the layer above `edwin_sim.do_move`. Games run in plain
-Python (thousands a second) and any logged game replays on the SO-101 arms unchanged.
+Python (thousands a second) and any logged game replays on the simulated arms unchanged: four Kinova Gen3 lite, or four
+SO-101. Where to start, and what else is in this branch: [`EDWIN.md`](../EDWIN.md).
 
 Rules, turns, teams, what each agent sees and which model plays are **settings** in a config file: the rules here
 are placeholders for a pilot, and Edwin's answers change the settings, not the code.
 
-Run everything from the worktree root with the agents worktree first on the path; on math-desktop:
-`~/edwin-coord/py_agents.sh -m <module> ...` (it keeps ROS out and sets `PYTHONPATH` to `~/edwin-coord/wt/agents`),
-always through the launcher below.
+Run everything from the repo's root, with it first on the path. On our two machines each worktree has its own Python,
+`~/edwin-coord/py_<worktree>.sh -m <module> ...` (it keeps ROS out and sets `PYTHONPATH`): `py_main.sh` for `edwin/main` on
+abu. Always through the launcher below.
 
-## On math-desktop: always through the launcher
+## On math-desktop and abu: always through the launcher
 
 ```
-~/edwin-coord/run.sh ~/edwin-coord/py_agents.sh -m pytest edwin_game/tests -q
+~/edwin-coord/run.sh ~/edwin-coord/py_main.sh -m pytest edwin_game/tests -q
 ```
 
-`~/edwin-coord/run.sh` is a copy of `edwin_game/scripts/md_run.sh` (change it there, then copy it). The machine has
+`~/edwin-coord/run.sh` is a copy of `edwin_game/scripts/md_run.sh` (change it there, then copy it). math-desktop has
 30 GB of RAM and no swap, so a job that grows freezes it for hours, and PTL-BlindGrasp's jobs go first. The launcher:
 - **refuses** (nothing starts) while a BlindGrasp job runs or its `gpu.lock` is held (exit 70), under 12 GB of memory
-  available (71), under 8 GB of disk free (72), or beside another run of ours (73);
+  available (71), under 8 GB of disk free (72), or when all our slots are taken (73: 2 slots on
+  math-desktop, 5 on abu);
 - **caps** the job at 6 GB with no swap: over it, the kernel kills our job alone (137);
 - **gives way**: every 30 s it looks again and stops our job if a BlindGrasp job has appeared (75);
 - stops the job after 30 minutes (124); prints the peak memory; writes the memory curve to
@@ -53,7 +55,7 @@ a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`
 | `picread.py`, `picturecheck.py` | The board read back from a picture's colours; the checks of the pictures on finished runs |
 | `dryrun.py` | `--dry-run`: the real client over a stand-in line. Nothing is sent; tokens and price are estimated |
 | `page.py` | One page with the whole message (system, text, picture) of the four view kinds on the four boards |
-| `scripts/md_run.sh` | The launcher for math-desktop (above) |
+| `scripts/md_run.sh` | The launcher for math-desktop and abu (above) |
 | `configs/` | The configs of S2's checks: scripted (`*_scripted.yaml`) and the paid smoke (`haiku_*.yaml`) |
 | `tests/` | `python -m pytest edwin_game/tests -q` |
 
