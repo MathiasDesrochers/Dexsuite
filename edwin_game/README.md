@@ -31,8 +31,9 @@ abu. Always through the launcher below.
 **Beside a training, on abu only** (its file `~/edwin-coord/beside` allows it; math-desktop has too little memory):
 `EDWIN_BESIDE=1 ~/edwin-coord/run.sh <command>` runs while a BlindGrasp training is on, and stays small: one of ours at
 a time, 4 GB of memory, 20 minutes, two of the processor's cores. It starts only with 24 GB of memory available and 4 GB
-of the graphics card free (71, 74), and stops itself when less than 16 GB or 2 GB are left (76). Measured on 28 Dec: a
-`viewcheck` of Connect Four, 88 s, took 2.2 GB of memory and 0.8 GB of the card.
+of the graphics card free (71, 74), and stops itself when less than 16 GB or 2 GB are left (76). `rm ~/edwin-coord/beside`
+stops ours within seconds and keeps it off. Measured on 28 Dec: a `viewcheck` of Connect Four, 88 s, took 2.2 GB of memory
+and 0.8 GB of the card.
 
 `EDWIN_MAX_MIN`, `EDWIN_MEM_CAP_MB`, `EDWIN_MIN_MEM_GB`, `EDWIN_MIN_DISK_GB` and `EDWIN_POLL_S` can only make it
 stricter. BlindGrasp's always-on demo page (`blindgrasp-page.service`) and idle shells don't count as jobs. To wait for

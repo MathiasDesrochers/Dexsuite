@@ -28,6 +28,7 @@
 # both projects at once there, "but whats out for RAM". A BlindGrasp job then neither refuses nor stops ours, but ours
 # stays small: one of ours at a time, 4 GB of memory, 20 minutes, two of the processor's cores. It starts only with 24 GB
 # of memory available and 4 GB of the graphics card free, and it's stopped as soon as under 16 GB or 2 GB are left.
+# To stop ours and keep it off:  rm ~/edwin-coord/beside
 # Settings, which can only make it stricter: EDWIN_MAX_MIN (30), EDWIN_MEM_CAP_MB (6144), EDWIN_MIN_MEM_GB (12),
 # EDWIN_MIN_DISK_GB (8), EDWIN_POLL_S (30), EDWIN_SLOTS (the machine's), EDWIN_ALSO_YIELD_TO (one more folder treated like ~/blindgrasp, for tests);
 # beside a training: EDWIN_MIN_CARD_MB (4000), EDWIN_KEEP_CARD_MB (2000), EDWIN_KEEP_MEM_GB (16).
@@ -180,6 +181,7 @@ while kill -0 "$job" 2>/dev/null; do
     next_look=$(( now + POLL ))
     if [ "$BESIDE" = 1 ]; then
       found=""; m=$(mem_left); c=$(card_left)
+      [ -e "$E/beside" ] || { why=room; say "$E/beside is gone: stopping ours"; stop_job; break; }
       if [ "${m:-0}" -lt "$KEEPMEM" ] || [ "${c:-0}" -lt "$KEEPCARD" ]; then
         why=room; say "${m:-?} GB of memory and ${c:-?} MB of the card left (keeps $KEEPMEM and $KEEPCARD): stopping ours"; stop_job; break; fi
     else
