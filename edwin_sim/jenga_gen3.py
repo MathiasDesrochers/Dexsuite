@@ -9,7 +9,7 @@ The game's real blocks, 75 x 25 x 15 mm, 18 layers, straight on the table, the t
   drawn out along the block's own axis; the same grip lays it flat on the table.
 - **Put on top**: the block is gripped by its two ENDS (75 mm; the gripper opens to 108), so the fingers stay outside the
   tower and a block goes between two others too.
-- **Feel**: during the push and the pull the arm looks at the other blocks; if one moves more than ``FEEL_TOL`` the block
+- **Feel**: during the push and the pull the arm looks at the other blocks; if one moves more than ``FEEL_PUSH`` or ``FEEL_TOL`` the block
   is tight: the arm stops, backs off, and the block stays where it is.
 
 Most layers have one block a little shorter than its neighbours, so a loose one: which, and how much, comes from the scene's
@@ -53,10 +53,11 @@ TIP_UP = 0.0025        # m: the pads' lowest corner above the block's underside,
 OFF_FACE = 0.0032      # m: the pads off the tower's face
 CLEAR = 0.014          # m: pulled until its inner end is this far out of the tower
 V_PUSH, V_PULL = 0.030, 0.040        # m/s
-FEEL_TOL = 0.003       # m: another block moving more than this during a push or a pull: tight
+FEEL_PUSH = 0.001      # m: another block moving more than this during a push: tight (behind a loose one they move 0.05 mm)
+FEEL_TOL = 0.003       # m: the same during a pull, where the grip itself nudges the tower a little
 FALL_TOL = 0.020       # m: another block moved more than this: the tower fell (partly)
 TOP_GAP = 0.001        # m between two blocks laid side by side on top
-STOP_S = 0.15          # s to come to rest when the feel says stop
+STOP_S = 0.15          # s to come to rest when a path is stopped; a finger behind a tight block stops in half of it
 BACK = 0.060           # m: the hand comes in, and leaves, along its own fingers
 
 
@@ -606,7 +607,7 @@ class Eye:
         return float(m[i]), self.ids[i]
 
 
-def drive(arm, traj: Traj, look=None, every=5, settle=0.1):
+def drive(arm, traj: Traj, look=None, every=5, settle=0.1, stop_s=STOP_S):
     """Play a timed path; ``look()``, every few steps, may give a reason to stop: the arm then slows down on its path
     and rests there. Returns (how much of the path was done, 0 to 1, why it stopped or '')."""
     from edwin_sim.gen3lite_arm import LAG
@@ -618,7 +619,7 @@ def drive(arm, traj: Traj, look=None, every=5, settle=0.1):
     s, rate, k, why = 0.0, 1.0, 0, ""
     while s < T - 1e-9:
         if why:
-            rate -= dt / STOP_S
+            rate -= dt / stop_s
             if rate <= 0:
                 break
         s = min(s + rate * dt, T)
@@ -674,7 +675,7 @@ def plan_out(t, arm_id, pid, who, depths=DEPTHS):
     return None, None, why
 
 
-def do_push(t, arm_id, pid, mv: Push, tol=FEEL_TOL):
+def do_push(t, arm_id, pid, mv: Push, tol=FEEL_PUSH):
     """One finger pushes ``pid`` along its axis, away from the arm, then the arm goes home."""
     pl, arm = planner(t, arm_id), t.arms[arm_id]
     b0 = blocks_now(t)[pid]
@@ -695,7 +696,7 @@ def do_push(t, arm_id, pid, mv: Push, tol=FEEL_TOL):
         arm.go_home()
         return {"ok": False, "reason": f"arm {arm_id} going to {pid}: {why}", "moved": True}
     arm.grip(mv.g, 0.6)
-    done, why = drive(arm, mv.push, look)
+    done, why = drive(arm, mv.push, look, every=2, stop_s=STOP_S / 2)
     m_push, _ = eye.moved()
     back_along(arm, pl, mv.push, done)
     arm.grip(G.GRIP_CLOSED, 0.6, settle=0.05)
