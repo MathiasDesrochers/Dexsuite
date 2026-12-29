@@ -152,7 +152,7 @@ def main():
 
     from edwin_sim.armview import Views
     from edwin_sim.scene import Table
-    from edwin_sim.viewcheck import put, random_board
+    from edwin_sim.viewcheck import put, put_tower, random_board, random_tower
 
     v, note = Views(), a.note
     if a.log:
@@ -161,8 +161,13 @@ def main():
         t = Table.build(scene, before_build=v.before_build, **config)
     else:
         t = Table.build(a.scene, robot=a.robot, before_build=v.before_build, **json.loads(a.config))
-        board = json.loads(a.board) if a.board else random_board(t, a.seed)
-    put(t, board)
+        board = json.loads(a.board) if a.board else {} if "jenga" in t.config else random_board(t, a.seed)
+    if "jenga" in t.config:
+        _, moved = random_tower(t.config["jenga"], a.seed)
+        put_tower(t, moved)
+        note = note or f"A tower after {len(moved)} moves."
+    else:
+        put(t, board)
     im = sheet(v, note=note)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     im.save(a.out)

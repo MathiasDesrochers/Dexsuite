@@ -19,7 +19,7 @@ TIP_GAP = 0.004        # m: the fingertips stop this far above the table
 SIDE_GAP = 0.006       # m: the fingers open this much wider than the piece, each side
 LIFT = 0.060           # m: a piece travels with its underside this high, over the others (cubes are 0.040)
 DROP = 0.0015          # m: let go this high above its resting height
-OVER_RACK = 0.005      # m: the fingertips stop this far above the rack (its planner keeps 4 mm)
+OVER_RACK = 0.008      # m: the fingertips stop this far above the rack (the planner keeps 4 mm, and opening lowers them)
 HANG = 0.002           # m: the fingertips stop this far above a disc's middle: its lower half hangs free
 SLOW = (0.035, 0.10)   # the hand no faster than 0.10 m/s in the last 35 mm to and from a piece
 PLACE_TOL = 0.005
@@ -99,9 +99,10 @@ def _raised_carry(pl: Planner, qa, qb, g, rises=(0.0, 0.05, 0.10, 0.18)):
 
 
 def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target, place_yaws, above_place=LIFT,
-         q_start=None, tries=24) -> tuple:
+         q_start=None, tries=24, stand=()) -> tuple:
     """The whole move of ``piece`` (its pose now) to ``target`` (its middle's place, world), the hand at one of
-    ``place_yaws`` there. ``others``: every other piece. ``above_place``: how far over the target it arrives.
+    ``place_yaws`` there. ``others``: every other piece. ``above_place``: how far over the target it arrives. ``stand``:
+    the fixed parts the piece leans on now (a disc's two blocks): it may touch those as it leaves.
     Returns (Plan or None, why)."""
     home = pl.home if q_start is None else np.asarray(q_start, float)
     up = np.array([0.0, 0.0, grasp.up])
@@ -159,7 +160,7 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
         n += 1
         pl.set_pieces(others)
         pl.hold(held)
-        lift, w = pl.line(downs[i][-1], p_pick + [0, 0, LIFT], Rp, grasp.g_hold)
+        lift, w = pl.line(downs[i][-1], p_pick + [0, 0, LIFT], Rp, grasp.g_hold, skip=stand)
         if lift is None:
             fail("lifting: " + w)
             continue
@@ -167,7 +168,7 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
         if way is None:
             fail("carrying: " + w)
             continue
-        carry, w = pl.timed([lift, way, lands[(i, j)]], grasp.g_hold, slow=SLOW)
+        carry, w = pl.timed([lift, way, lands[(i, j)]], grasp.g_hold, skip=stand, slow=SLOW)
         if carry is None:
             fail("carrying: " + w)
             continue
@@ -228,7 +229,7 @@ def paper(t, arm_id, src, dst, planner=None, crowded=False):
         others = {f"the piece on {k}": resting(t, k) for k, p in t.places.items()
                   if k not in (src, dst) and p.kind != "column"}
     grasp, goal, yaws, over = spec(t, pid, dst, piece)
-    mv, why = plan(planner or t.arms[arm_id].planner, pid, piece, others, grasp, goal, yaws, over)
+    mv, why = plan(planner or t.arms[arm_id].planner, pid, piece, others, grasp, goal, yaws, over, stand=stand_of(t, src))
     return (mv.seconds, "") if mv else (None, why)
 
 
@@ -275,6 +276,11 @@ def around(t, pid) -> dict:
     return {k: solid_of(p) for k, p in t.pieces.items() if k != pid}
 
 
+def stand_of(t, place) -> tuple:
+    """The fixed parts a piece on ``place`` leans on."""
+    return tuple(k for k in t.solids if k.startswith(f"a chock of {place} "))
+
+
 def spec(t, pid, target, piece: Solid):
     """(grasp, the piece's middle at its place, hand yaws there, how far above it arrives) for a cube or a disc."""
     p, pl = t.pieces[pid], t.places[target]
@@ -306,7 +312,8 @@ def run_move(t, arm_id, pid, target):
         return move_block(t, arm_id, pid, target)
     piece = solid_of(p)
     grasp, goal, yaws, over = spec(t, pid, target, piece)
-    mv, why = plan(arm.planner, pid, piece, around(t, pid), grasp, goal, yaws, over, q_start=arm.target)
+    mv, why = plan(arm.planner, pid, piece, around(t, pid), grasp, goal, yaws, over, q_start=arm.target,
+                   stand=stand_of(t, t.piece_place(pid)))
     if mv is None:
         return {"ok": False, "reason": f"arm {arm_id}: {pid} to {target}: {why}; refused before moving", "moved": False}
     before = {a: x.q() for a, x in t.arms.items()}

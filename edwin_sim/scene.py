@@ -87,7 +87,8 @@ class Table:
 
         t = cls(name, config)
         L, so = t.L, t.robot == "so_101"
-        t.world = World(seed=seed)
+        t.seed = seed
+        t.world = World(seed=seed, **scenes.world_options(name, config))
         gs = t.world.gs
         sc = t.world.scene
         # table and risers

@@ -8,8 +8,11 @@ every piece, the table, the rack, the arm's own body). ``viewcheck`` then checks
 
 A pose counts when, from each of the four seats:
 - the whole board is in the picture (every place with a piece on it; the rack's 8 corners), 3 % of each half side free;
-- every piece of the arm's own supply is in it, and nothing of the arm hides any of this;
-- the joints stay 5 deg inside Kinova's limits, nothing is touched, and there is a way there from home;
+- every piece of the arm's own supply is in it, and nothing of the arm hides any of this, its fingers wide open (the
+  camera is right beside them: closed, they'd be in front of the board);
+- the joints stay 5 deg inside Kinova's limits, and joint 5 within 115 deg: the collar's own rule, so that the camera,
+  its plug and its cable stay 20 mm off the arm whatever the other joints do (gen3lite-d435i-collar);
+- nothing is touched, and there is a way there from home and back, the fingers open or closed;
 - the view is from the arm's own side: at most 65 deg steep (90 = straight down), from the board's centre. Steeper, the
   board is a little bigger in the picture (11 % wider at best), but it's nearly the view from above, turned: the pieces
   show only their tops and the arm's own shadow falls on the board.
@@ -34,13 +37,14 @@ import time
 import numpy as np
 
 from edwin_sim import lookpose as P
-from edwin_sim.armview import LOOK_FILE, hull_area
-from edwin_sim.gen3lite import GRIP_CLOSED, rotz
+from edwin_sim.armview import LOOK_FILE, hull_area, look_trip
+from edwin_sim.gen3lite import GRIP_OPEN, rotz
 
 KEEP = 0.97                        # of each half side of the picture
 NEAR = 0.90                        # as good as the best: at least this share of its board size
 ENOUGH = 60                        # poses worked out before choosing
 STEEP = 65.0                       # deg, at most
+JOINT5 = 115.0                     # deg, at most, either way
 MORE_LAYERS = 3                    # Jenga: room above the tower
 OVER_TOP = 20.0                    # deg, Jenga: the camera above the top layer's far edge, at least
 
@@ -145,7 +149,7 @@ def candidates(seats, D, grid, pitch_step, steep=STEEP, tower=None):
     return sorted(out, key=lambda c: (-c[0], -c[1]))
 
 
-def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, say=print):
+def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, joint5=JOINT5, say=print):
     from edwin_sim.gen3lite_arm import table_solid
     from edwin_sim.gen3lite_plan import Planner
 
@@ -168,11 +172,13 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, say=print):
             break
         R, lens = P.camera_axes(p, flip), np.array([x, 0.0, z])
         for q in sorted(arm.solve(lens, R), key=P.strain):
-            bad = "" if not (arm.touching(q) - arm.always) else "touches itself"
+            arm.fingers(GRIP_OPEN)
+            bad = "touches itself" if arm.touching(q) - arm.always else ""
+            if abs(math.degrees(q[4])) > joint5:
+                bad = f"joint 5 past {joint5:g} deg"
             for a, pl in plans.items() if not bad else ():
-                h = pl.hits(q, GRIP_CLOSED)
+                h = pl.hits(q, GRIP_OPEN)
                 bad = bad or "; ".join(h)
-            arm.fingers("closed")
             for s in seats.values() if not bad else ():
                 pts = np.concatenate([s[0]] + [v for v in s[2].values() if P.in_picture(R, lens, v, KEEP).all()])
                 if arm.hidden(q, lens, pts).any():
@@ -180,10 +186,11 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, say=print):
             if bad:
                 why[bad] = why.get(bad, 0) + 1
                 continue
-            go = [_way(pl, home, q) for pl in plans.values()]
-            if any(g is None for g in go):
+            trips = [look_trip(pl, home, q)[0] for pl in plans.values()]
+            if any(g is None for g in trips):
                 why["no way there"] = why.get("no way there", 0) + 1
                 continue
+            go = [there.duration for there, _ in trips]
             slots = {a: sum(bool(P.in_picture(R, lens, v, KEEP).all()) for v in s[3].values()) for a, s in seats.items()}
             good.append({"q": [round(float(v), 4) for v in q], "q_deg": [round(math.degrees(v), 1) for v in q],
                          "own_pieces_seen": n, "own_pieces": n_own, "own_empty_slots_seen": slots,
@@ -200,15 +207,6 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, say=print):
     return dict(pick, best_share=best, poses=len(good)), why
 
 
-def _way(pl, home, q):
-    """Seconds from home to ``q``, or None."""
-    path, _ = pl.connect(home, q, GRIP_CLOSED)
-    if path is None:
-        return None
-    tr, _ = pl.timed([path], GRIP_CLOSED)
-    return None if tr is None else tr.duration
-
-
 def main():
     from edwin_game.board import _stand_in
 
@@ -218,12 +216,13 @@ def main():
     ap.add_argument("--grid", type=float, default=0.02)
     ap.add_argument("--pitch", type=float, default=2.5)
     ap.add_argument("--steep", type=float, default=STEEP)
+    ap.add_argument("--joint5", type=float, default=JOINT5)
     ap.add_argument("--out")
     ap.add_argument("--write", action="store_true", help="put the pose in look_poses.json")
     a = ap.parse_args()
     blocks = {"block_seed": 0} if a.scene.startswith("jenga") else {}
     t = _stand_in(a.scene, json.dumps({"robot": "gen3_lite", **blocks, **json.loads(a.config)}, sort_keys=True))
-    best, why = find(t, a.grid, a.pitch, a.steep, say=lambda s: print(s, flush=True))
+    best, why = find(t, a.grid, a.pitch, a.steep, a.joint5, say=lambda s: print(s, flush=True))
     out = {"scene": a.scene, "base_mm": round(1000 * t.L.D_ARM), "pose": best, "refused": why}
     print(json.dumps(out, indent=1))
     if a.out:

@@ -254,9 +254,9 @@ def arm_spots(view: str, size: tuple[int, int], fov_deg: float = 40.0) -> dict:
 
 class Painter:
     def __init__(self, width: int, height: int, colors: dict, spots: dict, title: str, subtitle: str, speed: float,
-                 grid: tuple[int, int] | None = None, plans: list | None = None, blind: bool = False):
+                 grid: tuple[int, int] | None = None, plans: list | None = None, blind: bool = False, blocked=()):
         self.w, self.h, self.colors, self.spots = width, height, colors, spots
-        self.grid, self.plans, self.blind = grid, plans or [], blind
+        self.grid, self.plans, self.blind, self.blocked = grid, plans or [], blind, set(blocked)
         self.k = width / 1280.0
         self.panel = int(math.ceil(PANEL_H * self.k / 8.0)) * 8
         self.title, self.subtitle = title, subtitle
@@ -301,6 +301,14 @@ class Painter:
             d.text((pad, y0 + (142 + 34 * i) * k), part, font=self.f["line"], fill=(215, 222, 235))
         return np.asarray(img)
 
+    def cross(self, d, place: str, x: float, y: float, cell: float):
+        """A blocked cell of the flat board: black, crossed out."""
+        if place in self.blocked:
+            d.rectangle([x + 1, y + 1, x + cell - 1, y + cell - 1], fill=(20, 21, 25))
+            m = cell * 0.3
+            for a, b in (((m, m), (cell - m, cell - m)), ((m, cell - m), (cell - m, m))):
+                d.line([x + a[0], y + a[1], x + b[0], y + b[1]], fill=(120, 125, 135), width=max(2, int(cell * 0.04)))
+
     def draw_board(self, d, board: dict) -> int:
         """The flat board at the panel's right. Returns its left edge."""
         k = self.k
@@ -315,6 +323,7 @@ class Painter:
                 box = [x + 1, y + 1, x + cell - 1, y + cell - 1]
                 d.rectangle(box, fill=(44, 48, 58))
                 place = f"{chr(ord('A') + r)}{c + 1}"
+                self.cross(d, place, x, y, cell)
                 in_plans = [i for i, p in enumerate(self.plans) if place in p]
                 for i in in_plans:                   # the candidate shapes: a mark per shape
                     dx = x + cell * (0.2 if i == 0 else 0.62)
@@ -420,6 +429,7 @@ class FilmPainter(Painter):
             for r in range(rows):
                 x, y = ox + c * cell, y0 + (rows - 1 - r) * cell
                 d.rectangle([x + 1, y + 1, x + cell - 1, y + cell - 1], fill=(44, 48, 58))
+                self.cross(d, f"{chr(ord('A') + r)}{c + 1}", x, y, cell)
                 in_plans = [i for i, p in enumerate(self.plans) if f"{chr(ord('A') + r)}{c + 1}" in p]
                 for i in in_plans:
                     dx = x + cell * (0.2 if i == 0 else 0.62)
@@ -543,7 +553,8 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
         if meta.get("own_folder") else (Painter, {})
     paint = kind(w, h, arm_colors(setup), spots, TITLES.get(setup["game"], setup["game"]), who_plays(setup), speed,
                  grid=board_shape(setup) if "settings" in setup else None, plans=plans,
-                 blind=(setup.get("view") or {}).get("board") == "blind", **more)
+                 blind=(setup.get("view") or {}).get("board") == "blind",
+                 blocked=(setup.get("scene_config") or {}).get("blocked") or (), **more)
     writer = imageio.get_writer(out, fps=fps, codec="libx264", quality=7, macro_block_size=8,
                                 ffmpeg_log_level="error")
     n, thumbs = 0, []
@@ -601,9 +612,12 @@ def main(argv=None):
     ap.add_argument("--sheet", default=None, help="a PNG with one frame per part of the clip, to check it")
     a = ap.parse_args(argv)
     raw = a.raw or os.path.splitext(a.out)[0] + "_raw.mp4"
+    done = film(a.log, raw, a.view) if a.film else {}
     if a.film:
-        print(json.dumps(film(a.log, raw, a.view)), flush=True)
+        print(json.dumps(done), flush=True)
     print(json.dumps(compose(a.log, raw, a.out, a.sheet)))
+    if done.get("failed"):                                    # the clip is written, to see why, but it isn't the game
+        raise SystemExit(f"{len(done['failed'])} of {done['moves']} moves failed on the arms: {', '.join(done['failed'])}")
 
 
 if __name__ == "__main__":

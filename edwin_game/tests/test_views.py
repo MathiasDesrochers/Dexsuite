@@ -194,3 +194,23 @@ def test_the_tower_as_the_finder_sees_it():
     whole, face = F.tower_points(t, (0.0, -0.32, 0.0))
     assert whole.shape == (8, 3) and face.shape == (6, 3)
     assert face[:, 1].max() < 1e-9 and face[:, 1].min() == pytest.approx(-0.0375 * math.sqrt(2))   # the corner turned to arm 1
+
+
+def test_random_towers_still_stand():
+    from edwin_sim.viewcheck import block_pose, random_tower
+
+    j = {"l": 0.075, "w": 0.025, "h": 0.015, "gap": 0.0004, "layers": 18, "stand": 0.0, "yaw": math.pi / 4, "center": (0.0, 0.0)}
+    most = 0
+    for seed in range(60):
+        at, moved = random_tower(j, seed)
+        most = max(most, len(moved))
+        assert sorted(at.values()) == sorted(f"L{k + 1}{s}" for k in range(18) for s in "abc")          # no block lost or twice
+        top = max(k for k, _ in at)
+        for k in range(top):
+            left = {s for s in range(3) if (k, s) in at}
+            assert 1 in left or left == {0, 2}
+        assert all(at[spot] == p and spot[0] >= 18 for p, spot in moved.items())
+    assert most >= 10
+    (a, q), (b, _) = block_pose(j, 18, 1, 0.2717), block_pose(j, 19, 1, 0.2717)
+    assert np.allclose(a[:2], 0) and a[2] - 0.0075 >= 0.2717 and b[2] - a[2] > 0.015
+    assert 2 * math.atan2(q[3], q[0]) == pytest.approx(math.pi / 4)                                 # layer 19 lies like layer 1
