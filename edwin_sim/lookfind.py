@@ -10,20 +10,20 @@ A pose counts when, from each of the four seats:
 - the whole board is in the picture (every place with a piece on it; the rack's 8 corners), 3 % of each half side free,
   and nothing of the arm hides any of it, its fingers wide open (the camera is right beside them: closed, they'd be in
   front of the board);
-- the joints stay 5 deg inside Kinova's limits, and joint 5 within ``--joint5``. The collar's simple rule is 115 deg (the
-  camera, its plug and its cable 20 mm off the arm whatever the other joints do); past it, the camera and the plug keep
-  5 mm by this file's own check, and the cable is not checked;
+- the joints stay 5 deg inside Kinova's limits, and the camera, its plug and its collar 10 mm off the arm's own links;
 - nothing is touched, and there is a way there from home and back, with room for the fingers to open before the picture
   and to close after it;
 - the view is from the arm's own side: at most 65 deg steep (90 = straight down), from the board's centre. Steeper, the
   board is a little bigger in the picture (11 % wider at best), but it's nearly the view from above, turned: the pieces
   show only their tops and the arm's own shadow falls on the board.
 The best ones show the most pieces of the arm's own supply: a piece counts when at least 60 % of it is in the picture
-with nothing of the arm in front, twice what ``armview`` asks to call it seen. (Until the collar's real pose came, on 28
-Dec, all of it had to show. The real camera sits between the open fingers, and they stand in front of the outermost
-slots: no pose shows everything of those.)
-Among them, the board biggest in the picture; among those within 10 % of it (5 % in width), the one the arm reaches
-soonest.
+with nothing of the arm in front, twice what ``armview`` asks to call it seen; then the least seen of them shows most, in
+steps of 10 %, up to 80 %. Among them, the board biggest in the picture; among those within 10 % of it (5 % in width),
+the one the arm reaches soonest.
+(Changed on 28 Dec, when the collar's real pose came. Before, all of every own piece had to show, and the camera stood in
+the upright plane through the base and the centre. The real camera sits between the open fingers, which stand in front of
+the outermost slots; from up to 80 mm to one side, turned up to 6 deg, it sees past them.)
+The search: a coarse grid, then a fine one around its best pose.
 
 Jenga (``--scene jenga``): the board is the tower with room for 3 more layers on top. Its size in the picture is that of
 the two sides turned to the arm (the tower is turned 45 deg, so each arm has a corner in front). Instead of the 65 deg
@@ -49,8 +49,9 @@ KEEP = 0.97                        # of each half side of the picture
 NEAR = 0.90                        # as good as the best: at least this share of its board size
 ENOUGH = 60                        # poses worked out before choosing
 STEEP = 65.0                       # deg, at most
-JOINT5 = 115.0                     # deg, at most, either way
-OWN_SHARE = 0.60                   # of an own piece, in the picture and not hidden
+OWN_SHARE, OWN_MOST = 0.60, 0.80   # of an own piece, in the picture and not hidden: to count, and no better past it
+ROOM = 0.010                       # m, between what the gripper carries and the arm's own links
+SIDE, TURN = 0.08, 6.0             # m and deg: how far to one side the camera may stand, and how far turned
 MORE_LAYERS = 3                    # Jenga: room above the tower
 OVER_TOP = 20.0                    # deg, Jenga: the camera above the top layer's far edge, at least
 
@@ -150,95 +151,137 @@ def _angle_ok(seats, D, x, z, steep, tower):
     return math.degrees(math.atan2(z - top, far - x)) >= OVER_TOP
 
 
-def candidates(seats, D, grid, pitch_step, steep=STEEP, tower=None):
-    """Every camera place whose picture holds the board from the four seats: [(own pieces in it, board's size, x, z,
-    pitch, flip)], the best first."""
+def grade(shares) -> tuple:
+    """(pieces that count, how much the least seen one shows, in tenths): what to have most of, worst seat first."""
+    if not shares or not shares[0]:
+        return 0, 0
+    return (min(sum(v >= OWN_SHARE for v in s) for s in shares),
+            int(10 * min(OWN_MOST, *(min(s) for s in shares)) + 1e-6))
+
+
+def views_near(at, steps, spans):
+    """Every (x, y, z, pitch, yaw) of a grid around ``at``."""
+    axes = [c + np.arange(-round(w / s), round(w / s) + 1) * s if s else np.array([c]) for c, s, w in zip(at, steps, spans)]
+    return [tuple(float(v) for v in p) for p in np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, len(at))]
+
+
+def candidates(seats, D, places, steep=STEEP, tower=None):
+    """Every camera place whose picture holds the board from the four seats: [(grade of the own pieces if nothing hid
+    them, board's size, (x, y, z, pitch, yaw), flip)], the best first."""
     out = []
-    for x in np.arange(D - 0.56, D + 0.021, grid):
-        for z in np.arange(0.30, 0.95, grid):
-            if not _angle_ok(seats, D, x, z, steep, tower):
-                continue
-            for p in np.arange(30.0, 90.1, pitch_step):
-                R, lens = P.camera_axes(p, False), np.array([x, 0.0, z])
-                if not all(P.in_picture(R, lens, s[0], KEEP).all() for s in seats.values()):
+    for at in places:
+        x, y, z, p, yaw = at
+        if not (0.30 <= z <= 0.95 and D - 0.56 <= x <= D + 0.02 and 30.0 <= p <= 90.0 and abs(y) <= SIDE + 1e-9
+                and abs(yaw) <= TURN + 1e-9 and _angle_ok(seats, D, x, z, steep, tower)):
+            continue
+        R, lens = rotz(math.radians(yaw)) @ P.camera_axes(p, False), np.array([x, y, z])
+        if not all(P.in_picture(R, lens, s[0], KEEP).all() for s in seats.values()):
+            continue
+        own = grade([[P.in_picture(R, lens, q, KEEP).mean() for q in s[2].values()] for s in seats.values()])
+        size = min(size_in_picture(R, lens, s[1]) for s in seats.values())
+        out += [(own, size, at, f) for f in (False, True)]
+    return sorted(out, key=lambda c: (-c[0][0], -c[0][1], -c[1]))
+
+
+class Search:
+    """The poses of one table that count, best first (this file's top)."""
+
+    def __init__(self, t, steep=STEEP, say=print):
+        from edwin_sim.gen3lite_arm import table_solid
+        from edwin_sim.gen3lite_plan import Planner
+
+        L = self.L = t.L
+        self.t, self.steep, self.say, self.t0 = t, steep, say, time.time()
+        self.seats = {a: seen_from(t, a) for a in L.ARM_DIRS}
+        self.arm = P.Arm()
+        bases = {a: L.arm_base_pose(a) for a in L.ARM_DIRS}
+        self.plans = {a: Planner(a, bases, L.HOME_Q, table_solid(L), fixed(t)) for a in L.ARM_DIRS}
+        for pl in self.plans.values():
+            pl.hold(None)
+            pl.set_pieces(solids(t))
+        self.why: dict = {}
+
+    def poses(self, places) -> list:
+        """The poses that count among these camera places, all with the best grade found."""
+        L, arm = self.L, self.arm
+        cs = candidates(self.seats, L.D_ARM, places, self.steep, tower_of(self.t))
+        self.say(f"{len(cs)} camera places hold the board ({time.time() - self.t0:.0f} s)")
+        good, best = [], (-1, 0)
+        for most, size, at, flip in cs:
+            if most < best or (most == best and (len(good) >= ENOUGH or size < 0.8 * good[0]["board_share"])):
+                break
+            R, lens = rotz(math.radians(at[4])) @ P.camera_axes(at[3], flip), np.array(at[:3])
+            for q in sorted(arm.solve(lens, R), key=P.strain):
+                bad, own, shares = self._look(q, lens, R)
+                if not bad and own < best:
+                    bad = "less of the own pieces shows"
+                go = []
+                for pl in self.plans.values() if not bad else ():
+                    trip, bad = look_trip(pl, np.asarray(L.HOME_Q, float), q)
+                    if trip is None:
+                        bad = "no way there: " + bad
+                        break
+                    go.append(trip[0].duration)
+                if bad:
+                    self.why[bad] = self.why.get(bad, 0) + 1
                     continue
-                n = min(sum(P.in_picture(R, lens, q, KEEP).mean() >= OWN_SHARE for q in s[2].values()) for s in seats.values())
-                size = min(size_in_picture(R, lens, s[1]) for s in seats.values())
-                out += [(n, size, float(x), float(z), float(p), f) for f in (False, True)]
-    return sorted(out, key=lambda c: (-c[0], -c[1]))
+                if own > best:
+                    good, best = [], own
+                good.append(self._row(q, at, flip, size, own, shares, max(go)))
+                break
+        self.say(f"{len(good)} poses worked out ({time.time() - self.t0:.0f} s)")
+        return good
+
+    def _look(self, q, lens, R):
+        """(why the pose doesn't count, its grade, {seat's own piece or slot: how much of it shows})."""
+        arm = self.arm
+        arm.fingers(GRIP_OPEN)
+        if arm.touching(q) - arm.always:
+            return "touches itself", None, None
+        if arm.room(q) < ROOM:
+            return "the camera is too near the arm", None, None
+        for pl in self.plans.values():
+            h = pl.hits(q, GRIP_OPEN)
+            if h:
+                return "; ".join(h), None, None
+        arm.fingers(GRIP_OPEN)
+        shares = {}
+        for a, s in self.seats.items():
+            if arm.hidden(q, lens, s[0]).any():
+                return "the arm is in front", None, None
+            shares[a] = {k: float((P.in_picture(R, lens, v, KEEP) & ~arm.hidden(q, lens, v)).mean()) for k, v in {**s[2], **s[3]}.items()}
+        return "", grade([[shares[a][k] for k in s[2]] for a, s in self.seats.items()]), shares
+
+    def _row(self, q, at, flip, size, own, shares, seconds):
+        x, y, z, p, yaw = at
+        D, deg = self.L.D_ARM, lambda v: round(math.degrees(v), 1)
+        return {"q": [round(float(v), 4) for v in q], "q_deg": [deg(v) for v in q], "at": at,
+                "own_pieces_seen": own[0], "own_pieces": min(len(s[2]) for s in self.seats.values()),
+                "own_pieces_show": {k: round(v, 2) for k, v in shares[1].items() if k in self.seats[1][2]},
+                "own_empty_slots_show": {k: round(v, 2) for k, v in shares[1].items() if k in self.seats[1][3]},
+                "board_share": round(size, 4), "seconds_one_way": round(seconds, 2), "camera_room_mm": round(1000 * self.arm.room(q), 1),
+                "camera_mm_behind_centre": round(1000 * (D - x)), "camera_mm_to_its_left": round(1000 * y), "camera_mm_up": round(1000 * z),
+                "pitch_deg": p, "yaw_deg": yaw, "fingers": "high" if flip else "low", "steep_deg": deg(math.atan2(z, D - x))}
 
 
-def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, joint5=JOINT5, say=print):
-    from edwin_sim.gen3lite_arm import table_solid
-    from edwin_sim.gen3lite_plan import Planner
+def pick(good):
+    top = max(g["board_share"] for g in good)
+    return min((g for g in good if g["board_share"] >= NEAR * top), key=lambda g: g["seconds_one_way"])
 
-    L, t0 = t.L, time.time()
-    seats = {a: seen_from(t, a) for a in L.ARM_DIRS}
-    arm = P.Arm()
-    bases = {a: L.arm_base_pose(a) for a in L.ARM_DIRS}
-    plans = {a: Planner(a, bases, L.HOME_Q, table_solid(L), fixed(t)) for a in L.ARM_DIRS}
-    for pl in plans.values():
-        pl.hold(None)
-        pl.set_pieces(solids(t))
-    home = np.asarray(L.HOME_Q, float)
-    cs = candidates(seats, L.D_ARM, grid, pitch_step, steep, tower_of(t))
-    n_own = min(len(s[2]) for s in seats.values())
-    say(f"{len(cs)} camera places hold the board, {sum(c[0] == n_own for c in cs)} with all {n_own} own pieces "
-        f"({time.time() - t0:.0f} s)")
-    good, why = [], {}                                     # good: all with the same number of own pieces, the most so far
-    for most, size, x, z, p, flip in cs:
-        n = good[0]["own_pieces_seen"] if good else -1
-        if most < n or (most == n and (len(good) >= ENOUGH or size < 0.8 * good[0]["board_share"])):
-            break
-        R, lens = P.camera_axes(p, flip), np.array([x, 0.0, z])
-        for q in sorted(arm.solve(lens, R), key=P.strain):
-            arm.fingers(GRIP_OPEN)
-            bad = "touches itself" if arm.touching(q) - arm.always else ""
-            if abs(math.degrees(q[4])) > joint5:
-                bad = f"joint 5 past {joint5:g} deg"
-            for a, pl in plans.items() if not bad else ():
-                h = pl.hits(q, GRIP_OPEN)
-                bad = bad or "; ".join(h)
-            shares = []
-            for s in seats.values() if not bad else ():
-                if arm.hidden(q, lens, s[0]).any():
-                    bad = "the arm is in front"
-                    break
-                shares.append({k: float((P.in_picture(R, lens, v, KEEP) & ~arm.hidden(q, lens, v)).mean())
-                               for k, v in {**s[2], **s[3]}.items()})
-            own = 0 if bad else min(sum(sh[k] >= OWN_SHARE for k in s[2]) for sh, s in zip(shares, seats.values()))
-            if not bad and own < n:
-                bad = "fewer own pieces show"
-            if bad:
-                why[bad] = why.get(bad, 0) + 1
-                continue
-            go = []
-            for pl in plans.values():
-                trip, bad = look_trip(pl, home, q)
-                if trip is None:
-                    break
-                go.append(trip[0].duration)
-            if bad:
-                why["no way there: " + bad] = why.get("no way there: " + bad, 0) + 1
-                continue
-            if own > n:
-                good, n = [], own
-            part = min((sh[k] for sh, s in zip(shares, seats.values()) for k in s[2]), default=1.0)
-            slots = {a: sum(sh[k] >= OWN_SHARE for k in s[3]) for sh, (a, s) in zip(shares, seats.items())}
-            good.append({"q": [round(float(v), 4) for v in q], "q_deg": [round(math.degrees(v), 1) for v in q],
-                         "own_pieces_seen": own, "own_pieces": n_own, "least_seen_own_piece": round(part, 2),
-                         "own_empty_slots_seen": slots,
-                         "board_share": round(size, 4), "seconds_one_way": round(max(go), 2),
-                         "camera_mm_behind_centre": round(1000 * (L.D_ARM - x)), "camera_mm_up": round(1000 * z),
-                         "pitch_deg": p, "fingers": "high" if flip else "low",
-                         "steep_deg": round(math.degrees(math.atan2(z, L.D_ARM - x)), 1)})
-            break
-    say(f"{len(good)} poses worked out ({time.time() - t0:.0f} s); refused: {why}")
+
+def find(t, steep=STEEP, say=print):
+    """(the pose, what was refused and how often)."""
+    s = Search(t, steep, say)
+    own = s.seats[1][2]                                    # Jenga has no own pieces: no need to stand to one side
+    side, turn = (SIDE, TURN) if own else (0.0, 0.0)
+    good = s.poses(views_near((0.05, 0.0, 0.62, 60.0, 0.0), (0.04, 0.04, 0.04, 5.0, 6.0), (0.32, side, 0.32, 30.0, turn)))
     if not good:
-        return None, why
-    best = max(g["board_share"] for g in good)
-    pick = min((g for g in good if g["board_share"] >= NEAR * best), key=lambda g: g["seconds_one_way"])
-    return dict(pick, best_share=best, poses=len(good)), why
+        return None, s.why
+    at = pick(good)["at"]
+    say(f"the coarse grid's best: {pick(good)}")
+    fine = s.poses(views_near(at, (0.02, 0.02, 0.02, 2.5, 3.0), (0.04, 0.04 if side else 0.0, 0.04, 5.0, 3.0 if turn else 0.0)))
+    out = pick(fine or good)
+    return dict(out, poses=len(fine or good)), s.why
 
 
 def main():
@@ -247,16 +290,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scene", required=True)
     ap.add_argument("--config", default="{}")
-    ap.add_argument("--grid", type=float, default=0.02)
-    ap.add_argument("--pitch", type=float, default=2.5)
     ap.add_argument("--steep", type=float, default=STEEP)
-    ap.add_argument("--joint5", type=float, default=JOINT5)
     ap.add_argument("--out")
     ap.add_argument("--write", action="store_true", help="put the pose in look_poses.json")
     a = ap.parse_args()
     blocks = {"block_seed": 0} if a.scene.startswith("jenga") else {}
     t = _stand_in(a.scene, json.dumps({"robot": "gen3_lite", **blocks, **json.loads(a.config)}, sort_keys=True))
-    best, why = find(t, a.grid, a.pitch, a.steep, a.joint5, say=lambda s: print(s, flush=True))
+    best, why = find(t, a.steep, say=lambda s: print(s, flush=True))
     out = {"scene": a.scene, "base_mm": round(1000 * t.L.D_ARM), "pose": best, "refused": why}
     print(json.dumps(out, indent=1))
     if a.out:

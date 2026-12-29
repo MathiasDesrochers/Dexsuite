@@ -118,6 +118,16 @@ class Arm:
             out.add(tuple(sorted((a, b))))
         return out
 
+    def room(self, q) -> float:
+        """The smallest gap (m, 0.1 at most) between the camera, its plug or its collar and the arm's own links. The last
+        wrist link doesn't count: the collar sits 2 mm from it and turns on it."""
+        self.d.qpos[self.q] = q
+        self.mj.mj_kinematics(self.m, self.d)
+        solid = [self.m.geom(s["name"]).id for s in self.cam["solids"]]
+        links = [g for g in range(self.m.ngeom) if self.m.geom_contype[g] and self.m.body(self.m.geom_bodyid[g]).name in
+                 ("base_link", "shoulder_link", "arm_link", "forearm_link", "lower_wrist_link")]
+        return min(self.mj.mj_geomDistance(self.m, self.d, a, b, 0.1, None) for a in solid for b in links)
+
     def _name(self, g):
         return self.m.geom(g).name or self.m.body(self.m.geom_bodyid[g]).name
 
