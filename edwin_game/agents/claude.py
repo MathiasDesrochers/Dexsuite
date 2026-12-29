@@ -228,7 +228,7 @@ class ClaudeAgent(BaseAgent):
         c = calls[0]
         self.last_tool_id = c["id"]
         inp = c.get("input") or {}
-        if int(inp.get("arm", self.arm)) != self.arm:
+        if str(inp.get("arm", self.arm)).strip() != str(self.arm):          # another arm's number, or no number at all
             return Action(None, None, note=note, llm=llm, failure=f"called do_move for arm {inp.get('arm')}")
         extra = {"why": str(inp["why"])} if inp.get("why") else {}
         return Action(str(inp.get("piece")), str(inp.get("to")), note=note, llm=llm, extra=extra)

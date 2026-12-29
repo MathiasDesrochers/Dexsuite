@@ -299,6 +299,38 @@ def test_a_dry_run_goes_through_the_real_client_and_pays_nothing(tmp_path, monke
     assert alone["games_played"] == 0 and "no games" in open(tmp_path / "e" / "summary.md").read()
 
 
+@pytest.mark.parametrize("kind", ["world_text", "own_text"])
+@pytest.mark.parametrize("legal", ["free", "all"])
+def test_every_odd_answer_costs_a_retry_or_the_turn_never_the_game(tmp_path, kind, legal):
+    import yaml
+
+    haiku = {"kind": "claude", "model": "claude-haiku-5-5", "effort": "low", "max_tokens": 4000}
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(yaml.safe_dump({"name": "odd", "game": "connect4", "settings": {**GEN3, "discs_per_arm": 3}, "retries": 1,
+                                   "view": {"kind": kind, "legal": legal}, "agents": {a: haiku for a in (1, 2, 3, 4)},
+                                   "conditions": {"odd": {}}}))
+    run = R.main(["--config", str(cfg), "--games", "1", "--concurrency", "1", "--dry-run", "--out", str(tmp_path), "--run-id", "o",
+                  "--dry-answers", "garbled,ok,silent,empty,cut,ok,timeout"])
+    turns = [r for r in read_log(tmp_path / "o" / "games" / "odd" / "000000.jsonl") if r["type"] == "turn"]
+    said = [[a["engine"] for a in t["attempts"]] for t in turns[:4]]
+    assert len(said[0]) == len(said[1]) == len(said[2]) == 2 and len(said[3]) == 1
+    assert said[0][0] != "ok" and said[0][1] == "ok" and turns[0]["result"] == "moved"      # garbled, then a good answer
+    assert said[1][0] == "no tool call" and said[1][1] != "ok" and turns[1]["result"] != "moved"     # silent, empty: turn lost
+    assert said[2] == ["max_tokens", "ok"] and said[3] == ["error: APITimeoutError"]
+    assert run["fatal"] is None and run["conditions"]["odd"]["done"] == 1 and len(turns) > 4      # the game went on to its end
+
+
+def test_a_taken_place_is_refused_and_asked_again(tmp_path):
+    here = os.path.join(os.path.dirname(R.__file__), "configs", "gen3_four_views_haiku.yaml")
+    R.main(["--config", here, "--games", "1", "--conditions", "own_text", "--concurrency", "1", "--dry-run", "--out", str(tmp_path),
+            "--run-id", "t", "--dry-answers", "ok,ok,taken,taken"])
+    turns = [r for r in read_log(tmp_path / "t" / "games" / "own_text" / "000000.jsonl") if r["type"] == "turn"]
+    late = [t for t in turns if len(t["attempts"]) == 2]
+    assert late and all("is occupied" in a["engine"] for a in late[-1]["attempts"]) and late[-1]["result"] != "moved"
+    told = late[-1]["attempts"][1]["llm"]["request"]["messages"][-1]["content"][0]["content"]
+    assert "is taken" in told and not seats.shared_names(told)
+
+
 def test_the_dry_client_refuses_what_the_api_would(tmp_path):
     import base64
 

@@ -66,15 +66,23 @@ def answer(body: dict, rng) -> dict:
     return out
 
 
-def make_client(seed: int = 0, seen=None):
-    """The real client over a transport that answers here. ``seen(body)``: called with every request (the tests)."""
+ODD = {"ok": "a listed move", "taken": "the place this arm took last (refused)", "silent": "words and no move",
+       "garbled": "a move whose words mean nothing", "empty": "a move with nothing in it", "cut": "cut off at max_tokens",
+       "timeout": "no answer: the call times out"}
+
+
+def make_client(seed: int = 0, seen=None, answers=()):
+    """The real client over a transport that answers here. ``seen(body)``: called with every request (the tests).
+    ``answers``: what the first calls get, one of ``ODD`` each; the calls after them are "ok"."""
     import anthropic
 
     try:
         import httpx2 as httpx
     except ImportError:
         import httpx
-    rng, count = random.Random(seed), [0]
+    rng, count, last = random.Random(seed), [0], {}
+    if set(answers) - set(ODD):
+        raise ValueError(f"answers: {' | '.join(ODD)}")
 
     def handle(request):
         body = json.loads(request.content)
@@ -85,11 +93,31 @@ def make_client(seed: int = 0, seen=None):
             n = tokens_in(body)
         except ValueError as e:
             return httpx.Response(400, json={"type": "error", "error": {"type": "invalid_request_error", "message": str(e)}})
+        how = answers[count[0] - 1] if count[0] <= len(answers) else "ok"
+        if how == "timeout":
+            raise httpx.ReadTimeout("dry run: no answer", request=request)
+        who, inp, stop = body.get("system", ""), {}, "tool_use"              # the system text is one seat's own
+        if how == "taken":
+            if who not in last:
+                raise ValueError("dry answers: 'taken' needs a move of the same arm before it")
+            inp = {**answer(body, rng), "to": last[who]["to"]}
+        elif how == "garbled":
+            inp = {**answer(body, rng), "to": "the middle one, I think"}
+            if "arm" in inp:
+                inp["arm"] = "mine"
+        elif how != "empty":
+            inp = answer(body, rng)
+            if how == "ok":
+                last[who] = inp
+        content = [{"type": "tool_use", "id": f"toolu_dry_{count[0]}", "name": body["tools"][0]["name"], "input": inp}]
+        if how == "silent":
+            content, stop = [{"type": "text", "text": "I would rather wait and see what the others do."}], "end_turn"
+        elif how == "cut":
+            content, stop = [], "max_tokens"
         return httpx.Response(200, headers={"request-id": f"dry_{count[0]}"}, json={
             "id": f"msg_dry_{count[0]}", "type": "message", "role": "assistant", "model": body["model"],
-            "content": [{"type": "tool_use", "id": f"toolu_dry_{count[0]}", "name": body["tools"][0]["name"],
-                         "input": answer(body, rng)}],
-            "stop_reason": "tool_use", "stop_sequence": None, "usage": {"input_tokens": n, "output_tokens": TOKENS_OUT}})
+            "content": content, "stop_reason": stop, "stop_sequence": None,
+            "usage": {"input_tokens": n, "output_tokens": TOKENS_OUT}})
 
     return anthropic.Anthropic(api_key="dry-run", max_retries=0,
                                http_client=anthropic.DefaultHttpxClient(transport=httpx.MockTransport(handle)))

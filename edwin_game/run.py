@@ -451,6 +451,8 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true",
                     help="everything up to the call: a stand-in answers inside this process, nothing is sent or paid, no "
                          "key is needed, and the summary's dollars and tokens are what the run would cost (dryrun.py)")
+    ap.add_argument("--dry-answers", default="", help="with --dry-run: what the first calls get, e.g. ok,taken,ok,silent,garbled,"
+                                                      "empty,cut,timeout (dryrun.ODD); use --concurrency 1")
     a = ap.parse_args(argv)
 
     cfg = load_config(a.config)
@@ -465,7 +467,7 @@ def main(argv=None):
         from edwin_game.dryrun import make_client as pretend
 
         a.ledger = os.path.join(out_dir, "dry_ledger.jsonl")            # never the real one
-        spender, client = Spender(run_id, a.budget_usd or 1e6, 1e6, a.ledger), pretend()
+        spender, client = Spender(run_id, a.budget_usd or 1e6, 1e6, a.ledger), pretend(answers=[x for x in a.dry_answers.split(",") if x])
     elif paid:
         if a.budget_usd <= 0:
             raise SystemExit("this config has paid agents: give --budget-usd")
