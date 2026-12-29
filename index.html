@@ -147,10 +147,11 @@ mask-image:linear-gradient(#0000,#000 6%,#000 86%,#0000),linear-gradient(90deg,#
 .views .above{grid-row:span 2}
 .own{margin-top:clamp(2.4rem,5vw,3.6rem)}
 .own h3{font-size:clamp(1.4rem,2.5vw,1.8rem)}
-.around{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.1rem;margin-top:1.4rem;align-items:center;grid-template-areas:"text a3 ." "a2 above a4" "cap a1 ."}
+.around{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.1rem;margin-top:1.4rem;align-items:center;grid-template-areas:"text a3 hand" "a2 above a4" "cap a1 ."}
 .around .above{grid-area:above}.around .a1{grid-area:a1}.around .a2{grid-area:a2}.around .a3{grid-area:a3}.around .a4{grid-area:a4}
 .around .text{grid-area:text;align-self:start}.around .cap{grid-area:cap;align-self:end;color:var(--ink2)}
 .around .text p+p{margin-top:.7rem}
+.around .hand{grid-area:hand;align-self:start}.around .hand img{width:100%;border-radius:5px}
 .tables{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
 .maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.4rem;margin-top:2.2rem}
 .maps img{width:100%;border-radius:5px}
@@ -159,13 +160,13 @@ mask-image:linear-gradient(#0000,#000 6%,#000 86%,#0000),linear-gradient(90deg,#
 @media (max-width:900px){
   .hero,.tables{grid-template-columns:minmax(0,1fr)}
   .scene{grid-template:"side" auto "clip" auto "moves" auto "sees" auto/minmax(0,1fr)}
-  .around{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"text text" "above above" "a1 a2" "a3 a4" "cap cap"}
+  .around{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"text hand" "above above" "a1 a2" "a3 a4" "cap cap"}
 }
 @media (max-width:560px){
   .maps{grid-template-columns:minmax(0,1fr)}
   .views{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.6rem}
   .views .above{grid-row:auto;grid-column:1/-1}
-  .around{grid-template-columns:minmax(0,1fr);grid-template-areas:"text" "above" "a1" "a2" "a3" "a4" "cap"}
+  .around{grid-template-columns:minmax(0,1fr);grid-template-areas:"text" "hand" "above" "a1" "a2" "a3" "a4" "cap"}
   .views .view figcaption small{display:none}
 }
 </style>
@@ -213,6 +214,7 @@ mask-image:linear-gradient(#0000,#000 6%,#000 86%,#0000),linear-gradient(90deg,#
     <h3>Each arm decides from the camera on its own hand</h3>
     <div class="around">
       <div class="text"><p>Before it plays, an arm opens its fingers and takes a picture of the table from its own side. Its agent gets that picture, the rules and its own pieces, and answers with one move.</p><p>It doesn’t get the view from above or another arm’s picture, and the agents never talk.</p></div>
+      <figure class="hand"><img src="gen3/img/hand.webp" width="900" height="720" alt="Close-up of one arm’s gripper in simulation: a depth camera on a red collar just above the two open fingers, its lenses pointing down past them" loading="lazy"><figcaption><b>The camera on the hand.</b> It sits on a collar around the gripper, in the arm’s colour, and looks down past the fingers. The collar is drawn from its design for 3D printing, the camera from its real sizes.</figcaption></figure>
       <figure class="view above"><figcaption>The table from above<small>no arm sees this</small></figcaption><img src="gen3/img/tictactoe_above.webp" alt="Tic-tac-toe: the table from above" width="940" height="940" loading="lazy"></figure><figure class="view a1 red"><figcaption>What arm 1 sees<small>red</small></figcaption><img src="gen3/img/tictactoe_a1.webp" alt="Tic-tac-toe: the same moment from the camera on arm 1&#x27;s hand" width="940" height="524" loading="lazy"></figure><figure class="view a2 blue"><figcaption>What arm 2 sees<small>blue</small></figcaption><img src="gen3/img/tictactoe_a2.webp" alt="Tic-tac-toe: the same moment from the camera on arm 2&#x27;s hand" width="940" height="524" loading="lazy"></figure><figure class="view a3 red"><figcaption>What arm 3 sees<small>red</small></figcaption><img src="gen3/img/tictactoe_a3.webp" alt="Tic-tac-toe: the same moment from the camera on arm 3&#x27;s hand" width="940" height="524" loading="lazy"></figure><figure class="view a4 blue"><figcaption>What arm 4 sees<small>blue</small></figcaption><img src="gen3/img/tictactoe_a4.webp" alt="Tic-tac-toe: the same moment from the camera on arm 4&#x27;s hand" width="940" height="524" loading="lazy"></figure>
       <p class="cap">One moment of a scripted game, seen five ways. Each arm’s picture is on its own side of the table.</p>
     </div>
@@ -302,25 +304,29 @@ mask-image:linear-gradient(#0000,#000 6%,#000 86%,#0000),linear-gradient(90deg,#
     <h3>Connect Four</h3>
     <p>A 7-column, 6-row rack stands on the table’s diagonal. An arm drops a disc in the top of a column and it falls to the lowest free slot. Every arm reaches all 7 columns.</p>
     
-    <p class="in-clip"><b>In the clip:</b> Eleven moves, picked at random by a script. Red ends with four in the bottom row.</p>
+    <p class="in-clip"><b>In the clip:</b> Eleven moves, picked at random by a script. Red wins along the bottom row.</p>
   </div>
   <div class="clip">
     <video src="gen3/media/connect4.mp4" poster="gen3/img/connect4.webp" width="1920" height="1080" muted loop playsinline controls preload="none" aria-label="Connect Four: scripted moves in simulation"></video>
   </div>
   <ol class="moves" aria-label="Calls in this clip. Select one to jump to it.">
 <li><button type="button" data-t="2.5"><i class="red"></i><code>do_move(1, "X1", "c2")</code><span>0:02</span></button></li>
-<li><button type="button" data-t="13.34"><i class="blue"></i><code>do_move(2, "O1", "c2")</code><span>0:13</span></button></li>
-<li><button type="button" data-t="24.22"><i class="red"></i><code>do_move(3, "X7", "c6")</code><span>0:24</span></button></li>
-<li><button type="button" data-t="35.1"><i class="blue"></i><code>do_move(4, "O7", "c6")</code><span>0:35</span></button></li>
-<li><button type="button" data-t="45.98"><i class="red"></i><code>do_move(1, "X2", "c4")</code><span>0:45</span></button></li>
-<li><button type="button" data-t="57.02"><i class="blue"></i><code>do_move(2, "O2", "c1")</code><span>0:57</span></button></li>
-<li><button type="button" data-t="68.74"><i class="red"></i><code>do_move(3, "X8", "c2")</code><span>1:08</span></button></li>
-<li><button type="button" data-t="80.94"><i class="blue"></i><code>do_move(4, "O8", "c1")</code><span>1:20</span></button></li>
-<li><button type="button" data-t="92.66"><i class="red"></i><code>do_move(1, "X3", "c3")</code><span>1:32</span></button></li>
-<li><button type="button" data-t="104.18"><i class="blue"></i><code>do_move(2, "O3", "c1")</code><span>1:44</span></button></li>
-<li><button type="button" data-t="115.3"><i class="red"></i><code>do_move(3, "X9", "c5")</code><span>1:55</span></button></li>
+<li><button type="button" data-t="15.9"><i class="blue"></i><code>do_move(2, "O1", "c2")</code><span>0:15</span></button></li>
+<li><button type="button" data-t="26.78"><i class="red"></i><code>do_move(3, "X7", "c6")</code><span>0:26</span></button></li>
+<li><button type="button" data-t="40.18"><i class="blue"></i><code>do_move(4, "O7", "c6")</code><span>0:40</span></button></li>
+<li><button type="button" data-t="51.06"><i class="red"></i><code>do_move(1, "X2", "c4")</code><span>0:51</span></button></li>
+<li><button type="button" data-t="64.7"><i class="blue"></i><code>do_move(2, "O2", "c1")</code><span>1:04</span></button></li>
+<li><button type="button" data-t="76.38"><i class="red"></i><code>do_move(3, "X8", "c2")</code><span>1:16</span></button></li>
+<li><button type="button" data-t="91.1"><i class="blue"></i><code>do_move(4, "O8", "c1")</code><span>1:31</span></button></li>
+<li><button type="button" data-t="103.66"><i class="red"></i><code>do_move(1, "X3", "c3")</code><span>1:43</span></button></li>
+<li><button type="button" data-t="117.78"><i class="blue"></i><code>do_move(2, "O3", "c1")</code><span>1:57</span></button></li>
+<li><button type="button" data-t="128.82"><i class="red"></i><code>do_move(3, "X9", "c5")</code><span>2:08</span></button></li>
   </ol>
-  <div class="sees"><h4>What each arm sees</h4><p>Not shown for this game yet. From some seats, a disc waiting on the table can look like one more disc in the rack. That is being fixed.</p></div>
+  <div class="sees">
+    <h4>What each arm sees</h4>
+    <p>After 10 moves. It’s arm 3’s turn: one move before the end.</p>
+    <div class="views"><figure class="view above"><figcaption>The table from above<small>no arm sees this</small></figcaption><img src="gen3/img/connect4_above.webp" alt="Connect Four: the table from above" width="940" height="940" loading="lazy"></figure><figure class="view a1 red"><figcaption>What arm 1 sees<small>red</small></figcaption><img src="gen3/img/connect4_a1.webp" alt="Connect Four: the same moment from the camera on arm 1&#x27;s hand" width="940" height="524" loading="lazy"></figure><figure class="view a2 blue"><figcaption>What arm 2 sees<small>blue</small></figcaption><img src="gen3/img/connect4_a2.webp" alt="Connect Four: the same moment from the camera on arm 2&#x27;s hand" width="940" height="524" loading="lazy"></figure><figure class="view a3 red"><figcaption>What arm 3 sees<small>red</small></figcaption><img src="gen3/img/connect4_a3.webp" alt="Connect Four: the same moment from the camera on arm 3&#x27;s hand" width="940" height="524" loading="lazy"></figure><figure class="view a4 blue"><figcaption>What arm 4 sees<small>blue</small></figcaption><img src="gen3/img/connect4_a4.webp" alt="Connect Four: the same moment from the camera on arm 4&#x27;s hand" width="940" height="524" loading="lazy"></figure></div>
+  </div>
 </article>
 <article id="jenga" class="scene">
   <div class="side">
@@ -380,16 +386,16 @@ mask-image:linear-gradient(#0000,#000 6%,#000 86%,#0000),linear-gradient(90deg,#
       </tbody></table></div>
   </div>
   <ul class="facts">
-    <li>A move takes about 23&nbsp;seconds of arm time, and looking first adds 7 to 9. The arm’s own speed limits set that.</li>
+    <li>A move takes about 23&nbsp;seconds of arm time, and looking first adds 7 to 9. In Connect Four, arms 1 and 3 turn further to look: 16&nbsp;seconds. The arm’s own speed limits set that.</li>
     <li>Pieces land less than 0.1&nbsp;mm from their spot on average. The worst was one disc, 3&nbsp;mm off, in the right column. A real arm won’t be that precise: the simulation locks a held piece to the hand.</li>
-    <li>In the shape game, both tic-tac-toes and Jenga, the four arms see the board at the same size, so no seat has it easier. In Connect Four, arms 2 and 4 see the rack about 6% bigger. That is being fixed too.</li>
+    <li>In every game, the four arms see the board at the same size, so no seat has it easier.</li>
   </ul>
   <div class="maps">
     <figure><img src="gen3/img/table.webp" alt="Plan of the table from above: 760 mm square, one arm in the middle of each side, 320 mm from the centre" width="975" height="910" loading="lazy"><figcaption><b>The table.</b> Each arm stands 320&nbsp;mm from the middle. The numbered squares are where its own pieces wait.</figcaption></figure>
     <figure><img src="gen3/img/reach_shape.webp" alt="Reach map of the shape game, from above" width="960" height="960" loading="lazy"><figcaption><b>Who reaches what, shape game.</b> Each disc is split in four, one quarter per arm; grey means out of reach. On the board all four colours are there.</figcaption></figure>
     <figure><img src="gen3/img/reach_connect4.webp" alt="Reach map of Connect Four, from above" width="960" height="960" loading="lazy"><figcaption><b>Same, Connect Four.</b> All seven columns have the four colours. The grey quarters are other arms’ waiting pieces, which nobody else needs.</figcaption></figure>
   </div>
-  <p class="note">All measured in simulation on 28 December 2026. A random move is a random arm, a free piece it reaches, and a free place it reaches; the plan was 200 per board, stopped early. In Jenga, the 2 loose blocks that stayed in, and 1 more on the leaning tower, were refused before the arm moved. The Jenga takes had a stand-in shape for the hand’s camera. With the real holder’s shape there are two takes, the two clips above, and both worked.</p>
+  <p class="note">All measured in simulation on 28 and 29 December 2026. A random move is a random arm, a free piece it reaches, and a free place it reaches; the plan was 200 per board, stopped early. In Jenga, the 2 loose blocks that stayed in, and 1 more on the leaning tower, were refused before the arm moved. The Jenga takes had a stand-in shape for the hand’s camera. With the real holder’s shape there are two takes, the two clips above, and both worked.</p>
 </div></section>
 
 <section class="thoughts" id="thoughts"><div class="wrap">
@@ -410,7 +416,6 @@ mask-image:linear-gradient(#0000,#000 6%,#000 86%,#0000),linear-gradient(90deg,#
       <li>Every Jenga number is one take on a fresh tower. The longest game so far is four moves.</li>
     </ul></div>
     <div><h3>What comes next</h3><ol>
-      <li>Fix what the arms see in Connect Four.</li>
       <li>Make the first slow moves with one real arm.</li>
       <li>Check that an LLM can read the board from an arm’s own picture.</li>
       <li>If it can, let the LLMs play, and see if a teammate continues the plan.</li>
