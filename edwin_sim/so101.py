@@ -134,9 +134,11 @@ class Arm:
     """
 
     n = 5              # joints, the gripper not counted
+    camera = False     # True: the D435i on its bracket is on the gripper (``so101_camera``)
 
-    def __init__(self, world, entity, arm_id: int, base_pos, base_yaw: float, home=None):
+    def __init__(self, world, entity, arm_id: int, base_pos, base_yaw: float, home=None, camera: bool = False):
         self.world = world
+        self.camera = bool(camera)
         self.ent = entity
         self.id = arm_id
         self.base_pos = np.asarray(base_pos, dtype=np.float64)
@@ -149,6 +151,14 @@ class Arm:
         self.target = self.home.copy()
         import edwin_sim.so101 as _s
         entity.set_dofs_force_range(np.array([-_s.GRIP_FORCE]), np.array([_s.GRIP_FORCE]), dofs_idx_local=[GRIP_DOF])
+
+    def model(self) -> str:
+        """The model file this arm plans with."""
+        if not self.camera:
+            return model_path()
+        from edwin_sim import so101_camera
+
+        return so101_camera.model_path()
 
     # ---------- state ----------
     def q(self) -> np.ndarray:
@@ -179,7 +189,7 @@ class Arm:
         from edwin_sim.mjik import SO101IK
 
         if getattr(self, "_mjik", None) is None:
-            self._mjik = SO101IK(model_path(), JOINTS, self.q_lo, self.q_hi)
+            self._mjik = SO101IK(self.model(), JOINTS, self.q_lo, self.q_hi)
         if quat is None:
             quat = quat_down(yaw)
         if init_q is None:
@@ -208,7 +218,7 @@ class Arm:
             table = (np.array([0.0, 0.0, -L.TABLE_THICK / 2]), np.array([L.TABLE_SIZE / 2, L.TABLE_SIZE / 2,
                                                                          L.TABLE_THICK / 2]))
             others = {a: L.arm_base_pose(a) for a in L.ARM_DIRS if a != self.id}
-            self._scene_check = SceneCheck(model_path(), JOINTS, self.base_pos, self.base_yaw, risers, table, others,
+            self._scene_check = SceneCheck(self.model(), JOINTS, self.base_pos, self.base_yaw, risers, table, others,
                                            self.home)
         return self._scene_check.hits(np.asarray(q, float))
 
@@ -323,6 +333,8 @@ class Arm:
     # Ready: grasp point 0.08 m in front of the pan axis, 0.18 m above the table (0.05 over the base). Measured on
     # the collision shapes: the whole arm stays within 0.140 m of its pan axis there (the neighbours' bodies start
     # at 0.151 m), and unfolding to it wrist-first stays within 0.197 m ahead (the opposite arm starts at 0.258).
+    # With the camera on, the gripper is half a turn round: the camera is on the outer side, over the board. The other
+    # way pushes it into the arm's own shoulder.
     READY_FWD = 0.08
     READY_UP = 0.18
 
@@ -333,7 +345,10 @@ class Arm:
             tgt = np.r_[pax + self.READY_FWD * f, self.base_pos[2] - 0.13 + self.READY_UP]
             seed = self.home.copy()
             seed[1:4] = [0.3, 0.5, 1.0]
-            q, ok, pe, re = self.ik(tgt, self.base_yaw + math.pi / 2, np.array([0.0, 0.0, -0.09]), init_q=seed)
+            yaw = self.base_yaw + math.pi / 2
+            if self.camera:
+                seed[4], yaw = -1.5, self.base_yaw - math.pi / 2
+            q, ok, pe, re = self.ik(tgt, yaw, np.array([0.0, 0.0, -0.09]), init_q=seed)
             q[0] = 0.0
             q[GRIP_DOF] = 0.0
             self._ready = q
@@ -347,7 +362,7 @@ class Arm:
         from edwin_sim.mjik import SO101IK
 
         if getattr(self, "_mjik", None) is None:
-            self._mjik = SO101IK(model_path(), JOINTS, self.q_lo, self.q_hi)
+            self._mjik = SO101IK(self.model(), JOINTS, self.q_lo, self.q_hi)
         p, R = self._mjik.fk(np.asarray(q, float)[:5], np.asarray(local_point, float))
         c, s_ = math.cos(self.base_yaw), math.sin(self.base_yaw)
         Rz = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
