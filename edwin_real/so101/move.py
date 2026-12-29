@@ -30,6 +30,7 @@ from edwin_real.so101.paths import Caps, Move, Path, pace, speeds, through, to_f
 DEG = model.DEG
 CUBE = 0.022
 SIDE_GAP = 0.006             # m, each side
+GAPS = (SIDE_GAP, 0.005, 0.004, 0.003)       # among other cubes there is less room: the widest that fits; the last is the sim's
 TIP_GAP = 0.008              # m, the fingertips over the table
 DROP = 0.002                 # m: let go this high over the table
 CARRY = (0.046, 0.038)       # m: the middle of the cube's height while it's carried, the first that works (the sim: 0.038)
@@ -94,7 +95,7 @@ class Scene:
 
         add(w, "the table", (0.5, 0.5, 0.015), [*place.to_base([0, 0, 0])[:2], -place.pos[2] - 0.015], -place.yaw)
         for p in (place, *others.values()):
-            h = p.pos[2] / 2
+            h = max(p.pos[2], 0.002) / 2                     # an arm standing right on the table: next to nothing
             at = place.to_base(p.to_table([0.005, 0, -h]))
             add(w, f"arm {p.arm}'s riser", (0.065, 0.055, h), at, p.yaw - place.yaw, 0.006)
         for p in others.values():
@@ -203,6 +204,7 @@ def _planner_class():
             self.q_hi[:5] -= 4 * DEG
             self.way: list = []
             self._scene = None
+            self.itself = model.SelfCheck()
 
         def pan_axis(self):
             from edwin_sim import layout as L
@@ -216,7 +218,9 @@ def _planner_class():
             return self._scene
 
         def hits(self, q):
-            return sorted(self.scene.hits(q, float(q[5]) if len(q) > 5 else 0.2, but=self.taking))
+            """Also the arm against itself, as the guards see it: the planner looks for another way instead of being refused."""
+            grip = float(q[5]) if len(q) > 5 else 0.2
+            return sorted(self.scene.hits(q, grip, but=self.taking) | self.itself.hits([*q[:5], grip]))
 
         taking = None
 
@@ -242,7 +246,7 @@ def _planner_class():
     return RealArm
 
 
-def plan_move(pl, pid: str, blocks: dict, to: str, height: float = 0.0, board: str = "shape", side_gap: float = SIDE_GAP) -> Move:
+def plan_move(pl, pid: str, blocks: dict, to: str, height: float = 0.0, board: str = "shape", gaps=GAPS) -> Move:
     """The whole move, from Home and back, in the sim's own steps. Raises ``NoPlan``."""
     S, scenes, _ = _sim()
     where = places(board)
@@ -258,14 +262,15 @@ def plan_move(pl, pid: str, blocks: dict, to: str, height: float = 0.0, board: s
         raise NoPlan(f"a cube of {1000 * b.side:.0f} mm: this gripper takes 12 to 35")
     pl.scene.pieces(blocks, where, height)
     why = None
-    for carry in CARRY:
-        try:
-            return _plan(pl, S, scenes, pid, b, where, to, height, side_gap, carry)
-        except NoPlan as e:
-            why = why or e
-        finally:
-            pl.scene.hold(None)
-            pl.taking = None
+    for gap in gaps:
+        for carry in CARRY:
+            try:
+                return _plan(pl, S, scenes, pid, b, where, to, height, gap, carry)
+            except NoPlan as e:
+                why = why or e
+            finally:
+                pl.scene.hold(None)
+                pl.taking = None
     raise why
 
 
@@ -319,7 +324,7 @@ def _plan(pl, S, scenes, pid, b, where, to, height, side_gap, carry) -> Move:
         raise first
     legs = [(through(x, n), a) for x, n, a in rest(pl)]
     return Move(legs, {"arm": pl.id, "piece": pid, "from": b.at, "to": to, "side": w, "height": height, "grip_start": wide,
-                       "shut": shut, "held": lph.tolist()})
+                       "shut": shut, "held": lph.tolist(), "side_gap": side_gap})
 
 
 def _carry(pl, S, scenes, c, pick, put, lp, lph, lift, ends, w, shut):

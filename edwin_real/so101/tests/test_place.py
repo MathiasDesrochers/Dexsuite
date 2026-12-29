@@ -90,3 +90,19 @@ def test_two_mm_of_noise():
 def test_the_sheet(tmp_path):
     a = sheet.MARKS
     assert {k: (abs(x), abs(y)) for k, (x, y) in a.items()} == dict.fromkeys(a, (65.0, 65.0))
+    assert sheet.CUT < sheet.RISER < sheet.BASE              # cut, it lies between arms 2 and 4
+    sheet.main(str(tmp_path))
+    for p in ("letter", "a4"):
+        assert (tmp_path / f"so101_marks_{p}.pdf").read_bytes().startswith(b"%PDF")
+
+
+def test_the_base_is_where_the_sheet_says():
+    mj, m, d = model.mj()
+    mj.mj_forward(m, d)
+    front = -1.0
+    for g in range(m.ngeom):
+        if m.body(m.geom_bodyid[g]).name in ("base", "world") and m.geom_type[g] == mj.mjtGeom.mjGEOM_MESH:
+            k = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[k]:m.mesh_vertadr[k] + m.mesh_vertnum[k]]
+            front = max(front, (v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 0].max())
+    assert np.linalg.norm(P.nominal(1).pos[:2]) - front == pytest.approx(sheet.BASE / 1000, abs=0.0005)

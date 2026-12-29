@@ -1,6 +1,8 @@
 """An SO-101 drawn from its joint angles, from the side and from above: the arm the code thinks it sees, or a whole move.
 
 An SVG file, nothing else needed. Same look as the Gen3 lite's drawings (``edwin_real/draw.py``).
+
+    python -m edwin_real.so101.draw <folder>        # the three poses of the angles' check, and the table for four with its sizes
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ LINE, WORDS, CUBE = "#2b3138", "#59636e", "#d9480f"
 
 def _parts(q, place: Place):
     """The base and the six links, each as points in the table's axes."""
-    base = np.array([[x, y, z] for x in (-0.055, 0.055) for y in (-0.036, 0.036) for z in (0.0, 0.055)])
+    base = np.array([[x, y, z] for x in (-0.031, 0.0646) for y in (-0.0555, 0.0555) for z in (0.0, 0.068)])
     riser = np.array([[0.005 + x, y, z] for x in (-0.065, 0.065) for y in (-0.055, 0.055) for z in (-place.pos[2], 0.0)])
     return [("#cbb893", place.to_table(riser)), ("#6f7b87", place.to_table(base)),
             *[(c, place.to_table(o[0])) for c, o in zip(FILL, model.outline(q))]]
@@ -135,3 +137,87 @@ def move(mv: Move, place: Place, where: dict, speed: float = 1.0) -> str:
         g.text(ox, oy + 36, b)
         _views(g, ox, oy + 46, W, np.r_[q, grip], place, cube)
     return g.svg()
+
+
+def poses() -> str:
+    """The three poses to hold the arm in, side by side."""
+    from edwin_real.so101.angles import POSES
+
+    say = {1: ("1. Reaching ahead", "forearm and fingers level, in one line;", "moving finger on top, gripper closed"),
+           2: ("2. A quarter turn to its left", "fingers straight down, gripper wide open;", "moving finger toward where the base faces"),
+           3: ("3. Folded", "upper arm back, forearm down on it,", "both as far as they go; the hand doesn't matter")}
+    p = Place(1, np.array([0.0, -0.2038, 0.13]), np.pi / 2)
+    W, gap = 330, 18
+    g = _Sheet(3 * (W + gap) + gap, 700)
+    for n, (k, (_, q)) in enumerate(POSES.items()):
+        ox = gap + n * (W + gap)
+        for i, t in enumerate(say[k]):
+            g.text(ox, 30 + 20 * i, t, 13 if i else 17, WORDS if i else LINE, not i)
+        h = _views(g, ox, 84, W, np.where(np.isnan(q), 0.0, q), p, marks=False)
+    g.h = int(84 + h + gap)
+    return g.svg()
+
+
+def table() -> str:
+    """The table for four from above, with what to measure (mm)."""
+    from edwin_real.so101.place import nominal
+    from edwin_sim import layout as L
+
+    k, m = 1000, 60                              # px per m
+    w = int(k * L.TABLE_SIZE)
+    g = _Sheet(w + 2 * m + 40, w + 2 * m + 40)
+    c = m + w / 2
+
+    def xy(p):
+        p = np.asarray(p)
+        return np.c_[c + k * p[:, 0], c - k * p[:, 1]]
+
+    def rect(x, y, a, b, fill, more=""):
+        g.poly(xy(np.array([[x - a / 2, y - b / 2], [x + a / 2, y - b / 2], [x + a / 2, y + b / 2], [x - a / 2, y + b / 2]])), fill, more)
+
+    rect(0, 0, L.TABLE_SIZE, L.TABLE_SIZE, "#e9dfcf")
+    b = sheet.PAPER["letter"][1] / 1000
+    rect(0, 0, 2 * sheet.CUT / 1000, b, "#ffffff")
+    for x, y in L.grid(5).values():
+        rect(x, y, 0.026, 0.026, "#e8eaec")
+    for arm, spots in L.corner_slots().items():
+        for x, y in spots:
+            rect(x, y, L.CUBE, L.CUBE, {1: "#e8590c", 2: "#4c6ef5", 3: "#37b24d", 4: "#f0b429"}[arm], 'fill-opacity="0.55"')
+    for arm in (1, 2, 3, 4):
+        p = nominal(arm)
+        for fill, q in _parts(np.r_[model.HOME, 0.0], p)[:2]:
+            g.poly(xy(_hull(np.asarray(q)[:, :2])), fill)
+        t = xy(p.to_table([[0.017, 0, 0]])[:, :2])[0]
+        g.text(t[0], t[1] + 6, f"arm {arm}", 16, "#ffffff", True, "middle")
+
+    def size(x0, y0, x1, y1, s, dx=0.0, dy=0.0):
+        (ax, ay), (bx, by) = xy(np.array([[x0, y0], [x1, y1]]))
+        g.out.append(f'<path d="M{ax:.1f},{ay:.1f}L{bx:.1f},{by:.1f}" stroke="{CUBE}" stroke-width="1.5" fill="none"/>')
+        for ex, ey in ((ax, ay), (bx, by)):
+            g.out.append(f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="3" fill="{CUBE}"/>')
+        g.text((ax + bx) / 2 + dx, (ay + by) / 2 + dy, s, 15, CUBE, True, "middle")
+
+    e, half = L.D_ARM + L.PAN_OFFSET, L.TABLE_SIZE / 2
+    front = sheet.BASE / 1000
+    size(-half, half + 0.018, half, half + 0.018, f"{1000 * L.TABLE_SIZE:.0f} mm", 0, -8)
+    size(0.0, 0.0, 0.0, -front, "", 0, 0)
+    g.text(c + 6, c + 121, f"{1000 * front:.0f} mm, middle to front of the base", 14, CUBE, True)
+    g.text(c, 24 + w + m + 30, "colours: where each arm's own pieces wait. White: the marks sheet, there only to find out where the arms are",
+           12, end="middle")
+    return g.svg()
+
+
+def main():
+    import os
+    import sys
+
+    d = sys.argv[1] if len(sys.argv) > 1 else "."
+    os.makedirs(d, exist_ok=True)
+    for name, svg in (("so101_poses.svg", poses()), ("so101_table.svg", table())):
+        with open(os.path.join(d, name), "w", newline="\n", encoding="utf8") as f:
+            f.write(svg)
+        print(os.path.join(d, name))
+
+
+if __name__ == "__main__":
+    main()

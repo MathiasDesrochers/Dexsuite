@@ -20,6 +20,8 @@ FOOT = 5.4                   # the flat end of the fixed finger
 CUBE = 22.0
 PAN = 165.0                  # the axis of an arm's first motor to the middle
 RISER = 133.8                # the front of its riser to the middle
+BASE = 139.2                 # the front of its base to the middle
+CUT = 130.0                  # the paper is wider than the room between arms 2 and 4: cut there
 
 
 def draw(paper: str) -> bytes:
@@ -28,7 +30,7 @@ def draw(paper: str) -> bytes:
     g.text(0, 96, "SO-101 table: print at 100 % (actual size), never \"fit to page\"", 2.6, bold=True)
     g.text(0, 91, "Both rulers must measure 100 mm. Tape it flat in the middle of the table.", 2.4)
     g.text(0, -91, "ARM 1 STANDS ON THIS SIDE", 3.0, bold=True)
-    g.text(0, -97, f"front of its riser {RISER + near:.0f} mm from this edge; a cm off is fine, the marks measure it", 2.4)
+    g.text(0, -97, f"front of its base {BASE + near:.0f} mm from this edge; a cm off is fine, the marks measure it", 2.4)
     for n, (x, y) in MARKS.items():
         g.box(x, y, FOOT, FOOT, width=0.25)
         g.line(x - 22, y, x - FOOT / 2, y, 0.2)
@@ -45,8 +47,13 @@ def draw(paper: str) -> bytes:
         g.text(x, y - 24, "starts here" if name == "C2" else "goes here", 2.2)
     g.line(-4, 0, 4, 0, 0.3)
     g.line(0, -4, 0, 4, 0.3)
-    for n, (x, y, s) in {2: (-g.w / 2 + 14, 0, "arm 2"), 4: (g.w / 2 - 14, 0, "arm 4"), 3: (0, 82, "arm 3 stands on this side")}.items():
+    for x, y, s in ((-120, 0, "arm 2"), (120, 0, "arm 4"), (0, 82, "arm 3 stands on this side")):
         g.text(x, y - 1.2, s, 2.6, grey=0.3)
+    for k in (-1, 1):
+        for y in range(-104, 105, 6):
+            g.line(k * CUT, y, k * CUT, y + 3, 0.15, 0.4)
+    g.text(-104, 84, "dashed: cut here if", 2.0, grey=0.3)
+    g.text(-104, 80.5, "arms 2 and 4 are there", 2.0, grey=0.3)
     a, b = 50.0, -50.0
     g.line(-a, b, a, b, 0.25)
     for k in range(11):
