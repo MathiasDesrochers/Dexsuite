@@ -73,8 +73,9 @@ def eye_camera(t, gs, scene):
 
 
 # The bracket's design was drawn from these sides: (degrees up, degrees round from the gripper's x toward its y). The
-# last one is cut through the middle between the fingers (x = -5 mm): only what is behind it shows.
-SIDES = {"camera_side": (20, 50), "jaw_end": (10, -20), "up_the_fingers": (-60, 70), "cut": (0, 0)}
+# fourth is cut through the middle between the fingers (x = -5 mm): only what is behind it shows. The last two: the lenses.
+SIDES = {"camera_side": (20, 50), "jaw_end": (10, -20), "up_the_fingers": (-60, 70), "cut": (0, 0), "along_x": (0, 0),
+         "lenses": (-22, 62), "lenses_low": (-35, 35)}
 HANGING_Q = np.array([0.0, 1.05, math.pi / 2 - 1.05, 0.0, 0.0, 0.0])     # reaching out, the gripper hanging free, fingers down
 
 
@@ -99,7 +100,8 @@ def closeup(out, grips=(0.35, 1.55), fov=14.0, wide=0.21, rgb=so101_camera.ORANG
         q = HANGING_Q.copy()
         q[so101.GRIP_DOF] = g
         e.set_dofs_position(q)
-        sc.visualizer.update_visual_states(force_render=True)
+        e.control_dofs_position(q)
+        w.step()                       # Genesis redraws the arm only after a step
         p, r = arm.grip_pose()
         R = so101.quat_to_mat(r)
         at = p + R @ middle
