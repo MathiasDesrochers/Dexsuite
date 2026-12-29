@@ -1098,7 +1098,8 @@ def one_take(t, pid, arm, who, top=None):
 
 
 def takes(a):
-    """Checks 3 and 4: takes on a fresh tower each, "L10b:1" (block : arm that pushes), a top slot after it if asked."""
+    """Checks 3 and 4: takes on a fresh tower each, "L10b:1" (block : arm that pushes; if it can't, the next one), a top
+    slot after it if asked."""
     t = build(a, cameras=bool(a.clip))
     rows = []
     for i, item in enumerate(a.takes.split(",")):
@@ -1113,7 +1114,13 @@ def takes(a):
             order = [x for x in (3, 4, 1, 2)]
             top = ((i + a.seed) % 3, order[i % 4:] + order[:i % 4])
         try:
-            row = one_take(t, pid, arm, a.who, top)
+            refused = []
+            for x in [arm] + [1 + (arm + n) % 4 for n in range(3)]:       # refused before moving: the next arm tries
+                row = one_take(t, pid, x, a.who, top)
+                if not row["reason"].endswith("refused before moving"):
+                    break
+                refused.append(row["reason"])
+            row["refused"] = refused
         except Exception as e:                        # the solver gave up: say so, and leave
             row = {"block": pid, "arm": arm, "error": f"{type(e).__name__}: {str(e)[:200]}"}
         finally:
