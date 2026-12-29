@@ -21,8 +21,8 @@ def deg(*x):
 
 
 @pytest.fixture
-def g(make_guards):
-    return make_guards()
+def g(so101_guards):
+    return so101_guards()
 
 
 def says(g, p, words, **kw):
@@ -60,11 +60,11 @@ def test_an_arm_in_the_margin_may_only_come_out(g):
 LOW = deg(0, 20, 20, 50, 90)                 # reaching down, under the level of its base
 
 
-def test_the_table(g, make_guards):
+def test_the_table(g, so101_guards):
     says(g, path(HOME, LOW), "level of its base")
-    measured = make_guards(floor=Floor(np.array([0, 0, 0.02]), np.array([0, 0, 1.0]), True))
+    measured = so101_guards(floor=Floor(np.array([0, 0, 0.02]), np.array([0, 0, 1.0]), True))
     says(measured, path(HOME, LOW), "the table")
-    far = make_guards(floor=Floor(np.array([0, 0, -0.60]), np.array([0, 0, 1.0]), True))
+    far = so101_guards(floor=Floor(np.array([0, 0, -0.60]), np.array([0, 0, 1.0]), True))
     assert not any("above" in x or "UNDER" in x for x in far.check(path(HOME, LOW)))
 
 
@@ -110,24 +110,24 @@ def test_the_arm_against_itself(g):
     says(g, path(HOME, HOME + deg(5, 0, 0, 0, 0)), "wasn't checked")
 
 
-def test_the_margins_have_a_floor(make_guards):
+def test_the_margins_have_a_floor(so101_guards):
     for kw in ({"margin": 0.0}, {"joint_margin": 0.0}):
         with pytest.raises(ValueError):
-            make_guards(**kw)
+            so101_guards(**kw)
 
 
-def test_two_arms_may_share_one_check(the_body):
+def test_two_arms_may_share_one_check(so101_body):
     """The overview's finding on the Gen3 lite: two arms in one program overwrote each other's pose."""
     import threading
 
     rng = np.random.default_rng(0)
     qs = [rng.uniform(model.LO, model.HI) for _ in range(300)]
-    want = [the_body.hits(q) for q in qs]
+    want = [so101_body.hits(q) for q in qs]
     bad = []
 
     def go(k):
         for i in np.random.default_rng(k).permutation(len(qs)):
-            if the_body.hits(qs[i]) != want[i]:
+            if so101_body.hits(qs[i]) != want[i]:
                 bad.append(i)
 
     ts = [threading.Thread(target=go, args=(k,)) for k in range(4)]

@@ -17,13 +17,13 @@ def home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(scope="session")
-def the_body():
+def so101_body():
     return model.SelfCheck()
 
 
 @pytest.fixture
-def make_guards(the_body):
-    return lambda **kw: G.Guards(**{"body": the_body, **kw})
+def so101_guards(so101_body):
+    return lambda **kw: G.Guards(**{"body": so101_body, **kw})
 
 
 def known(s, arm=1, checked=True) -> angles.Angles:
@@ -36,7 +36,7 @@ def known(s, arm=1, checked=True) -> angles.Angles:
 
 
 @pytest.fixture
-def rig(make_guards, tmp_path):
+def rig(so101_guards, tmp_path):
     """A stand-in and the driver on it: ``with rig(go=True) as (standin, arm)``. ``known_as``: other angles than its own."""
 
     @contextmanager
@@ -45,7 +45,7 @@ def rig(make_guards, tmp_path):
         say = ([] if said is None else said).append
         with StandIn(q=q, on=on, clock=c, **kw) as s:
             s.held = not on
-            with Arm(s.port, known(s) if known_as is None else known_as(s), guards or make_guards(), go=go, clock=c, say=say,
+            with Arm(s.port, known(s) if known_as is None else known_as(s), guards or so101_guards(), go=go, clock=c, say=say,
                      log=str(tmp_path / "log.jsonl")) as arm:
                 yield s, arm
 

@@ -353,9 +353,9 @@ def test_asked_to_end_it_stops_and_holds(home, sig):
         assert "it stands still and holds" in out and holds(s, 1.0)
 
 
-def test_two_arms_at_once(rig, make_guards, tmp_path):
+def test_two_arms_at_once(rig, so101_guards, tmp_path):
     """The overview's ask: two arms moving in one program, sharing a body check, 25 times."""
-    g = make_guards()
+    g = so101_guards()
     for i in range(25):
         with StandIn(q=HOME, on=True, clock=FastClock()) as s1, StandIn(q=HOME, on=True, clock=FastClock()) as s2:
             bad = []
