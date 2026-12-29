@@ -194,7 +194,8 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
                 t.solid(f"a chock of {sid} {s}", size, (p[0], p[1], ch[2] / 2))
                 sc.add_entity(gs.morphs.Box(size=size, pos=(p[0], p[1], ch[2] / 2), fixed=True),
                               surface=gs.surfaces.Default(color=(0.4, 0.4, 0.4)))
-        for k in range(min(discs_per_arm, len(sl))):
+        fill = (c.get("supply_slots") or {}).get(str(a), range(len(sl)))
+        for k in list(fill)[:min(discs_per_arm, len(sl))]:
             xy = sl[k]
             pref = "X" if team[a] == "A" else "O"
             pid = f"{pref}{_count(t, pref) + 1}"

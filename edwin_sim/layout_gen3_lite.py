@@ -54,6 +54,14 @@ C4 = {
     "angle_deg": 45.0,
     "foot": (0.030, 0.14, 0.008),          # along the rack, across, high
     "chock": (0.020, 0.004, 0.008, 0.0194),  # along the disc's axis, thick, high, middle's distance from the disc's
+    # Which waiting places (0-based indices into corner_slots) hold discs first: omits inner slot 4 (arms 1, 3) and 5
+    # (arms 2, 4) that stood behind the rack's far end column, mirroring arms 2 and 4 about the rack's diagonal (S5c).
+    "supply_slots": {
+        "1": [0, 1, 2, 4, 6, 8, 3, 5, 7],
+        "2": [0, 1, 2, 3, 5, 7, 4, 6, 8],
+        "3": [0, 1, 2, 4, 6, 8, 3, 5, 7],
+        "4": [0, 1, 2, 3, 5, 7, 4, 6, 8],
+    },
 }
 
 # A disc waits with its flat side to its arm, so the hand comes with its camera to the side, never over the rack or
