@@ -11,6 +11,10 @@
         Every message of the own views (system, text, tool, refusals, the picture file's name) searched for a name the arms
         share. World views are counted beside it, to show the search finds them.
 
+    python -m edwin_game.picturecheck live <live run folder> ... [--out live.json]
+        The live games counted: finished, moves done, moves tried twice, refused answers, touches, seconds a turn (looking,
+        moving), and whether the table was the game's board after every move.
+
 Nothing here calls a model."""
 
 from __future__ import annotations
@@ -133,6 +137,54 @@ def check_same(folders, work: str) -> dict:
     return {"boards": out, "bad": bad[:40], "n_bad": len(bad)}
 
 
+# ---------------------------------------------------------------------- live
+def check_live(folders) -> dict:
+    out, bad = {}, []
+    for path in logs(folders):
+        recs = read_log(path)
+        setup, end = recs[0], recs[-1]
+        assert setup["backend"] != "text", path
+        row = out.setdefault(f"{setup['scene']} {kind_of(setup)}", {
+            "games": 0, "finished": 0, "turns": 0, "moves": 0, "moves_done": 0, "tried_twice": 0, "refused": 0, "table_differs": 0,
+            "touches_moving": 0, "touches_looking": 0, "touched": {}, "look_arm_s": [], "look_wall_s": [], "move_arm_s": [],
+            "game_wall_s": []})
+        row["games"] += 1
+        row["finished"] += end.get("status") == "done"
+        row["game_wall_s"].append(end.get("wall_s") or 0)
+        if end.get("status") != "done" or not (end.get("table") or {}).get("agrees"):
+            bad.append({"log": path, "status": end.get("status"), "table": end.get("table"),
+                        "why": [r.get("why") for r in recs if r["type"] == "stopped"]})
+        for r in recs:
+            if r["type"] != "turn":
+                continue
+            row["turns"] += 1
+            row["refused"] += sum(a.get("engine") != "ok" for a in r["attempts"])
+            pic, sim = r.get("picture") or {}, r.get("sim")
+            if pic:
+                row["look_arm_s"].append(pic["look_s"])
+                row["look_wall_s"].append(pic["wall_s"])
+            touched = [("looking", x) for x in pic.get("touches") or []]
+            if sim:
+                row["moves"] += 1
+                row["moves_done"] += bool(sim["ok"])
+                row["tried_twice"] += len(sim["tries"]) > 1
+                row["table_differs"] += not sim["agrees"]
+                row["move_arm_s"].append(sum(t["sim_s"] or 0 for t in sim["tries"]))
+                touched += [("moving", x) for t in sim["tries"] for x in t.get("touches") or []]
+                if not (sim["ok"] and sim["agrees"]):
+                    bad.append({"log": path, "turn": r["turn"], "asked": sim["asked"], "reason": sim["reason"],
+                                "differences": sim["differences"]})
+            for when in ("looking", "moving"):
+                row[f"touches_{when}"] += any(w == when for w, _ in touched)       # turns with at least one
+            for _, x in touched:
+                row["touched"][x] = row["touched"].get(x, 0) + 1
+    for row in out.values():
+        for k in ("look_arm_s", "look_wall_s", "move_arm_s", "game_wall_s"):
+            v = [float(x) for x in row.pop(k)]
+            row[k] = {"mean": round(sum(v) / len(v), 1), "max": round(max(v), 1)} if v else None
+    return {"boards": out, "bad": bad[:40], "n_bad": len(bad)}
+
+
 # ---------------------------------------------------------------------- leaks
 def texts(request: dict, own_file: str | None) -> list[str]:
     """Every word of a request (its pictures' bytes are only a path and a fingerprint in the log)."""
@@ -164,14 +216,14 @@ def check_leaks(folders) -> dict:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("read", "same", "leaks"))
+    ap.add_argument("what", choices=("read", "same", "live", "leaks"))
     ap.add_argument("folders", nargs="+")
     ap.add_argument("--work", default=None, help="same: a folder for the fast way's pictures")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     if a.what == "same" and not a.work:
         ap.error("same needs --work")
-    res = check_read(a.folders) if a.what == "read" else check_leaks(a.folders) if a.what == "leaks" else check_same(a.folders, a.work)
+    res = check_same(a.folders, a.work) if a.what == "same" else {"read": check_read, "live": check_live, "leaks": check_leaks}[a.what](a.folders)
     text = json.dumps(res, indent=1)
     if a.out:
         with open(a.out, "w") as f:
