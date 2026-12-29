@@ -277,6 +277,22 @@ def test_read_finds_the_board_in_a_drawn_picture():
     assert P.read(turned, g.scene, g.scene_config(), 1, "world_picture") != want
 
 
+def test_camera_turns_upside_down_pose_right_way_up(monkeypatch):
+    from edwin_game import picread as P
+
+    g = make_game("tictactoe", GEN3, 0)
+    up = np.eye(4)
+    up[:3, :3] = [[1.0, 0.0, 0.0], [0.0, 0.8, -0.6], [0.0, 0.6, 0.8]]
+    up[:3, 3] = [0.0, 0.0, 0.5]
+    down = up @ np.diag([-1.0, -1.0, 1.0, 1.0])
+    assert up[2, 1] > 0 and down[2, 1] < 0
+    monkeypatch.setattr(P, "_look_in_base", lambda robot, scene: tuple(map(tuple, up)))
+    T_up, _ = P.camera(g.board.t, g.scene, 1, "own_picture")
+    monkeypatch.setattr(P, "_look_in_base", lambda robot, scene: tuple(map(tuple, down)))
+    T_down, _ = P.camera(g.board.t, g.scene, 1, "own_picture")
+    assert np.allclose(T_down, T_up)
+
+
 # ---------------------------------------------------------------------- the dry run
 def test_a_dry_run_goes_through_the_real_client_and_pays_nothing(tmp_path, monkeypatch):
     from edwin_game import spend

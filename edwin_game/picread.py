@@ -56,7 +56,10 @@ def camera(t, scene: str, arm: int, kind: str) -> tuple:
     pos, yaw = t.L.arm_base_pose(arm)
     B = np.eye(4)
     B[:2, :2], B[:3, 3] = [[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]], pos
-    return B @ np.array(_look_in_base(t.robot, scene)), V.FOV_V
+    T = B @ np.array(_look_in_base(t.robot, scene))
+    if T[2, 1] < 0:                                  # held upside down: armview._shoot turns the picture right way up
+        T = T @ np.diag([-1.0, -1.0, 1.0, 1.0])
+    return T, V.FOV_V
 
 
 def outlines(t, eye, above: bool) -> dict:
