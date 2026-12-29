@@ -8,7 +8,9 @@
 
 An arm's camera is an Intel RealSense D435i's colour camera (69 x 42 deg, 1920 x 1080) held by the collar on its
 gripper: ``gen3lite_camera.json`` says where. The look pose is the same joint angles for the four arms: it changes from
-game to game, never from arm to arm. The world camera hangs straight above the table, arm 1 at the picture's bottom.
+game to game, never from arm to arm. An arm looks with its fingers wide open: the camera is right beside them, and
+closed they would hide about a third of a board. The world camera hangs straight above the table, arm 1 at the
+picture's bottom.
 
 What a picture shows is read from the picture, never from the known positions (rules fixed before the first run):
 - **a piece is seen** when at least 30 % of its outline shows in the segmentation picture, and at least 200 pixels
@@ -237,33 +239,30 @@ class Views:
 
     def _ways(self, arm: int, q):
         """The Gen3 lite's way to its look pose and back, timed inside Kinova's limits: (there, back). It goes around
-        the pieces and the other arms; the gripper stays closed."""
+        the pieces and the other arms."""
         from edwin_sim.moves_gen3 import around
 
         a, pl = self.t.arms[arm], self.t.arms[arm].planner
         pl.hold(None)
         pl.set_pieces(around(self.t, None))
-        path, why = pl.connect(a.home, q, a.g)
-        if path is None:
-            raise RuntimeError(f"arm {arm} can't get to its look pose: {why}")
-        out = []
-        for p in (path, path[::-1]):
-            tr, why = pl.timed([p], a.g)
-            if tr is None:
-                raise RuntimeError(f"arm {arm}'s way to its look pose: {why}")
-            out.append(tr)
-        return out
+        trip, why = look_trip(pl, a.home, q)
+        if trip is None:
+            raise RuntimeError(f"arm {arm} can't get to its look pose and back: {why}")
+        return trip
 
     # ------------------------------------------------------------------ the picture
     def look(self, arm: int, drive: bool = True, on_shot=None) -> Look:
         """The arm goes to its look pose, takes its picture and comes back home. ``drive=False``: the picture only, the
         arm put there and back without moving (for checks: no time passes on the table). ``on_shot(look)``: called at
         the moment of the picture."""
+        from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN, tip_angle
+
         a = self.t.arms[arm]
         q, t0 = self.look_q(arm), self.t.world.t
         if drive and self.robot != "so_101":
             there, back = self._ways(arm, q)
             for tr, shoot in ((there, True), (back, False)):
+                a.grip(GRIP_OPEN if shoot else GRIP_CLOSED, wait=False)
                 ok, why = a.run(tr)
                 if not ok:
                     raise RuntimeError(f"arm {arm} on its way {'to' if shoot else 'back from'} its look pose: {why}")
@@ -284,6 +283,8 @@ class Views:
             was = a.ent.get_dofs_position().cpu().numpy().copy()
             put = was.copy()
             put[a.ja if self.robot != "so_101" else slice(len(q))] = q
+            if self.robot != "so_101":
+                put[a.jf] = [GRIP_OPEN, -GRIP_OPEN, tip_angle(GRIP_OPEN), tip_angle(GRIP_OPEN)]
             a.ent.set_dofs_position(put)
             shot = self._shoot(arm)
             a.ent.set_dofs_position(was)
@@ -424,6 +425,26 @@ class Views:
         text = describe(self.t.name, look.arm, where(self.t), self.t.config, visible=look.seen,
                         words={"supply_none": "no piece in view"})
         return "\n".join([text] + unseen_slots(self.t, look.arm, look.seen))
+
+
+def look_trip(pl, home, q):
+    """((there, back) timed, why not): from home to a look pose and back with the fingers wide open. They open and close
+    on the way, so the way must be free with them closed too. ``pl``: the arm's planner, its pieces set."""
+    from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN
+
+    path, why = pl.connect(home, q, GRIP_OPEN)
+    if path is None:
+        return None, why
+    out = []
+    for p in (path, path[::-1]):
+        tr, why = pl.timed([p], GRIP_OPEN)
+        if tr is None:
+            return None, why
+        hit = next((h for h in (pl.hits(v, GRIP_CLOSED) for v in tr.q[::3]) if h), None)
+        if hit:
+            return None, "with the fingers closed: " + "; ".join(hit)
+        out.append(tr)
+    return out, ""
 
 
 def slots_of(t, arm: int) -> dict:
