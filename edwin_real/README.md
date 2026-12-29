@@ -92,7 +92,7 @@ its four marks, driven there with the Xbox pad; three give the base's place and 
   it, with `--quick` for the emergency stop.
 - That it holds its pose after an emergency stop from here or from the pad's RB, and that it stops by itself when the
   cable comes out.
-- By USB on Linux: the driver (`rndis_host`, expected), how four arms behave on one hub, and that Kinova's 2.9.1 gets along
+- By USB on Linux: the driver (`rndis_host`, expected; `doctor` also names a network plug it doesn't know), how four arms behave on one hub, and that Kinova's 2.9.1 gets along
   with a Gen3 lite.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
 - How well it follows a path, and where its fingertips really are: the model's arm is perfect, a real one isn't.

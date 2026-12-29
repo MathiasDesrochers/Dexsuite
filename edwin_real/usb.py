@@ -15,7 +15,9 @@ from dataclasses import dataclass
 
 ARM_IP = "192.168.1.10"          # every Gen3 lite by USB
 PC_IP = "192.168.1.11"           # the PC, on each plug (Kinova's guide, page 47)
-DRIVERS = ("rndis_host",)        # what Linux runs an arm's cable with
+DRIVER = "rndis_host"            # what Linux should run an arm's cable with
+OTHER_DRIVERS = ("cdc_ether", "cdc_ncm", "cdc_eem", "cdc_subset", "cdc_mbim")      # or one of these: nobody writes which
+MAKERS = ("0525", "1d6b")        # with those, root_setup.sh takes a plug for an arm only from these makers
 _NET = "/sys/class/net"
 _turn = itertools.count()
 
@@ -31,21 +33,32 @@ class Plug:
     def ours(self) -> bool:
         return is_arm_name(self.name)
 
+    @property
+    def like_an_arm(self) -> bool:
+        """root_setup.sh takes it for an arm."""
+        return self.ours or self.driver == DRIVER or (self.driver in OTHER_DRIVERS and self.usb[:4] in MAKERS)
+
+    @property
+    def maybe(self) -> bool:
+        """It could be an arm that root_setup.sh doesn't know."""
+        return not self.like_an_arm and self.driver in OTHER_DRIVERS
+
 
 def is_arm_name(name: str) -> bool:
     return name.startswith("arm") and name[3:].isdigit()
 
 
 def plugs() -> list[Plug]:
-    """The network plugs that are arms, or look like one."""
+    """Every network plug on USB (not the Wi-Fi sticks), the arms among them."""
     if not hasattr(socket, "SO_BINDTODEVICE"):                          # Windows
         return []
     out = []
     for i, name in sorted(socket.if_nameindex()):
         drv = os.path.basename(os.path.realpath(f"{_NET}/{name}/device/driver")) if os.path.exists(
             f"{_NET}/{name}/device/driver") else ""
-        if is_arm_name(name) or drv in DRIVERS:
-            out.append(Plug(name, drv, address(name) == PC_IP, _usb_id(f"{_NET}/{name}/device")))
+        usb = _usb_id(f"{_NET}/{name}/device") if drv else ""
+        if is_arm_name(name) or (usb and not os.path.exists(f"{_NET}/{name}/phy80211")):
+            out.append(Plug(name, drv, address(name) == PC_IP, usb))
     return out
 
 

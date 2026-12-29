@@ -315,6 +315,34 @@ def test_the_password_is_never_written(arm_on, tmp_path):
 
 
 # ---- several arms, one program -------------------------------------------------------------------------------------------------
+def test_the_fault_is_named_when_the_news_comes_first(make_guards):
+    """"The path is given up" can come before the fault shows in what's read."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with StandIn(q=M.HOME, rate=3) as s, Arm(s.ip, ("a", "b"), make_guards(), port=s.port, go=True, say=lambda *_: None) as a, \
+            ThreadPoolExecutor(1) as ex:
+        read, late = a.read, []
+
+        def behind():
+            x = read()
+            if x.faults and not late:
+                while not any(e[0] == "ABORT" for e in a._events):
+                    time.sleep(0.002)
+                late.append(x.faults)
+                x.faults = []
+            return x
+
+        a.read = behind
+        f = ex.submit(a.joint, 1, 40)
+        while s.path is None:
+            time.sleep(0.005)
+        time.sleep(0.3)
+        s.fault()
+        with pytest.raises(ArmFault):
+            f.result(20)
+        assert late
+
+
 def test_two_arms_at_once_keep_their_own_news(make_guards):
     """Kinova's library keeps its list of listeners on the class, shared by all arms: one stopped must not stop the other."""
     from concurrent.futures import ThreadPoolExecutor
