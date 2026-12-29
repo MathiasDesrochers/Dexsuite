@@ -1,6 +1,6 @@
 # Reach table: connect4, the SO-101 with its camera
 
-**Planned, not driven: the SO-101 with its D435i, a straight USB plug and the bracket on the gripper.** yes = the whole move there and back plans clear of the fixed scene; yes (IK) = the approach and grasp poses only (another arm's slot); no = why not. Nothing here was run in physics.
+**Planned, not driven: the SO-101 with its D435i, a straight USB plug and the bracket on the gripper.** yes = the whole move there and back plans clear of the fixed scene; yes, not back = it can put a piece there but not pick it up again (no game does); yes (IK) = the approach and grasp poses only (another arm's slot); no = why not. Nothing here was run in physics.
 
 | place | kind | arm 1 | arm 2 | arm 3 | arm 4 |
 |---|---|---|---|---|---|

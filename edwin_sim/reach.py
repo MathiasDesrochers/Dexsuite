@@ -284,10 +284,12 @@ def planned(scene, cells_file):
             elif "slot" in r:
                 ok, why, how = r["ok"], r["why"], "planned"
             else:
-                ok, why, how = r["put"] and r["take"] in (True, None), r["why"], "planned"
+                ok, why, how = r["put"], r["why"], "planned"      # reach = bringing a piece there, as every game does
             rows.append({"place": plid, "kind": pl.kind, "x": round(float(pl.xy[0]), 4), "y": round(float(pl.xy[1]), 4),
                          "owner": pl.owner, "arm": a, "reachable": bool(ok), "checked_by": how, "why": "" if ok and how != "IK" else why,
-                         "error_m": None})
+                         "error_m": None, "take_back": None if r is None or "slot" in r or not r["put"] else r["take"]})
+            if rows[-1]["take_back"] is False:
+                rows[-1]["why"] = "can't take it back: " + r["why"]
     out = so101_camera.reach_path(scene)[: -len(".json")]
     os.makedirs(os.path.dirname(out), exist_ok=True)
     note = "planned, not driven: the SO-101 with its D435i, a straight USB plug and the bracket on the gripper"
@@ -297,11 +299,13 @@ def planned(scene, cells_file):
         w.writeheader()
         w.writerows(rows)
     md = [f"# Reach table: {scene}, the SO-101 with its camera", "", f"**{note[0].upper() + note[1:]}.** yes = the whole move there "
-          "and back plans clear of the fixed scene; yes (IK) = the approach and grasp poses only (another arm's slot); no = why "
+          "and back plans clear of the fixed scene; yes, not back = it can put a piece there but not pick it up again (no game "
+          "does); yes (IK) = the approach and grasp poses only (another arm's slot); no = why "
           "not. Nothing here was run in physics.", "",
           "| place | kind | " + " | ".join(f"arm {a}" for a in t.arms) + " |", "|---|---|" + "---|" * len(t.arms)]
     for plid, pl in t.places.items():
-        said = {r["arm"]: "no: " + r["why"] if not r["reachable"] else "yes" if r["checked_by"] == "planned" else "yes (IK)"
+        said = {r["arm"]: "no: " + r["why"] if not r["reachable"] else "yes (IK)" if r["checked_by"] == "IK"
+                else "yes, not back" if r["take_back"] is False else "yes"
                 for r in rows if r["place"] == plid}
         md.append(f"| {plid} | {pl.kind} | " + " | ".join(said[a] for a in t.arms) + " |")
     open(out + ".md", "w").write("\n".join(md) + "\n")

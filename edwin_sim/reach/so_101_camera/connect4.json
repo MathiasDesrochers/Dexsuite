@@ -13,7 +13,8 @@
    "reachable": false,
    "checked_by": "planned",
    "why": "s1_2 -> c1: place: no release solves",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c1",
@@ -25,7 +26,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c1",
@@ -37,7 +39,8 @@
    "reachable": false,
    "checked_by": "planned",
    "why": "s3_4 -> c1: carry: the arm would hit gripper - arm 2 at [-0.112, 0.065, 0.174] (and 20 other paths failed)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c1",
@@ -49,7 +52,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c2",
@@ -61,7 +65,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c2",
@@ -73,7 +78,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c2",
@@ -85,7 +91,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c2",
@@ -97,7 +104,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c3",
@@ -109,7 +117,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c3",
@@ -121,7 +130,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c3",
@@ -133,7 +143,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c3",
@@ -145,7 +156,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c4",
@@ -157,7 +169,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c4",
@@ -169,7 +182,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c4",
@@ -181,7 +195,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c4",
@@ -193,7 +208,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c5",
@@ -205,7 +221,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c5",
@@ -217,7 +234,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c5",
@@ -229,7 +247,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c5",
@@ -241,7 +260,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c6",
@@ -253,7 +273,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c6",
@@ -265,7 +286,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c6",
@@ -277,7 +299,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c6",
@@ -289,7 +312,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c7",
@@ -301,7 +325,8 @@
    "reachable": false,
    "checked_by": "planned",
    "why": "s1_9 -> c7: carry: the arm would hit gripper - arm 4 at [0.112, -0.065, 0.174] (and 20 other paths failed)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c7",
@@ -313,7 +338,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c7",
@@ -325,7 +351,8 @@
    "reachable": false,
    "checked_by": "planned",
    "why": "s3_6 -> c7: place: no release solves",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "c7",
@@ -337,7 +364,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_1",
@@ -349,7 +377,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_1",
@@ -361,7 +390,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_1",
@@ -373,7 +403,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_1",
@@ -385,7 +416,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_2",
@@ -397,7 +429,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_2",
@@ -409,7 +442,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_2",
@@ -421,7 +455,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_2",
@@ -433,7 +468,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_3",
@@ -445,7 +481,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_3",
@@ -457,7 +494,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_3",
@@ -469,7 +507,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_3",
@@ -481,7 +520,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_4",
@@ -493,7 +533,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_4",
@@ -505,7 +546,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_4",
@@ -517,7 +559,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_4",
@@ -529,7 +572,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_5",
@@ -541,7 +585,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_5",
@@ -553,7 +598,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_5",
@@ -565,7 +611,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_5",
@@ -577,7 +624,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_6",
@@ -589,7 +637,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_6",
@@ -601,7 +650,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_6",
@@ -613,7 +663,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_6",
@@ -625,7 +676,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_7",
@@ -637,7 +689,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_7",
@@ -649,7 +702,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_7",
@@ -661,7 +715,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_7",
@@ -673,7 +728,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_8",
@@ -685,7 +741,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_8",
@@ -697,7 +754,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_8",
@@ -709,7 +767,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_8",
@@ -721,7 +780,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_9",
@@ -733,7 +793,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_9",
@@ -745,7 +806,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_9",
@@ -757,7 +819,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s1_9",
@@ -769,7 +832,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_1",
@@ -781,7 +845,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_1",
@@ -793,7 +858,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_1",
@@ -805,7 +871,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_1",
@@ -817,7 +884,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_2",
@@ -829,7 +897,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_2",
@@ -841,7 +910,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_2",
@@ -853,7 +923,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_2",
@@ -865,7 +936,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_3",
@@ -877,7 +949,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_3",
@@ -889,7 +962,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_3",
@@ -901,7 +975,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_3",
@@ -913,7 +988,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_4",
@@ -925,7 +1001,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_4",
@@ -937,7 +1014,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_4",
@@ -949,7 +1027,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_4",
@@ -961,7 +1040,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_5",
@@ -973,7 +1053,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_5",
@@ -985,7 +1066,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_5",
@@ -997,7 +1079,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_5",
@@ -1009,7 +1092,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_6",
@@ -1021,7 +1105,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_6",
@@ -1033,7 +1118,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_6",
@@ -1045,7 +1131,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_6",
@@ -1057,7 +1144,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_7",
@@ -1069,7 +1157,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_7",
@@ -1081,7 +1170,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_7",
@@ -1093,7 +1183,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_7",
@@ -1105,7 +1196,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_8",
@@ -1117,7 +1209,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_8",
@@ -1129,7 +1222,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_8",
@@ -1141,7 +1235,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_8",
@@ -1153,7 +1248,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_9",
@@ -1165,7 +1261,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_9",
@@ -1177,7 +1274,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_9",
@@ -1189,7 +1287,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s2_9",
@@ -1201,7 +1300,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_1",
@@ -1213,7 +1313,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_1",
@@ -1225,7 +1326,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_1",
@@ -1237,7 +1339,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_1",
@@ -1249,7 +1352,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_2",
@@ -1261,7 +1365,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_2",
@@ -1273,7 +1378,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_2",
@@ -1285,7 +1391,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_2",
@@ -1297,7 +1404,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_3",
@@ -1309,7 +1417,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_3",
@@ -1321,7 +1430,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_3",
@@ -1333,7 +1443,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_3",
@@ -1345,7 +1456,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_4",
@@ -1357,7 +1469,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_4",
@@ -1369,7 +1482,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_4",
@@ -1381,7 +1495,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_4",
@@ -1393,7 +1508,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_5",
@@ -1405,7 +1521,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_5",
@@ -1417,7 +1534,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_5",
@@ -1429,7 +1547,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_5",
@@ -1441,7 +1560,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_6",
@@ -1453,7 +1573,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_6",
@@ -1465,7 +1586,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_6",
@@ -1477,7 +1599,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_6",
@@ -1489,7 +1612,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_7",
@@ -1501,7 +1625,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_7",
@@ -1513,7 +1638,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_7",
@@ -1525,7 +1651,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_7",
@@ -1537,7 +1664,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_8",
@@ -1549,7 +1677,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_8",
@@ -1561,7 +1690,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_8",
@@ -1573,7 +1703,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_8",
@@ -1585,7 +1716,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_9",
@@ -1597,7 +1729,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_9",
@@ -1609,7 +1742,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_9",
@@ -1621,7 +1755,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s3_9",
@@ -1633,7 +1768,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_1",
@@ -1645,7 +1781,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_1",
@@ -1657,7 +1794,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_1",
@@ -1669,7 +1807,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_1",
@@ -1681,7 +1820,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_2",
@@ -1693,7 +1833,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_2",
@@ -1705,7 +1846,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_2",
@@ -1717,7 +1859,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_2",
@@ -1729,7 +1872,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_3",
@@ -1741,7 +1885,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_3",
@@ -1753,7 +1898,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_3",
@@ -1765,7 +1911,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_3",
@@ -1777,7 +1924,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_4",
@@ -1789,7 +1937,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_4",
@@ -1801,7 +1950,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (38.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_4",
@@ -1813,7 +1963,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_4",
@@ -1825,7 +1976,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_5",
@@ -1837,7 +1989,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_5",
@@ -1849,7 +2002,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (35.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_5",
@@ -1861,7 +2015,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_5",
@@ -1873,7 +2028,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_6",
@@ -1885,7 +2041,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "behind the shoulder_pan's reach (114 deg, limit 110)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_6",
@@ -1897,7 +2054,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (37.5 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_6",
@@ -1909,7 +2067,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.3 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_6",
@@ -1921,7 +2080,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_7",
@@ -1933,7 +2093,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_7",
@@ -1945,7 +2106,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (41.2 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_7",
@@ -1957,7 +2119,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (43.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_7",
@@ -1969,7 +2132,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_8",
@@ -1981,7 +2145,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_8",
@@ -1993,7 +2158,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_8",
@@ -2005,7 +2171,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (32.9 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_8",
@@ -2017,7 +2184,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_9",
@@ -2029,7 +2197,8 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_9",
@@ -2041,7 +2210,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_9",
@@ -2053,7 +2223,8 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "no top-down IK (45.0 cm from the pan axis)",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   },
   {
    "place": "s4_9",
@@ -2065,7 +2236,8 @@
    "reachable": true,
    "checked_by": "planned",
    "why": "",
-   "error_m": null
+   "error_m": null,
+   "take_back": null
   }
  ]
 }

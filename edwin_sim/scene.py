@@ -78,6 +78,7 @@ class Table:
         self.cams = {}
         self.log: list[dict] = []
         self.reach: dict | None = None   # (arm, place) -> bool, loaded from the reach check if present
+        self.no_take: set = set()        # (arm, place) where it can put a piece down but not pick it up again
 
     # ------------------------------------------------------------------ build
     @classmethod
@@ -182,6 +183,7 @@ class Table:
         if os.path.exists(path):
             d = json.load(open(path))
             self.reach = {(int(r["arm"]), r["place"]): bool(r["reachable"]) for r in d["rows"]}
+            self.no_take = {(int(r["arm"]), r["place"]) for r in d["rows"] if r.get("take_back") is False}
 
     # ------------------------------------------------------------------ helpers
     def add_piece(self, gs, sc, pid, kind, color, size, pos, euler=(0, 0, 0), owner=None, team=None, rho=650.0,
@@ -268,6 +270,11 @@ class Table:
         if self.reach is not None and (arm, place_id) in self.reach:
             return self.reach[(arm, place_id)]
         return self.L.place_reach_ok(arm, self.places[place_id].xy)
+
+    def can_take(self, arm: int, place_id: str) -> bool:
+        """Can the arm pick a piece up there? As ``can_reach``, but for the few places it can only put one down (the SO-101
+        with its camera, near a neighbour)."""
+        return self.can_reach(arm, place_id) and (arm, place_id) not in self.no_take
 
     def do_move(self, arm: int, piece: str, target: str) -> dict:
         from edwin_sim import scenes

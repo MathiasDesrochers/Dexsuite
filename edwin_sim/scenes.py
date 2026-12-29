@@ -398,7 +398,7 @@ def refuse(t, arm, pid, target):
     src = t.piece_place(pid)
     if src is None:
         return f"{pid} is not on a known place"
-    if not t.can_reach(arm, src):
+    if not t.can_take(arm, src):
         return f"arm {arm} can't reach {pid} at {src}"
     if not t.can_reach(arm, target):
         return f"arm {arm} can't reach {target}"
