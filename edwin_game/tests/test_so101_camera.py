@@ -75,6 +75,33 @@ def test_home_and_ready_are_clear_with_the_camera(mj):
         assert any("own" in h for h in arm.hits(q))
 
 
+def test_the_way_back_to_ready_is_clear_with_the_camera(mj):
+    """From just above a cell the gripper mostly has to turn half round: beside a neighbour the straight joint move
+    swings the camera into it, and the arm goes another way (or says that there is none)."""
+    from edwin_sim import layout as L
+    from edwin_sim import scenes
+    t = plancheck.PlanTable("tictactoe", camera=True)
+    arm = plancheck.PlanArm(1, camera=True)
+    lp = scenes.held_point(so101.grasp_local_point(L.CUBE, L.CUBE))
+    ways = straight_hits = 0
+    for cell in ("A1", "C1", "B3"):
+        for yaw in (0.0, math.pi / 2, math.pi, -math.pi / 2):
+            arm.target = arm.home.copy()
+            g = scenes.plan_grasp(arm, np.r_[t.places[cell].xy, L.CUBE / 2], [yaw], lp, approach=0.06)
+            if g is None:
+                continue
+            q0, q1 = g[1], arm.ready_q(g[1][0])
+            straight_hits += any(arm.hits(q0 + (q1 - q0) * f) for f in np.linspace(0, 1, 40))
+            qs = arm.way_back(lp, q0)
+            if qs is None:
+                continue
+            ways += 1
+            assert all(arm.hits(q) == [] for q in qs)
+            assert np.allclose(qs[-1][1:5], arm.ready_q(qs[-1][0])[1:5], atol=1e-6)      # ready, at some pan
+            assert max(np.abs(b[:5] - a[:5]).max() for a, b in zip([q0] + qs, qs)) < 0.06
+    assert ways and straight_hits
+
+
 @pytest.mark.parametrize("scene", SCENES)
 def test_the_camera_has_its_own_reach_table(scene):
     with open(C.reach_path(scene)) as f:
