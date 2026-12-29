@@ -123,11 +123,12 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
             "choices": [],          # per decision: [arm, the place chosen (None: no answer), the places listed]
             "landed": []}           # per accepted move: [arm, place]
     try:
-        if backend == "sim":
+        if backend != "text":
             from edwin_game.sim import VIEW_FOR_SCENE, SimMirror, live_settings
 
             live = live_settings(cond["live"])
-            sim = SimMirror(game.scene, game.scene_config(), seed, record=record, record_every=int(live["every"]),
+            sim = ctx.real(game) if backend == "real" else SimMirror(
+                            game.scene, game.scene_config(), seed, record=record, record_every=int(live["every"]),
                             fps=live["fps"], view=live["view"] or VIEW_FOR_SCENE.get(game.scene, "show"),
                             res=live["res"] if record else None)
             table = game.board0.copy()
@@ -385,7 +386,10 @@ def main(argv=None):
     ap.add_argument("--config", required=True)
     ap.add_argument("--games", type=int, default=10, help="games per condition")
     ap.add_argument("--seed", type=int, default=0, help="first seed; seeds S..S+N-1 in every condition")
-    ap.add_argument("--backend", choices=("text", "sim"), default="text")
+    ap.add_argument("--backend", choices=("text", "sim", "real"), default="text",
+                    help="real: the real arms' own code, on pretend arms unless --real-arms (edwin_real/game.py)")
+    ap.add_argument("--real-arms", action="store_true", help="real backend: the four real Gen3 lite of this PC. Needs --go")
+    ap.add_argument("--go", action="store_true", help="real backend: somebody is next to the arms and said go")
     ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/agents"))
     ap.add_argument("--budget-usd", type=float, default=0.0)
     ap.add_argument("--ledger-cap-usd", type=float, default=5.0, help="cap on the ledger's total (S2: $5)")
@@ -415,6 +419,10 @@ def main(argv=None):
         spender = Spender(run_id, a.budget_usd, a.ledger_cap_usd, a.ledger)
         client = make_client()
     ctx = Ctx(run_id, spender, client, a.log)
+    if a.backend == "real":
+        from edwin_real.game import opener
+
+        ctx.real = opener(a.real_arms, a.go, out_dir)
     json.dump({"config_path": a.config, "config": cfg, "args": vars(a)}, open(os.path.join(out_dir, "config.json"), "w"),
               indent=1, default=str)
     seeds = list(range(a.seed, a.seed + a.games))
@@ -437,7 +445,7 @@ def main(argv=None):
     def stop_now():
         return ctx.fatal or (spender is not None and spender.stopped)
 
-    if a.backend == "sim" or a.concurrency <= 1:
+    if a.backend != "text" or a.concurrency <= 1:
         for cond, seed in jobs:
             if stop_now():
                 break

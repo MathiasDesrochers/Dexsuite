@@ -1,4 +1,4 @@
-"""One Kinova Gen3 lite over Kinova's API (kortex_api 2.3.0): connect, read, follow a path, grip, stop, close.
+"""One Kinova Gen3 lite over Kinova's API (kortex_api 2.9.1, or 2.3.0): connect, read, follow a path, grip, stop, close.
 
     with Arm("192.168.1.10", login=(user, password), guards=guards.make(), go=True) as arm:
         print(arm.read())
@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from edwin_real import model
+from edwin_real import model, usb
 from edwin_real.guards import Floor, Guards, Refused
 from edwin_real.paths import Caps, Path, line, pace, waypoints
 
@@ -47,7 +47,7 @@ TOO_LOW = 0.010              # m under the lowest point the path asked for: stop
 STILL = 0.5 * DEG            # rad/s: slower than this is standing still
 AT_GOAL = 0.5 * DEG
 STOP_PATIENCE = 1.5          # s a normal stop may take before the quick one
-FIRMWARE = ("2.3.",)         # what kortex_api 2.3.0 is made for (Kinova's table)
+FIRMWARE = ("2.3.",)         # the Gen3 lite's (Kinova's table for kortex_api 2.3.0; 2.9.1 is newer than that table)
 ZONE_NAME = "edwin_real table"
 
 
@@ -133,8 +133,12 @@ def _flags(value: int, enum) -> list[str]:
 
 class Arm:
     def __init__(self, ip: str, login: tuple[str, str], guards: Guards, go: bool = False, port: int = PORT,
-                 log: str | None = None, say=print, undo_dir: str | None = None):
+                 log: str | None = None, say=print, undo_dir: str | None = None, plug: str | None = None,
+                 expect: str = ""):
+        """``plug``: the network plug of this arm's USB cable (``usb.py``): four arms have the same address. ``expect``:
+        its serial number; another arm is refused."""
         self.ip, self.port, self._login = ip, port, login
+        self.plug, self.expect = plug, expect
         self.guards, self.go, self.say = guards, bool(go), say
         self.link = False
         self.serial, self.firmware = "", ""
@@ -173,14 +177,19 @@ class Arm:
 
         _quiet_kortex(self)
         try:
-            socket.create_connection((self.ip, self.port), timeout=3.0).close()
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(3.0)
+                usb.bind(s, self.plug)
+                s.connect((self.ip, self.port))
         except OSError as e:
-            raise LinkLost(f"no arm answers at {self.ip}: {e}. Is it on (green light), and is the USB cable in?") from e
+            raise LinkLost(f"no arm answers at {self.ip}{f' on {self.plug}' if self.plug else ''}: {e}. Is it on (green "
+                           "light), and is the USB cable in?") from e
         self._transport = TCPTransport()
         self._router = RouterClient(self._transport, lambda e: self.log("api", error=str(e)))
         # Kinova keeps this table on the class, shared by every arm of a process: the last one made would get the
         # news of all of them. Give this arm its own.
         self._router.notificationService = {}
+        usb.bind(self._transport.sock, self.plug)
         self._transport.sock.settimeout(3.0)
         self._transport.connect(self.ip, self.port)
         self._transport.sock.settimeout(None)
@@ -203,6 +212,8 @@ class Arm:
 
         c = self._ask(self.base.GetProductConfiguration)
         self.serial = c.kin
+        if self.expect and self.serial != self.expect:
+            raise ArmError(f"this is another arm: {self.serial}, not {self.expect}")
         if c.model != P.MODEL_ID_L31 or (c.degree_of_freedom and c.degree_of_freedom != 6):
             name = P.ModelId.Name(c.model) if c.model in P.ModelId.values() else c.model
             raise ArmError(f"this isn't a Gen3 lite: it says {name}, {c.degree_of_freedom} joints")
@@ -408,7 +419,7 @@ class Arm:
         finally:
             self._moving = False
         rep.sent = True
-        self.log("done", **rep.__dict__)
+        self.log("done", motion=rep.what, **{k: v for k, v in rep.__dict__.items() if k != "what"})
         self.say(str(rep))
         return rep
 
@@ -431,6 +442,10 @@ class Arm:
                 raise ArmError(f"it's too low: {1000 * h:.0f} mm above the table")
             ended = [e for e in self._events if e[0] in ("END", "ABORT")]
             if ended and ended[-1][0] == "ABORT":
+                for wait in (0.0, POLL):                    # the news can come before the fault shows: the fault says more
+                    time.sleep(wait)
+                    if f := self.read().faults:
+                        raise ArmFault(", ".join(f))
                 raise ArmError(f"the arm gave up on the path: {ended[-1][1]}")
             moved = moved or not s.still
             if stop_after is not None and moved and el > stop_after:

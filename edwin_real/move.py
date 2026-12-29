@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import threading
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -66,24 +67,34 @@ def places() -> dict:
     return out
 
 
-def planner(place: Place, others: dict | None = None):
-    """The sim's planner for this arm where it really stands. ``others``: {arm: Place} of the arms that stand by."""
+def table_home() -> np.ndarray:
+    """Where the arms of a table for four wait (rad): folded back behind their bases, out of each other's way. Kinova's
+    own Home holds the hand out over the middle: fine for one arm, not for four."""
+    from edwin_sim import layout_gen3_lite as L
+
+    return np.asarray(L.HOME_Q, float)
+
+
+def planner(place: Place, others: dict | None = None, home=None):
+    """The sim's planner for this arm where it really stands. ``others``: {arm: Place} of the arms that stand by, at
+    ``home`` (default: Kinova's Home), where this one goes back too."""
     G, P, _ = _sim()
     bases = {p.arm: (p.pos, p.yaw) for p in [place, *(others or {}).values()]}
     table = P.Solid("box", (1.6, 1.6, 0.03), np.array([0.0, 0.0, -0.015]))
-    return P.Planner(place.arm, bases, model.HOME, table)
+    return P.Planner(place.arm, bases, model.HOME if home is None else home, table)
 
 
-def solid(b: Block, height: float = 0.0):
+def solid(b: Block, height: float = 0.0, spots: dict | None = None):
     _, P, _ = _sim()
-    x, y = places()[b.at]
+    x, y = (spots or places())[b.at]
     return P.Solid("box", (b.side,) * 3, np.array([x, y, height + b.side / 2]))
 
 
-def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0) -> dict:
-    """The whole move as a joint-path file (``paths.check_file``), planned from joint pose ``now``. Raises ``NoPlan``."""
+def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0, spots: dict | None = None) -> dict:
+    """The whole move as a joint-path file (``paths.check_file``), planned from joint pose ``now``. ``spots``: the board's
+    places, {name: (x, y)} (default: the shape board's). Raises ``NoPlan``."""
     G, P, M = _sim()
-    where = places()
+    where = spots or places()
     if pid not in blocks:
         raise NoPlan(f"there is no piece {pid}; there is {', '.join(sorted(blocks)) or 'none'}")
     if to not in where:
@@ -97,10 +108,10 @@ def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0) -> 
     z = (max(tip + TIP_GAP - b.side, 0.120), tip - 0.004)
     g = replace(g, up=tip + TIP_GAP - b.side / 2, g_open=G.Grip.angle_for(b.side + 2 * SIDE_GAP, *z),
                 g_hold=G.Grip.angle_for(b.side, *z))
-    others = {k: solid(x, height) for k, x in blocks.items() if k != pid}
+    others = {k: solid(x, height, where) for k, x in blocks.items() if k != pid}
     goal = np.array([*where[to], height + b.side / 2 + M.DROP])
     yaws = [k * math.pi / 2 for k in range(-1, 3)]
-    mv, why = M.plan(pl, pid, solid(b, height), others, g, goal, yaws, q_start=np.asarray(now, float))
+    mv, why = M.plan(pl, pid, solid(b, height, where), others, g, goal, yaws, q_start=np.asarray(now, float))
     if mv is None:
         raise NoPlan(why)
     return _file(pl.id, pid, to, mv, ratio(g.g_open), ratio(g.g_hold), b.side, height)
@@ -135,28 +146,66 @@ def _file(arm, pid, to, mv, r_open, r_hold, side, height) -> dict:
                         side_mm=round(1000 * side, 1), height_mm=round(1000 * height, 1)))
 
 
+AT_HOME = 1.0 * DEG
+FINGERS_CLOSED = 0.9       # Kinova's ratio: the planners take the arms that wait with their fingers closed
+
+
 class RealTable:
-    def __init__(self, links: dict, places_: dict, blocks: dict, say=print):
-        """``links``: {arm: driver.Arm}; ``places_``: {arm: place.Place}; ``blocks``: {piece: Block}."""
-        self.links, self.places, self.blocks, self.say = links, places_, dict(blocks), say
+    """One arm, or several on one table: then only one moves at a time, and before each move every other one is read: it
+    must be home, still, its fingers closed and without a fault."""
+
+    def __init__(self, links: dict, places_: dict, blocks: dict, say=print, spots: dict | None = None):
+        """``links``: {arm: driver.Arm}; ``places_``: {arm: place.Place}; ``blocks``: {piece: Block}; ``spots``: the
+        board's places, {name: (x, y)} (default: the shape board's)."""
+        self.links, self.places, self.blocks, self.say, self.spots = links, places_, dict(blocks), say, spots
+        self.home = table_home() if len(links) > 1 else model.HOME
         self._planners: dict = {}
+        self._one = threading.Lock()
+
+    def away(self, arm: int) -> str:
+        """Why this arm isn't waiting as it should, or ''."""
+        s = self.links[arm].read()
+        off = float(np.abs((s.q - self.home + np.pi) % (2 * np.pi) - np.pi).max())
+        if s.faults:
+            return f"arm {arm} is in fault ({', '.join(s.faults)})"
+        if not s.still:
+            return f"arm {arm} is moving"
+        if off > AT_HOME:
+            return f"arm {arm} isn't home ({off / DEG:.0f} deg off)"
+        if s.grip < FINGERS_CLOSED:
+            return f"arm {arm} waits with its fingers open"
+        return ""
 
     def planner(self, arm: int):
         if arm not in self._planners:
-            self._planners[arm] = planner(self.places[arm], {a: p for a, p in self.places.items() if a != arm})
+            self._planners[arm] = planner(self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home)
         return self._planners[arm]
 
     def do_move(self, arm: int, piece: str, to: str, height: float = 0.0, with_block: bool = True, speed: float = 1.0,
                 keep: str | None = None) -> dict:
         """The same call as ``edwin_sim.api.do_move``. Never raises for a refusal: it says why. ``with_block`` False: the
         whole move with nothing in the fingers. ``keep``: the joint path is written there."""
-        import json
-
         if arm not in self.links:
             return {"ok": False, "reason": f"arm {arm} isn't connected", "moved": False}
+        if not self._one.acquire(blocking=False):
+            return {"ok": False, "reason": "another arm is moving: one at a time", "moved": False}
+        try:
+            return self._do_move(arm, piece, to, height, with_block, speed, keep)
+        finally:
+            self._one.release()
+
+    def _do_move(self, arm, piece, to, height, with_block, speed, keep):
+        import json
+
         link = self.links[arm]
         try:
-            d = plan_move(self.planner(arm), piece, self.blocks, to, link.read().q, height)
+            for a in self.links:
+                why = "" if a == arm else self.away(a)
+                if why:
+                    raise Refused(why)
+            if len(self.links) > 1 and set(self.places) != set(self.links):
+                raise Refused("every arm on the table must be connected and have its place")
+            d = plan_move(self.planner(arm), piece, self.blocks, to, link.read().q, height, self.spots)
             if keep:
                 with open(keep, "w") as f:
                     json.dump(d, f)
@@ -165,6 +214,8 @@ class RealTable:
             return {"ok": False, "reason": f"arm {arm}: {piece} to {to}: {e}; refused before moving", "moved": False}
         if out["ok"] and out["moved"] and with_block and not height:
             self.blocks[piece] = replace(self.blocks[piece], at=to)
+        if len(self.links) > 1 and out["moved"]:
+            link.gripper(1.0)                               # it waits with its fingers closed
         return out
 
 

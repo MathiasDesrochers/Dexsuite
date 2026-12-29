@@ -67,10 +67,8 @@ class _No(Exception):
 
 
 class StandIn:
-    ip = "127.0.0.1"
-
     def __init__(self, q=None, rate: float = 1.0, block: float | None = None, firmware: str = "2.3.4",
-                 model_id: int = 2, drift: float = 0.0):
+                 model_id: int = 2, drift: float = 0.0, serial: str = "STAND-IN", ip: str = "127.0.0.1", port: int = 0):
         from kortex_api.autogen.messages import ControlConfig_pb2 as G
 
         self.q = np.array(model.RETRACT if q is None else q, float) / DEG           # deg
@@ -78,7 +76,9 @@ class StandIn:
         self.grip = 0.0
         self._grip_to = 0.0
         self.block = block                       # m: a block between the fingers, this wide
+        self.leaves = False                      # True: once let go, the block stays where it was put
         self.rate, self.firmware, self.model_id = float(rate), firmware, model_id
+        self.serial, self.ip, self.port = serial, ip, port
         self.drift = drift                       # deg/s: joint 2 leaves its path (a slipping gearbox, a bump)
         self.faults = 0
         self.path = None                         # (times, angles, elapsed)
@@ -103,7 +103,7 @@ class StandIn:
 
     # ---- running it --------------------------------------------------------------------------------------------------
     def __enter__(self):
-        self._srv = socket.create_server((self.ip, 0))
+        self._srv = socket.create_server((self.ip, self.port))
         self.port = self._srv.getsockname()[1]
         self._srv.settimeout(0.1)
         for f in (self._accept, self._live):
@@ -226,7 +226,7 @@ class StandIn:
         self.sessions_closed += 1
 
     def _do_GetProductConfiguration(self, conn, req, ans):
-        ans.kin, ans.model, ans.degree_of_freedom = "STAND-IN", self.model_id, 6
+        ans.kin, ans.model, ans.degree_of_freedom = self.serial, self.model_id, 6
 
     def _do_GetFirmwareBundleVersions(self, conn, req, ans):
         ans.main_bundle_version = self.firmware
@@ -314,7 +314,10 @@ class StandIn:
     def _do_SendGripperCommand(self, conn, req, ans):
         if self.faults:
             raise _No("in fault")
-        self._grip_to = float(np.clip(req.gripper.finger[0].value, 0, 1))
+        to = float(np.clip(req.gripper.finger[0].value, 0, 1))
+        if self.leaves and self.block and to < self.grip and abs(self.grip - model.grip_for(self.block)) < 0.01:
+            self.block = None
+        self._grip_to = to
 
     def _do_OnNotificationActionTopic(self, conn, req, ans):
         conn.topic = self._new_id()
