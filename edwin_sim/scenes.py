@@ -973,12 +973,15 @@ def _carry_first(arm, picks, pre):
 
 
 def _descent_ok(arm, a1, down, yaw, off, step=0.02):
-    """accept() for plan_carry: '' if the straight descent from the carry's last pose to ``down`` plans."""
+    """accept() for plan_carry: '' if the straight descent from the carry's last pose to ``down`` plans, and with a camera
+    on the gripper the way back to ready from there too (``Arm.way_back``)."""
     if down is None:
         return lambda legs: ""
 
     def accept(legs):
         qs, w = arm.plan_line(a1, down, yaw, off, step=step, q_start=legs[-1][0][-1])
+        if qs is not None and arm.camera and arm.way_back(off, legs[-1][0][-1]) is None:
+            return "no way back from there without the camera touching something"
         return "" if qs is not None else "the descent from that carry's end: " + w
 
     return accept
@@ -1249,7 +1252,7 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off, down_off=None):
 
     Returns (legs, a1, yaw_t, pre) with ``pre`` the legs [(qs, length)] to drive before ``legs`` (the rise), and
     a1 the point the carry ends at; or (None, why, None, None)."""
-    zreq = rack_zreq(t)
+    zreq = arm.over = rack_zreq(t)
     doff = off if down_off is None else down_off   # the disc's point in the hand for the lowering
     q0 = arm.target.copy()
     a0 = np.asarray(a0, float)

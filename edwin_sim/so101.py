@@ -6,6 +6,8 @@ along -z, the moving jaw sits on +x and closes toward the fixed jaw on -x, the r
 
 from __future__ import annotations
 
+import heapq
+import itertools
 import math
 
 import numpy as np
@@ -410,8 +412,82 @@ class Arm:
             self.move_q(self.ready_q(self.target[0]), speed=speed)
         self.move_q(self.ready_q(pan), speed=speed)
 
+    # Lowest height of the grasp point at (x, y) on the way back, beside not going below where it starts (the Connect
+    # Four rack: set by ``scenes.plan_disc_carry``).
+    over = None
+
+    def way_back(self, local_point, q_start=None):
+        """With the camera on: joint poses from ``q_start`` (just off the place, fingers down) to a ready pose, every one
+        clear of the fixed scene and of the arm itself; None if there is no such way.
+
+        The gripper mostly has to turn half round on the way, and the camera swings wide with it: into a neighbour's
+        shoulder if it turns beside one. So the straight joint move first, then the shortest way through a grid of poses
+        between the two: how far the arm is folded back, where the pan points, how far the gripper has turned."""
+        q0 = (self.target if q_start is None else np.asarray(q_start, float)).copy()
+        qr = self.ready_q(q0[0])
+        z0 = min(self.fk_world(q0, local_point)[0][2], self.fk_world(qr, local_point)[0][2]) - 0.002
+
+        def clear(q):
+            if self.hits(q):
+                return False
+            p = self.fk_world(q, local_point)[0]
+            return p[2] >= max(z0, (self.over(p[0], p[1]) if self.over else 0.0) - 1e-3)
+
+        def leg(qa, qb):
+            n = max(1, int(math.ceil(float(np.max(np.abs(qb[:5] - qa[:5]))) / 0.05)))
+            qs = [qa + (qb - qa) * (k / n) for k in range(1, n + 1)]
+            return qs if all(clear(q) for q in qs) else None
+
+        qs = leg(q0, qr)
+        if qs is not None:
+            return qs
+        FOLD, PAN, ROLL = 6, 6, 8          # steps of the grid
+
+        def pose(c):
+            f, p, r = c[0] / FOLD, c[1] / PAN, c[2] / ROLL
+            q = q0 + (qr - q0) * f
+            q[0], q[4], q[GRIP_DOF] = q0[0] * (1 - p), q0[4] + (qr[4] - q0[4]) * r, q0[GRIP_DOF]
+            return q
+
+        done, best, back, free = set(), {(0, 0, 0): 0.0}, {}, {}
+        heap = [(0.0, (0, 0, 0))]
+        while heap:
+            cost, c = heapq.heappop(heap)
+            if c in done:
+                continue
+            done.add(c)
+            if c[0] == FOLD and c[2] == ROLL:              # ready, turned to some pan: home from there is clear
+                way = [c]
+                while way[-1] in back:
+                    way.append(back[way[-1]])
+                qs = []
+                for a, b in zip(way[:0:-1], way[-2::-1]):
+                    qs += leg(pose(a), pose(b))
+                return qs
+            qc = pose(c)
+            for d in itertools.product((-1, 0, 1), repeat=3):
+                n = tuple(x + y for x, y in zip(c, d))
+                if n in done or not (0 <= n[0] <= FOLD and 0 <= n[1] <= PAN and 0 <= n[2] <= ROLL):
+                    continue
+                qn = pose(n)
+                if n not in free:
+                    free[n] = clear(qn)
+                if not free[n]:
+                    continue
+                new = cost + float(np.max(np.abs(qn[:5] - qc[:5]))) + 0.01
+                if new < best.get(n, 1e9) and leg(qc, qn) is not None:
+                    best[n], back[n] = new, c
+                    heapq.heappush(heap, (new, n))
+        return None
+
     def come_back(self, local_point, speed: float = 1.3):
         """From wherever the gripper is (fingers down) straight back to ready, then home."""
+        if self.camera:
+            qs = self.way_back(local_point)
+            if qs is not None:
+                self.follow(qs, 0.05 * len(qs), speed)
+                self.go_home(speed)
+                return
         qr = self.ready_q(self.target[0])
         p0 = self.fk_world(self.target, local_point)[0]
         p1, R1 = self.fk_world(qr, local_point)
