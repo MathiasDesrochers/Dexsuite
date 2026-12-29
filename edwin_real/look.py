@@ -1,0 +1,162 @@
+"""An arm looks: it goes to its look pose, opens its fingers, stands still, its own camera takes one picture, and it goes
+back. The poses are the sim's (``edwin_sim/look_poses.json``), the same for the four arms.
+
+The camera is held in a collar beside the gripper; in some poses it hangs upside down, and the picture is then turned, as
+in the sim. The collar bends joint 5 to 117-135 degrees on the four boards, and nobody has seen what its cable does there.
+So each arm does each look pose once by itself, slowly, with somebody watching the cable (``python -m edwin_real pose``),
+before a game may use it: ``cable.json`` in the home folder keeps who has.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import numpy as np
+
+from edwin_real import home_folder, model
+from edwin_real.guards import Refused
+from edwin_real.paths import Path
+
+FOV_V = 42.0                     # degrees, a D435i's colour camera (the sim's number)
+SETTLE = 0.3                     # s the arm is given to stop shaking
+STILL_WAIT = 4.0                 # s it may take to stand still
+OPEN, CLOSED = 0.0, 1.0          # Kinova's gripper
+
+
+def pose(scene: str, arm: int) -> np.ndarray:
+    """The look pose's joint angles (rad)."""
+    from edwin_sim.armview import LOOK_FILE
+
+    with open(LOOK_FILE) as f:
+        p = json.load(f)["gen3_lite"]
+    if scene not in p:
+        raise Refused(f"no look pose for {scene}: there is {', '.join(sorted(p))}")
+    q = p[scene]
+    return np.asarray(q[str(arm)] if isinstance(q, dict) else q, float)
+
+
+# ---- where the camera is ---------------------------------------------------------------------------------------------
+def camera_in_base(q) -> np.ndarray:
+    """(4, 4): the hand's camera in the arm's base frame (x right, y up, looking along -z), for joint angles ``q``."""
+    from edwin_sim.gen3lite_camera import camera_on_gripper
+
+    R, p = model.frames(np.asarray(q, float))
+    H = np.eye(4)
+    H[:3, :3], H[:3, 3] = R[5], p[5]
+    return H @ camera_on_gripper()["T"]
+
+
+def camera_on_table(q, place) -> np.ndarray:
+    B = np.eye(4)
+    B[:3, :3], B[:3, 3] = place.R, place.pos
+    return B @ camera_in_base(q)
+
+
+def upside_down(q) -> bool:
+    """Is the picture's top nearer the table than its bottom? (``armview._shoot``'s rule)"""
+    return bool(camera_in_base(q)[2, 1] < 0)
+
+
+# ---- the look --------------------------------------------------------------------------------------------------------
+def plan(planner, link, q, blocks: dict | None = None) -> tuple[Path, Path]:
+    """(there, back), from where the arm is to the look pose ``q``. The fingers stay closed on the way and open there.
+    ``blocks``: {piece: solid} on the table. Raises ``Refused``: then nothing has moved."""
+    from edwin_real.move import _sim
+
+    G = _sim()[0]
+    planner.hold(None)
+    planner.set_pieces(blocks or {})
+    for g in np.linspace(G.GRIP_CLOSED, G.GRIP_OPEN, 6):
+        hit = planner.hits(q, g)
+        if hit:
+            raise Refused(f"the fingers can't open at the look pose: {'; '.join(hit)}")
+    way, why = planner.connect(link.read().q, q, G.GRIP_CLOSED)
+    if way is None:
+        raise Refused(f"no way to the look pose: {why}")
+    way = np.asarray(way, float)
+    t = np.arange(len(way)) * 1e-3
+    return (Path(t, way, "to its look pose", {"no_times": True}), Path(t, way[::-1], "back from its look pose", {"no_times": True}))
+
+
+def look(link, planner, place, q, shoot, blocks: dict | None = None, speed: float = 1.0) -> tuple:
+    """(what ``shoot()`` gave, what to log). ``shoot`` is called with the arm still, at the look pose, fingers open.
+
+    Both ways are checked before the first moves. If the picture can't be taken the arm still goes back, then the
+    camera's error is raised."""
+    from edwin_real.move import near_the_table
+
+    t0 = time.time()
+    there, back = plan(planner, link, q, blocks)
+    low = float(link.guards.lowest(np.vstack([there.q, back.q]))[0].min()) + place.pos[2]
+    with near_the_table(link, place, low):
+        if link.guards.body is not None:
+            for r in np.linspace(OPEN, CLOSED, 5):
+                hit = link.guards.body.hits(q, r)
+                if hit:
+                    raise Refused(f"the arm would hit itself opening its fingers there: {', '.join(hit)}")
+        s = link.read()
+        if s.grip < 0.9:
+            raise Refused("close the gripper first: the way there is checked with the fingers closed")
+        fine, _ = link.prepare(there, speed, s.q, CLOSED)
+        fine2, _ = link.prepare(back, speed, fine.q[-1], CLOSED)
+        out = {"planned_s": round(fine.seconds + fine2.seconds, 1), "lowest_mm": round(1000 * low, 1)}
+        if not link.go:
+            return None, dict(out, reason="checked, NOT sent (no --go)")
+        link.follow(there, speed)
+        link.gripper(OPEN)
+        shot = trouble = None
+        try:
+            out.update(stands_still(link))
+            shot = shoot()
+        except Exception as e:                                   # the way back is known and checked: go back first
+            trouble = e
+        now = link.read()
+        if now.faults:
+            raise trouble or Refused(f"in fault at its look pose: {', '.join(now.faults)}")
+        out.update(turned=upside_down(now.q), off_pose_deg=round(float(np.abs(now.q - q).max()) / model.DEG, 2))
+        link.gripper(CLOSED)
+        link.follow(back, speed)
+        if trouble:
+            raise trouble
+    return shot, dict(out, look_s=round(time.time() - t0, 1))
+
+
+def stands_still(link) -> dict:
+    """Wait until the arm stands still: {"stopped": when (``time.time``)}."""
+    end = time.monotonic() + STILL_WAIT
+    time.sleep(SETTLE)
+    while not link.read().still:
+        if time.monotonic() > end:
+            raise Refused("the arm doesn't stand still at its look pose")
+        time.sleep(0.05)
+    return {"stopped": time.time()}
+
+
+def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:
+    return np.ascontiguousarray(rgb[::-1, ::-1]) if turned else rgb
+
+
+# ---- who has done which look pose with somebody watching the cable -----------------------------------------------------
+def _cables() -> str:
+    return os.path.join(home_folder(), "cable.json")
+
+
+def cable_seen(serial: str, scene: str) -> str:
+    """'tried': it has been there; 'free': and somebody saw that the cable was fine; '': neither."""
+    if not os.path.exists(_cables()):
+        return ""
+    with open(_cables()) as f:
+        return json.load(f).get(serial, {}).get(scene, {}).get("state", "")
+
+
+def note_cable(serial: str, scene: str, state: str):
+    d = {}
+    if os.path.exists(_cables()):
+        with open(_cables()) as f:
+            d = json.load(f)
+    d.setdefault(serial, {})[scene] = {"state": state, "when": time.strftime("%Y-%m-%d %H:%M")}
+    with open(_cables() + ".new", "w") as f:
+        json.dump(d, f, indent=1)
+    os.replace(_cables() + ".new", _cables())

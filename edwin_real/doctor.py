@@ -25,7 +25,7 @@ ROOT_FILES = ("/etc/udev/rules.d/71-edwin-robots.rules", "/etc/udev/rules.d/86-e
               "/etc/NetworkManager/system-connections/edwin-arms.nmconnection")
 ROOT_LINE = "sudo ~/edwin-coord/root_setup.sh"
 CAMERAS = {"8086:0b3a": "RealSense D435i", "8086:0b07": "RealSense D435", "8086:0b5b": "RealSense D405",
-           "8086:0ad3": "RealSense D415"}
+           "8086:0ad3": "RealSense D415", "8086:0b5c": "RealSense D455"}
 
 
 @dataclass
