@@ -68,8 +68,11 @@ class Game:
         raise NotImplementedError
 
     def robot_config(self) -> dict:
-        """The ``robot`` setting for the scene's config; nothing when it isn't set (the SO-101, as before)."""
-        return {"robot": self.settings["robot"]} if self.settings.get("robot") else {}
+        """The ``robot`` and ``arm_camera`` settings for the scene's config; nothing for one that isn't set (the SO-101,
+        its camera on its gripper: it reaches a little less than the bare arm)."""
+        s = self.settings
+        return {**({"robot": s["robot"]} if s.get("robot") else {}),
+                **({"arm_camera": bool(s["arm_camera"])} if s.get("arm_camera") is not None else {})}
 
     def place_start(self) -> list[Move]:
         return []

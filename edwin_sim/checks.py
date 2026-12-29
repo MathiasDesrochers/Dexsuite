@@ -29,7 +29,7 @@ def candidates(t, arm, rng):
         if not p.movable or scenes.piece_free(t, pid):
             continue
         src = t.piece_place(pid)
-        if src is None or not t.can_reach(arm, src):
+        if src is None or not t.can_take(arm, src):
             continue
         pieces.append((pid, src))
     if not pieces:

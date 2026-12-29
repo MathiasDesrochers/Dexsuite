@@ -44,7 +44,7 @@ OPEN_EVERY, CLOSE_STEPS = 5, 60                  # steps of 10 ms: how often the
 
 # Where the camera sits on each robot: the gripper's link, and the turn from the camera file's axes (z toward the
 # fingertips, y along the fingers' opening, x out of a broad side) to that link's own.
-# The SO-101 has no camera any more: its mount and look pose are MADE UP, only to build this code on scenes that exist.
+# The SO-101's real camera and bracket are in so101_camera.py (S14). Its mount and look pose HERE are still MADE UP.
 MOUNTS = {
     "gen3_lite": ("gripper_base_link", np.eye(3)),
     "so_101": ("gripper", np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])),

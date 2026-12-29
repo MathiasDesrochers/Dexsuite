@@ -398,7 +398,7 @@ def refuse(t, arm, pid, target):
     src = t.piece_place(pid)
     if src is None:
         return f"{pid} is not on a known place"
-    if not t.can_reach(arm, src):
+    if not t.can_take(arm, src):
         return f"arm {arm} can't reach {pid} at {src}"
     if not t.can_reach(arm, target):
         return f"arm {arm} can't reach {target}"
@@ -466,15 +466,28 @@ def go_to_first(arm, picks, xy, lp):
 FOOTPRINT = np.array([[-0.0195, -0.009], [-0.0195, 0.009], [0.030, -0.009], [0.030, 0.009]])
 
 
-def clearance(arm_id, center, yaw, high=False):
+def footprint(arm):
+    """What an arm's gripper takes seen from above, its two fingers and its camera; None if it carries no camera."""
+    if not arm.camera:
+        return None
+    from edwin_sim.so101_camera import FOOTPRINT as with_camera
+
+    return with_camera
+
+
+def clearance(arm_id, center, yaw, high=False, foot=None):
     """Smallest distance from the gripper's footprint (at ``center``, closing axis at ``yaw``) to the other arms:
     their risers (always) and, when ``high`` (the gripper body up among their shoulders), their shoulders."""
     c, s = math.cos(yaw), math.sin(yaw)
     R = np.array([[c, -s], [s, c]])
-    pts = np.asarray(center)[:2] + FOOTPRINT @ R.T
+    pts = np.asarray(center)[:2] + (FOOTPRINT if foot is None else foot) @ R.T
     best = 1e9
     for rc, rh in L.riser_rects():          # the arm's own riser too: a near place can put a finger at it
-        best = min(best, min(L.rect_dist(p, rc, rh) for p in pts))
+        if foot is None:
+            best = min(best, min(L.rect_dist(p, rc, rh) for p in pts))
+        else:                               # the same distances, all the points at once
+            d = np.abs(pts - rc) - rh
+            best = min(best, float((np.linalg.norm(np.maximum(d, 0.0), axis=1) + np.minimum(d.max(axis=1), 0.0)).min()))
     if high:
         for ax in L.other_axes(arm_id):
             best = min(best, float(np.linalg.norm(pts - ax, axis=1).min() - L.KEEP_R))
@@ -487,7 +500,7 @@ def _prefer(arm_obj, yaws, center):
     pax = arm_obj.pan_axis()
     rad = math.atan2(center[1] - pax[1], center[0] - pax[0])
     high = float(np.asarray(center)[2]) > 0.06
-    cl = {y: clearance(arm_obj.id, center, y, high) for y in yaws}
+    cl = {y: clearance(arm_obj.id, center, y, high, footprint(arm_obj)) for y in yaws}
     # a ranking only: the planned lines are checked against the scene in MuJoCo (so101.Arm.hits)
     return sorted(yaws, key=lambda y: (-min(round(cl[y], 3), 0.03), abs(abs(so101.wrap(y - rad)) - math.pi / 2)))
 
@@ -547,22 +560,26 @@ def _yaw_at(prof, s):
     return float(np.interp(s, ss, [k[1] for k in prof]))
 
 
-def _profiles(pts, y0, y1):
+def _profiles(pts, y0, y1, camera=False):
     """Ways to turn the gripper from y0 to y1 along a carry (keyframes (fraction of the path, unwrapped yaw)): the
     short way, the long way, and through the closing axis pointing outward at mid-path (the fixed jaw, the
-    gripper's narrower side, then faces the table's centre)."""
+    gripper's narrower side, then faces the table's centre). With a ``camera``, the camera faces the centre there."""
     d = so101.wrap(y1 - y0)
     out = [[(0.0, y0), (1.0, y0 + d)]]
     if abs(d) > 0.3:
         out.append([(0.0, y0), (1.0, y0 + d - math.copysign(2 * math.pi, d))])
     mid = _point_at(pts, _cum(pts), 0.5)
     yc = math.atan2(mid[1], mid[0])          # closing axis pointing outward
+    if camera:
+        from edwin_sim.so101_camera import SIDE
+
+        yc += math.pi - SIDE
     yc = y0 + so101.wrap(yc - y0)
     out.append([(0.0, y0), (0.5, yc), (1.0, yc + so101.wrap(y1 - yc))])
     return out
 
 
-def _path_clearance(arm_id, pts, prof, step=0.01):
+def _path_clearance(arm_id, pts, prof, step=0.01, foot=None):
     """Smallest footprint clearance to the risers (and, high up, the other shoulders) along a carry path, the yaw
     following ``prof``."""
     cum = _cum(pts)
@@ -570,7 +587,7 @@ def _path_clearance(arm_id, pts, prof, step=0.01):
     best = 1e9
     for s in np.linspace(0.0, 1.0, n):
         x = _point_at(pts, cum, s)
-        best = min(best, clearance(arm_id, x, _yaw_at(prof, s), high=float(x[2]) > 0.06))
+        best = min(best, clearance(arm_id, x, _yaw_at(prof, s), high=float(x[2]) > 0.06, foot=foot))
     return best
 
 
@@ -661,8 +678,8 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True, ac
                     pts = [a0] + [np.r_[p[:2], zc] for p in pts] + [a1]
                 if zreq is not None and not _above(pts, zreq):
                     continue
-                for j, prof in enumerate(_profiles(pts, y0, y1)):
-                    cands.append((h, -min(_path_clearance(arm.id, pts, prof), 0.02), k, j, pts, prof))
+                for j, prof in enumerate(_profiles(pts, y0, y1, arm.camera)):
+                    cands.append((h, -min(_path_clearance(arm.id, pts, prof, foot=footprint(arm)), 0.02), k, j, pts, prof))
         cands.sort(key=lambda c: c[:4])
     if arcs:
         arc = []
@@ -678,7 +695,7 @@ def plan_carry(arm, a0, a1, y0, y1, off, zreq=None, straight=True, arcs=True, ac
                 if zreq is not None:
                     pts = _lift_to(pts, zreq)
                 for j, prof in enumerate(_arc_profiles(arm, pts, y0, y1)):
-                    arc.append((3 + h, -min(_path_clearance(arm.id, pts, prof), 0.02), k, j, pts, prof))
+                    arc.append((3 + h, -min(_path_clearance(arm.id, pts, prof, foot=footprint(arm)), 0.02), k, j, pts, prof))
         arc.sort(key=lambda c: c[:4])
         cands += arc
     why = None
@@ -795,7 +812,7 @@ def _arc_profiles(arm, pts, y0, y1):
                 f = float(np.clip(((s - sa) / max(sb - sa, 1e-9) - lo) / 0.3, 0.0, 1.0))
                 prof.append((float(s), float(y0 + f * dd)))
             out.append(prof)
-    plain = _profiles(pts, y0, y1)
+    plain = _profiles(pts, y0, y1, arm.camera)
     if i0 > 0 or i1 < len(pts) - 1:
         plain = [[(sa + (sb - sa) * s, y) for s, y in pr] for pr in plain]
         plain = [([(0.0, pr[0][1])] if sa > 0 else []) + pr + ([(1.0, pr[-1][1])] if sb < 1 else []) for pr in plain]
@@ -956,12 +973,15 @@ def _carry_first(arm, picks, pre):
 
 
 def _descent_ok(arm, a1, down, yaw, off, step=0.02):
-    """accept() for plan_carry: '' if the straight descent from the carry's last pose to ``down`` plans."""
+    """accept() for plan_carry: '' if the straight descent from the carry's last pose to ``down`` plans, and with a camera
+    on the gripper the way back to ready from there too (``Arm.way_back``)."""
     if down is None:
         return lambda legs: ""
 
     def accept(legs):
         qs, w = arm.plan_line(a1, down, yaw, off, step=step, q_start=legs[-1][0][-1])
+        if qs is not None and arm.camera and arm.way_back(off, legs[-1][0][-1]) is None:
+            return "no way back from there without the camera touching something"
         return "" if qs is not None else "the descent from that carry's end: " + w
 
     return accept
@@ -1232,7 +1252,7 @@ def plan_disc_carry(t, arm, a0, rel, yaw_p, places, off, down_off=None):
 
     Returns (legs, a1, yaw_t, pre) with ``pre`` the legs [(qs, length)] to drive before ``legs`` (the rise), and
     a1 the point the carry ends at; or (None, why, None, None)."""
-    zreq = rack_zreq(t)
+    zreq = arm.over = rack_zreq(t)
     doff = off if down_off is None else down_off   # the disc's point in the hand for the lowering
     q0 = arm.target.copy()
     a0 = np.asarray(a0, float)

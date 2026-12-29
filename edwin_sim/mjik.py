@@ -115,6 +115,38 @@ class SO101IK:
         return best
 
 
+OWN_GAP = 0.003      # m: the camera on the gripper keeps this far from the arm's own links
+# MuJoCo 3 takes the larger of two shapes' margins, MuJoCo 4 their sum. An arm's own shapes have none, but its camera has
+# OWN_GAP: against an obstacle the obstacle's own margin counts (``too_far``), in both.
+
+
+def own_camera(m, label) -> set:
+    """The solid shapes of the camera an arm carries (none on the bare arm), and their margin set to ``OWN_GAP``."""
+    from edwin_sim.so101_camera import BODIES
+
+    out = {g for g in range(m.ngeom) if label[g] is None and m.body(m.geom_bodyid[g]).name in BODIES and m.geom_contype[g]}
+    for g in out:
+        m.geom_margin[g] = OWN_GAP
+    return out
+
+
+def camera_on_self(m, d, label, cam) -> set:
+    """'wrist_d435i - own lower_arm' for every contact of the camera with the arm that carries it. MuJoCo leaves out the
+    wrist and the moving finger (one joint away): measured apart, 2 mm clear or more at every angle."""
+    out = set()
+    for i in range(d.ncon):
+        g1, g2 = int(d.contact[i].geom1), int(d.contact[i].geom2)
+        if (g1 in cam) != (g2 in cam) and label[g1] is None and label[g2] is None:
+            a, b = (g1, g2) if g1 in cam else (g2, g1)
+            out.add(f"{m.body(m.geom_bodyid[a]).name} - own {m.body(m.geom_bodyid[b]).name}")
+    return out
+
+
+def too_far(m, c, own, obstacle, cam) -> bool:
+    """A contact of the camera with an obstacle that is still outside the obstacle's own margin."""
+    return own in cam and c.dist > m.geom_margin[obstacle]
+
+
 class SceneCheck:
     """Collision check of one arm's joint pose against the fixed scene, in MuJoCo on the same collision shapes
     Genesis uses (meshes as convex hulls, the jaw and palm boxes): the four risers, the table top and the other
@@ -124,7 +156,8 @@ class SceneCheck:
     ``hits(q6)`` -> list of 'link - obstacle' for every contact between this arm and an obstacle closer than the
     obstacle's margin (risers 8 mm: the arm lags its commanded path by a few mm while moving, and with 3 mm a low
     carry that planned clear still grazed a riser; the other arms 4 mm: 8 mm refused reaches toward the centre that
-    clear a neighbour's home pose in sim; the table only when a geom goes 0.5 mm into it).
+    clear a neighbour's home pose in sim; the table only when a geom goes 0.5 mm into it). With a camera on the
+    gripper, also for the camera or its bracket within 3 mm of the arm's own links.
     """
 
     MARGIN = 0.008       # risers
@@ -181,13 +214,14 @@ class SceneCheck:
                 self.m.geom_margin[gi] = self.ARM_MARGIN
             else:
                 self.label[gi] = None
+        self.cam = own_camera(self.m, self.label)
 
     def hits(self, q6):
         m, d = self.m, self.d
         for k, a in enumerate(self.qadr):
             d.qpos[a] = q6[k]
         self.mj.mj_fwdPosition(m, d)
-        out = set()
+        out = camera_on_self(m, d, self.label, self.cam) if self.cam else set()
         for i in range(d.ncon):
             c = d.contact[i]
             g1, g2 = int(c.geom1), int(c.geom2)
@@ -195,7 +229,7 @@ class SceneCheck:
             if (l1 is None) == (l2 is None):
                 continue
             go, gr = (g1, g2) if l1 is not None else (g2, g1)
-            if self.label[go] == "table" and c.dist > -0.0005:
+            if self.label[go] == "table" and c.dist > -0.0005 or too_far(m, c, gr, go, self.cam):
                 continue
             out.add(f"{m.body(m.geom_bodyid[gr]).name} - {self.label[go]}")
         return sorted(out)

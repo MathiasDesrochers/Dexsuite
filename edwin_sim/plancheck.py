@@ -12,6 +12,8 @@ nearest supply slots and (cubes) taken back to one of them; and from every own s
 What it can't see: anything physical (a grasp that slips, a piece knocked over, a lagging arm grazing a riser);
 those need the 200-move check (``edwin_sim.checks``).
 
+The SO-101 plans with its camera on the gripper, as in the scenes (``so101_camera``); ``--bare``: without it.
+
 ``--robot gen3_lite``: the same questions on the Kinova arms (``plancheck_gen3``, which has more options).
 """
 
@@ -33,18 +35,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class PlanArm(so101.Arm):
-    """An SO-101 for planning only: no Genesis entity; moves just set the target."""
+    """An SO-101 for planning only: no Genesis entity; moves just set the target. ``camera``: with the D435i on its
+    gripper (off by default: the real arms plan with this class, and carry none)."""
 
-    def __init__(self, arm_id):
+    def __init__(self, arm_id, camera=False):
         import mujoco
 
         bp, by = L.arm_base_pose(arm_id)
-        self.world, self.ent, self.id = None, None, arm_id
+        self.world, self.ent, self.id, self.camera = None, None, arm_id, bool(camera)
         self.base_pos = np.asarray(bp, float)
         self.base_yaw = float(by)
         self.home = np.asarray(L.HOME_Q, float).copy()
         self.target = self.home.copy()
-        m = mujoco.MjModel.from_xml_path(so101.model_path())
+        m = mujoco.MjModel.from_xml_path(self.model())
         jn = [m.joint(i).name for i in range(m.njnt)]
         rng = np.array([m.jnt_range[jn.index(n)] for n in so101.JOINTS])
         self.q_lo, self.q_hi = rng[:, 0].copy(), rng[:, 1].copy()
@@ -54,10 +57,12 @@ class PlanArm(so101.Arm):
 
 
 class PlanTable:
-    """The places of a scene (no pieces, no physics)."""
+    """The places of a scene (no pieces, no physics), and its reach table: the bare arm's, or the one of the arm with
+    its ``camera``."""
 
-    def __init__(self, scene):
-        self.name = scene
+    def __init__(self, scene, camera=False):
+        self.name, self.robot, self.camera = scene, "so_101", bool(camera)
+        self.arms = {}
         self.config = {}
         self.places = {}
         P = scenes.so101_place
@@ -85,6 +90,10 @@ class PlanTable:
                 self.places[sid] = P(sid, "slot", xy, owner=a, extra={"disc": True, "axis_x": axis_x} if disc else None)
         self.reach = None
         path = os.path.join(HERE, "reach", f"{scene}.json")
+        if camera:
+            from edwin_sim.so101_camera import reach_path
+
+            path = reach_path(scene)
         if os.path.exists(path):
             d = json.load(open(path))
             self.reach = {(int(r["arm"]), r["place"]): bool(r["reachable"]) for r in d["rows"]}
@@ -313,7 +322,7 @@ def cells(t, arm_id, tries=3):
     """One arm's rows for ``--cells``: {"place", "put", "take", "why"} per board place, {"slot", "ok"} per own slot."""
     disc = t.name == "connect4"
     f = plan_disc if disc else plan_cube
-    arm = PlanArm(arm_id)
+    arm = PlanArm(arm_id, t.camera)
     own = [pid for pid, pl in t.places.items() if pl.kind == "slot" and pl.owner == arm_id]
     board = [pid for pid, pl in t.places.items() if pl.kind != "slot"]
 
@@ -356,6 +365,7 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--noreach", action="store_true", help="ignore the reach table (the layout's radius filter only)")
     ap.add_argument("--cells", action="store_true", help="per arm, which board places and own slots work")
+    ap.add_argument("--bare", action="store_true", help="the SO-101 without its camera")
     ap.add_argument("--robot", default="so_101")
     ap.add_argument("--crowded", action="store_true", help="Gen3 lite: a piece on every other place")
     ap.add_argument("--set", action="append", help="Gen3 lite: another value of the layout, NAME=value")
@@ -365,7 +375,7 @@ def main():
         from edwin_sim.plancheck_gen3 import main as gen3
 
         return gen3(a)
-    t = PlanTable(a.scene)
+    t = PlanTable(a.scene, camera=not a.bare)
     if a.noreach:
         t.reach = None
     rng = random.Random(a.seed)
@@ -386,13 +396,13 @@ def main():
                               "wall_s": round(time.time() - t0, 1)}), flush=True)
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-            json.dump({"scene": a.scene, "cells": res}, open(a.out, "w"), indent=1)
+            json.dump({"scene": a.scene, "camera": t.camera, "cells": res}, open(a.out, "w"), indent=1)
         return
     wanted = None
     if a.pairs:
         wanted = [(int(x.split(":")[0]), x.split(":")[1], x.split(":")[2]) for x in a.pairs.split(",")]
     for arm_id in [int(x) for x in a.arms.split(",")]:
-        arm = PlanArm(arm_id)
+        arm = PlanArm(arm_id, t.camera)
         ps = pairs(t, arm_id, a.kinds)
         if wanted is not None:
             ps = [(s, d) for (aa, s, d) in wanted if aa == arm_id]

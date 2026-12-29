@@ -170,7 +170,7 @@ class Board:
                 return f"{to} is occupied by {occ}"
         if src is None:
             return f"{piece} is not on a known place"
-        if not self.t.can_reach(arm, src):
+        if not self.t.can_take(arm, src):
             return f"arm {arm} can't reach {piece} at {src}"
         if not self.t.can_reach(arm, to):
             return f"arm {arm} can't reach {to}"

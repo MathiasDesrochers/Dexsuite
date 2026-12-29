@@ -15,6 +15,12 @@ place is coloured by which arms reach it.
 
 With ``--config '{"robot": "gen3_lite"}'``: the same for the Kinova arms, the table in ``reach/gen3_lite/``. Part (1) is
 then the whole move planned with a piece on every other place (``moves_gen3.reachable``).
+
+    python -m edwin_sim.plancheck --scene shape --cells --out cells.json                     # the SO-101 with its camera
+    python -m edwin_sim.reach --scene shape --planned cells.json                             # its table, planned, not driven
+
+The SO-101 with its camera has tables of its own, ``reach/so_101_camera/``, made that way: every whole move there and back
+planned against the fixed scene, no physics.
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ import time
 import numpy as np
 
 from edwin_sim import layout as L
-from edwin_sim import scenes, so101
+from edwin_sim import scenes, so101, so101_camera
 from edwin_sim.robots import reach_path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -216,7 +222,7 @@ def merge(scene, files, shots_dir):
             rows.append({"place": plid, "kind": pl.kind, "x": round(float(pl.xy[0]), 4), "y": round(float(pl.xy[1]), 4),
                          "owner": pl.owner, "arm": a, "reachable": reach, "checked_by": how, "why": why,
                          "error_m": (sim or {}).get("error_m")})
-    outdir = os.path.dirname(reach_path(t.robot, scene))
+    outdir = os.path.dirname(so101_camera.reach_path(scene) if t.arm_camera else reach_path(t.robot, scene))
     os.makedirs(outdir, exist_ok=True)
     json.dump({"scene": scene, "config": config, "rows": rows}, open(os.path.join(outdir, f"{scene}.json"), "w"), indent=1)
     import csv
@@ -256,11 +262,69 @@ def merge(scene, files, shots_dir):
     return rows
 
 
+def planned(scene, cells_file):
+    """The reach table of the SO-101 with its camera, from ``plancheck --cells``: board places and own slots from whole
+    planned moves, the other arms' slots from the approach and grasp poses."""
+    import csv
+
+    from edwin_sim.plancheck import PlanArm, PlanTable
+
+    d = json.load(open(cells_file))
+    assert d["scene"] == scene and d["camera"], "not this scene's plan with the camera on"
+    t = PlanTable(scene, camera=True)
+    got = {(r["arm"], r.get("place") or r["slot"]): r for r in d["cells"]}
+    t.arms = {a: PlanArm(a, camera=True) for a in sorted({r["arm"] for r in d["cells"]})}
+    rows = []
+    for plid, pl in t.places.items():
+        for a in t.arms:
+            r = got.get((a, plid))
+            if r is None:
+                ok, why = ik_check(t, a, plid)
+                ok, why, how = bool(ok), why or "another arm's slot: IK only", "IK"
+            elif "slot" in r:
+                ok, why, how = r["ok"], r["why"], "planned"
+            else:
+                ok, why, how = r["put"], r["why"], "planned"      # reach = bringing a piece there, as every game does
+            rows.append({"place": plid, "kind": pl.kind, "x": round(float(pl.xy[0]), 4), "y": round(float(pl.xy[1]), 4),
+                         "owner": pl.owner, "arm": a, "reachable": bool(ok), "checked_by": how, "why": "" if ok and how != "IK" else why,
+                         "error_m": None, "take_back": None if r is None or "slot" in r or not r["put"] else r["take"]})
+            if rows[-1]["take_back"] is False:
+                rows[-1]["why"] = "can't take it back: " + r["why"]
+    out = so101_camera.reach_path(scene)[: -len(".json")]
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    note = "planned, not driven: the SO-101 with its D435i, a straight USB plug and the bracket on the gripper"
+    json.dump({"scene": scene, "config": {}, "note": note, "rows": rows}, open(out + ".json", "w"), indent=1)
+    with open(out + ".csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    md = [f"# Reach table: {scene}, the SO-101 with its camera", "", f"**{note[0].upper() + note[1:]}.** yes = the whole move there "
+          "and back plans clear of the fixed scene; yes, not back = it can put a piece there but not pick it up again (no game "
+          "does); yes (IK) = the approach and grasp poses only (another arm's slot); no = why "
+          "not. Nothing here was run in physics.", "",
+          "| place | kind | " + " | ".join(f"arm {a}" for a in t.arms) + " |", "|---|---|" + "---|" * len(t.arms)]
+    for plid, pl in t.places.items():
+        said = {r["arm"]: "no: " + r["why"] if not r["reachable"] else "yes (IK)" if r["checked_by"] == "IK"
+                else "yes, not back" if r["take_back"] is False else "yes"
+                for r in rows if r["place"] == plid}
+        md.append(f"| {plid} | {pl.kind} | " + " | ".join(said[a] for a in t.arms) + " |")
+    open(out + ".md", "w").write("\n".join(md) + "\n")
+    return rows
+
+
 def project_top(xyz, res=960, h=1.30, fov=28.0):
     """Where a point falls in the ``top`` picture: a camera ``h`` above the table's centre, looking straight down."""
     f = (res / 2) / math.tan(math.radians(fov / 2))
     x, y, z = xyz
     return int(round(res / 2 + f * x / (h - z))), int(round(res / 2 - f * y / (h - z)))
+
+
+def draw_loaded(t):
+    """The map of the reach table a built scene goes by (``Table.reach``), drawn on it as it stands."""
+    by = {}
+    for (a, plid), ok in (t.reach or {}).items():
+        by.setdefault(plid, {})[a] = {"reachable": ok}
+    return draw_reach(t, by, sorted(t.arms))
 
 
 def draw_reach(t, by, arms):
@@ -301,10 +365,14 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--config", default="{}")
     ap.add_argument("--merge", nargs="*")
+    ap.add_argument("--planned", default=None, help="a plancheck --cells file: the SO-101's table with its camera, from it")
     ap.add_argument("--places", default=None, help="comma list: test only these board places (a quick re-test)")
     ap.add_argument("--shots", default=os.path.expanduser("~/edwin-coord/shots"))
     a = ap.parse_args()
-    if a.merge:
+    if a.planned:
+        rows = planned(a.scene, a.planned)
+        print(json.dumps({"scene": a.scene, "rows": len(rows), "reachable": sum(r["reachable"] for r in rows)}))
+    elif a.merge:
         files = sorted(set(sum([glob.glob(f) for f in a.merge], [])))
         rows = merge(a.scene, files, os.path.join(a.shots, a.scene))
         n = sum(1 for r in rows if r["reachable"])
