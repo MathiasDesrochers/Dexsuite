@@ -40,7 +40,7 @@ LIMITS = np.radians([154.0, 150.0, 150.0, 149.0, 145.0, 149.0])     # Kinova's u
 LIMIT_KEEP = math.radians(5.0)
 SOLID_KEEP, TABLE_KEEP = 0.005, 0.010                   # m
 PIECE_H = 0.040                                         # m, a piece's top
-FINGERS = {"closed": -0.09, "open": 0.90}
+FINGERS = {"closed": -0.09, "open": 0.96}
 TH, TV = math.tan(math.radians(FOV_H / 2)), math.tan(math.radians(FOV_V / 2))
 F_PX = RES[1] / 2 / TV                                  # px: the picture's focal length
 
@@ -78,8 +78,11 @@ class Arm:
         self.grip = self.m.body("gripper_base_link").id
         self.wrist = self.m.body("upper_wrist_link").id
         self.cam_body = self.m.body("camera").id
+        self.always = set()                           # link pairs whose hulls overlap in the straight-up pose
+        for how in FINGERS:
+            self.fingers(how)
+            self.always |= self.touching(np.zeros(6))
         self.fingers("closed")
-        self.always = self.touching(np.zeros(6))      # link pairs whose hulls overlap in the straight-up pose
         self._seeds()
 
     def fingers(self, how):

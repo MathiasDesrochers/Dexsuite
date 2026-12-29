@@ -38,7 +38,7 @@ import numpy as np
 
 from edwin_sim import lookpose as P
 from edwin_sim.armview import LOOK_FILE, hull_area, look_trip
-from edwin_sim.gen3lite import GRIP_OPEN, rotz
+from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN, rotz
 
 KEEP = 0.97                        # of each half side of the picture
 NEAR = 0.90                        # as good as the best: at least this share of its board size
@@ -101,14 +101,24 @@ def seen_from(t, arm):
     return own(board), own(face), pieces, slots
 
 
-def solids(t):
+def fixed(t) -> dict:
+    """What stands still for the planner: the scene's own fixed parts, and Jenga's tower as one block to stay out of."""
+    from edwin_sim.gen3lite_plan import Solid
+
+    if not tower_of(t):
+        return t.solids
+    l, h, yaw = tower_of(t)
+    c = np.asarray(t.config["jenga"]["center"], float)
+    return {**t.solids, "the tower": Solid("box", (l, l, h), np.r_[c, h / 2], rotz(yaw))}
+
+
+def solids(t) -> dict:
     """{piece: its body for the planner}: the discs stand on their edge in the supply (a stand-in table keeps no turn)."""
     from edwin_sim.gen3lite_plan import Solid
     from edwin_sim.moves_gen3 import around
 
-    if tower_of(t):                                        # one block: the arm has to stay out of all of it
-        l, h, yaw = tower_of(t)
-        return {"the tower": Solid("box", (l, l, h), np.r_[np.asarray(t.config["jenga"]["center"], float), h / 2], rotz(yaw))}
+    if tower_of(t):
+        return {}
     out = around(t, None)
     for pid, s in out.items():
         if t.pieces[pid].kind == "disc":
@@ -157,11 +167,15 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, joint5=JOINT5, say=print):
     seats = {a: seen_from(t, a) for a in L.ARM_DIRS}
     arm = P.Arm()
     bases = {a: L.arm_base_pose(a) for a in L.ARM_DIRS}
-    plans = {a: Planner(a, bases, L.HOME_Q, table_solid(L), t.solids) for a in L.ARM_DIRS}
+    plans = {a: Planner(a, bases, L.HOME_Q, table_solid(L), fixed(t)) for a in L.ARM_DIRS}
     for pl in plans.values():
         pl.hold(None)
         pl.set_pieces(solids(t))
     home = np.asarray(L.HOME_Q, float)
+    for a, pl in plans.items():
+        for g in (GRIP_CLOSED, GRIP_OPEN):
+            if pl.hits(home, g):
+                say(f"arm {a} at home, driven finger at {g}: {pl.hits(home, g)}")
     cs = candidates(seats, L.D_ARM, grid, pitch_step, steep, tower_of(t))
     n_own = min(len(s[2]) for s in seats.values())
     say(f"{len(cs)} camera places hold the board, {sum(c[0] == n_own for c in cs)} with all {n_own} own pieces "
@@ -186,11 +200,15 @@ def find(t, grid=0.02, pitch_step=2.5, steep=STEEP, joint5=JOINT5, say=print):
             if bad:
                 why[bad] = why.get(bad, 0) + 1
                 continue
-            trips = [look_trip(pl, home, q)[0] for pl in plans.values()]
-            if any(g is None for g in trips):
-                why["no way there"] = why.get("no way there", 0) + 1
+            go = []
+            for pl in plans.values():
+                trip, bad = look_trip(pl, home, q)
+                if trip is None:
+                    break
+                go.append(trip[0].duration)
+            if bad:
+                why["no way there: " + bad] = why.get("no way there: " + bad, 0) + 1
                 continue
-            go = [there.duration for there, _ in trips]
             slots = {a: sum(bool(P.in_picture(R, lens, v, KEEP).all()) for v in s[3].values()) for a, s in seats.items()}
             good.append({"q": [round(float(v), 4) for v in q], "q_deg": [round(math.degrees(v), 1) for v in q],
                          "own_pieces_seen": n, "own_pieces": n_own, "own_empty_slots_seen": slots,
