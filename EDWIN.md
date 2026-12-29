@@ -18,7 +18,7 @@ Everything else is DexSuite's.
 |---|---|---|
 | shape game (`team_build`), tic-tac-toe 3x3 and 4x4, Connect Four | yes | yes |
 | each LLM decides from its own arm's picture | yes | not yet: the camera is on the arm, its pictures aren't used |
-| Jenga, moves asked for by a script | 18 layers, plain and leaning | 6 layers |
+| Jenga, moves asked for by a script | 18 layers, plain and leaning | 6 layers, only with the camera off (`arm_camera: false`): its bracket blocks the push |
 | Jenga played by LLMs | not yet: `edwin_game` has no Jenga | not yet |
 
 No LLM has played on the Gen3 lite yet: every call was tried with a stand-in, nothing sent.
