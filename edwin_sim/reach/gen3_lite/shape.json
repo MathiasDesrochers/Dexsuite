@@ -14,7 +14,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "A1",
@@ -86,7 +86,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "A2",
@@ -110,7 +110,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "A3",
@@ -206,18 +206,6 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
-  },
-  {
-   "place": "A5",
-   "kind": "spot",
-   "x": 0.136,
-   "y": -0.136,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
    "error_m": 0.0
   },
   {
@@ -226,7 +214,7 @@
    "x": 0.136,
    "y": -0.136,
    "owner": null,
-   "arm": 3,
+   "arm": 2,
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
@@ -238,6 +226,18 @@
    "x": 0.136,
    "y": -0.136,
    "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "A5",
+   "kind": "spot",
+   "x": 0.136,
+   "y": -0.136,
+   "owner": null,
    "arm": 4,
    "reachable": true,
    "checked_by": "IK + sim",
@@ -263,36 +263,36 @@
    "y": -0.068,
    "owner": null,
    "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "B1",
+   "kind": "spot",
+   "x": -0.136,
+   "y": -0.068,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "B1",
+   "kind": "spot",
+   "x": -0.136,
+   "y": -0.068,
+   "owner": null,
+   "arm": 4,
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
    "error_m": 0.0001
   },
   {
-   "place": "B1",
-   "kind": "spot",
-   "x": -0.136,
-   "y": -0.068,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "B1",
-   "kind": "spot",
-   "x": -0.136,
-   "y": -0.068,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
    "place": "B2",
    "kind": "spot",
    "x": -0.068,
@@ -422,7 +422,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "B4",
@@ -494,7 +494,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "C1",
@@ -578,7 +578,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
+   "error_m": 0.0
   },
   {
    "place": "C3",
@@ -638,7 +638,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
+   "error_m": 0.0
   },
   {
    "place": "C4",
@@ -662,7 +662,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "C4",
@@ -686,7 +686,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "C5",
@@ -698,7 +698,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
+   "error_m": 0.0
   },
   {
    "place": "C5",
@@ -710,7 +710,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
    "place": "C5",
@@ -734,7 +734,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
+   "error_m": 0.0
   },
   {
    "place": "D1",
@@ -746,7 +746,7 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
+   "error_m": 0.0
   },
   {
    "place": "D1",
@@ -926,6 +926,30 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "D5",
+   "kind": "spot",
+   "x": 0.136,
+   "y": 0.068,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "D5",
+   "kind": "spot",
+   "x": 0.136,
+   "y": 0.068,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
    "error_m": 0.0001
   },
   {
@@ -934,30 +958,6 @@
    "x": 0.136,
    "y": 0.068,
    "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "D5",
-   "kind": "spot",
-   "x": 0.136,
-   "y": 0.068,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "D5",
-   "kind": "spot",
-   "x": 0.136,
-   "y": 0.068,
-   "owner": null,
    "arm": 4,
    "reachable": true,
    "checked_by": "IK + sim",
@@ -995,166 +995,166 @@
    "y": 0.136,
    "owner": null,
    "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E1",
-   "kind": "spot",
-   "x": -0.136,
-   "y": 0.136,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E2",
-   "kind": "spot",
-   "x": -0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E2",
-   "kind": "spot",
-   "x": -0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E2",
-   "kind": "spot",
-   "x": -0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E2",
-   "kind": "spot",
-   "x": -0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E3",
-   "kind": "spot",
-   "x": 0.0,
-   "y": 0.136,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E3",
-   "kind": "spot",
-   "x": 0.0,
-   "y": 0.136,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E3",
-   "kind": "spot",
-   "x": 0.0,
-   "y": 0.136,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E3",
-   "kind": "spot",
-   "x": 0.0,
-   "y": 0.136,
-   "owner": null,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E4",
-   "kind": "spot",
-   "x": 0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E4",
-   "kind": "spot",
-   "x": 0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E4",
-   "kind": "spot",
-   "x": 0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
-   "place": "E4",
-   "kind": "spot",
-   "x": 0.068,
-   "y": 0.136,
-   "owner": null,
-   "arm": 4,
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
    "error_m": 0.0001
+  },
+  {
+   "place": "E1",
+   "kind": "spot",
+   "x": -0.136,
+   "y": 0.136,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E2",
+   "kind": "spot",
+   "x": -0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E2",
+   "kind": "spot",
+   "x": -0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E2",
+   "kind": "spot",
+   "x": -0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E2",
+   "kind": "spot",
+   "x": -0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E3",
+   "kind": "spot",
+   "x": 0.0,
+   "y": 0.136,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E3",
+   "kind": "spot",
+   "x": 0.0,
+   "y": 0.136,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E3",
+   "kind": "spot",
+   "x": 0.0,
+   "y": 0.136,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E3",
+   "kind": "spot",
+   "x": 0.0,
+   "y": 0.136,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E4",
+   "kind": "spot",
+   "x": 0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E4",
+   "kind": "spot",
+   "x": 0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E4",
+   "kind": "spot",
+   "x": 0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "E4",
+   "kind": "spot",
+   "x": 0.068,
+   "y": 0.136,
+   "owner": null,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
   },
   {
    "place": "E5",
@@ -1351,102 +1351,6 @@
   {
    "place": "s1_4",
    "kind": "slot",
-   "x": -0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s1_4",
-   "kind": "slot",
-   "x": -0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s1_4",
-   "kind": "slot",
-   "x": -0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 3,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s1_4",
-   "kind": "slot",
-   "x": -0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 4,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s1_5",
-   "kind": "slot",
-   "x": 0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s1_5",
-   "kind": "slot",
-   "x": 0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 2,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s1_5",
-   "kind": "slot",
-   "x": 0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 3,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s1_5",
-   "kind": "slot",
-   "x": 0.346,
-   "y": -0.21,
-   "owner": 1,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s1_6",
-   "kind": "slot",
    "x": -0.142,
    "y": -0.21,
    "owner": 1,
@@ -1457,7 +1361,7 @@
    "error_m": null
   },
   {
-   "place": "s1_6",
+   "place": "s1_4",
    "kind": "slot",
    "x": -0.142,
    "y": -0.21,
@@ -1469,7 +1373,7 @@
    "error_m": null
   },
   {
-   "place": "s1_6",
+   "place": "s1_4",
    "kind": "slot",
    "x": -0.142,
    "y": -0.21,
@@ -1481,7 +1385,7 @@
    "error_m": null
   },
   {
-   "place": "s1_6",
+   "place": "s1_4",
    "kind": "slot",
    "x": -0.142,
    "y": -0.21,
@@ -1493,7 +1397,7 @@
    "error_m": null
   },
   {
-   "place": "s1_7",
+   "place": "s1_5",
    "kind": "slot",
    "x": 0.142,
    "y": -0.21,
@@ -1505,7 +1409,7 @@
    "error_m": 0.0
   },
   {
-   "place": "s1_7",
+   "place": "s1_5",
    "kind": "slot",
    "x": 0.142,
    "y": -0.21,
@@ -1517,7 +1421,7 @@
    "error_m": null
   },
   {
-   "place": "s1_7",
+   "place": "s1_5",
    "kind": "slot",
    "x": 0.142,
    "y": -0.21,
@@ -1529,9 +1433,105 @@
    "error_m": null
   },
   {
-   "place": "s1_7",
+   "place": "s1_5",
    "kind": "slot",
    "x": 0.142,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s1_6",
+   "kind": "slot",
+   "x": -0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s1_6",
+   "kind": "slot",
+   "x": -0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s1_6",
+   "kind": "slot",
+   "x": -0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 3,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s1_6",
+   "kind": "slot",
+   "x": -0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 4,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s1_7",
+   "kind": "slot",
+   "x": 0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s1_7",
+   "kind": "slot",
+   "x": 0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 2,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s1_7",
+   "kind": "slot",
+   "x": 0.346,
+   "y": -0.21,
+   "owner": 1,
+   "arm": 3,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s1_7",
+   "kind": "slot",
+   "x": 0.346,
    "y": -0.21,
    "owner": 1,
    "arm": 4,
@@ -1784,33 +1784,9 @@
    "place": "s2_4",
    "kind": "slot",
    "x": -0.21,
-   "y": 0.346,
+   "y": 0.142,
    "owner": 2,
    "arm": 1,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s2_4",
-   "kind": "slot",
-   "x": -0.21,
-   "y": 0.346,
-   "owner": 2,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s2_4",
-   "kind": "slot",
-   "x": -0.21,
-   "y": 0.346,
-   "owner": 2,
-   "arm": 3,
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
@@ -1820,78 +1796,6 @@
    "place": "s2_4",
    "kind": "slot",
    "x": -0.21,
-   "y": 0.346,
-   "owner": 2,
-   "arm": 4,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s2_5",
-   "kind": "slot",
-   "x": -0.21,
-   "y": -0.346,
-   "owner": 2,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s2_5",
-   "kind": "slot",
-   "x": -0.21,
-   "y": -0.346,
-   "owner": 2,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s2_5",
-   "kind": "slot",
-   "x": -0.21,
-   "y": -0.346,
-   "owner": 2,
-   "arm": 3,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s2_5",
-   "kind": "slot",
-   "x": -0.21,
-   "y": -0.346,
-   "owner": 2,
-   "arm": 4,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s2_6",
-   "kind": "slot",
-   "x": -0.21,
-   "y": 0.142,
-   "owner": 2,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s2_6",
-   "kind": "slot",
-   "x": -0.21,
    "y": 0.142,
    "owner": 2,
    "arm": 2,
@@ -1901,7 +1805,7 @@
    "error_m": null
   },
   {
-   "place": "s2_6",
+   "place": "s2_4",
    "kind": "slot",
    "x": -0.21,
    "y": 0.142,
@@ -1913,7 +1817,7 @@
    "error_m": null
   },
   {
-   "place": "s2_6",
+   "place": "s2_4",
    "kind": "slot",
    "x": -0.21,
    "y": 0.142,
@@ -1925,7 +1829,7 @@
    "error_m": null
   },
   {
-   "place": "s2_7",
+   "place": "s2_5",
    "kind": "slot",
    "x": -0.21,
    "y": -0.142,
@@ -1937,7 +1841,7 @@
    "error_m": null
   },
   {
-   "place": "s2_7",
+   "place": "s2_5",
    "kind": "slot",
    "x": -0.21,
    "y": -0.142,
@@ -1949,7 +1853,7 @@
    "error_m": 0.0
   },
   {
-   "place": "s2_7",
+   "place": "s2_5",
    "kind": "slot",
    "x": -0.21,
    "y": -0.142,
@@ -1961,7 +1865,7 @@
    "error_m": null
   },
   {
-   "place": "s2_7",
+   "place": "s2_5",
    "kind": "slot",
    "x": -0.21,
    "y": -0.142,
@@ -1970,6 +1874,102 @@
    "reachable": false,
    "checked_by": "IK",
    "why": "red1 is out of reach",
+   "error_m": null
+  },
+  {
+   "place": "s2_6",
+   "kind": "slot",
+   "x": -0.21,
+   "y": 0.346,
+   "owner": 2,
+   "arm": 1,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s2_6",
+   "kind": "slot",
+   "x": -0.21,
+   "y": 0.346,
+   "owner": 2,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s2_6",
+   "kind": "slot",
+   "x": -0.21,
+   "y": 0.346,
+   "owner": 2,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s2_6",
+   "kind": "slot",
+   "x": -0.21,
+   "y": 0.346,
+   "owner": 2,
+   "arm": 4,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s2_7",
+   "kind": "slot",
+   "x": -0.21,
+   "y": -0.346,
+   "owner": 2,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s2_7",
+   "kind": "slot",
+   "x": -0.21,
+   "y": -0.346,
+   "owner": 2,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s2_7",
+   "kind": "slot",
+   "x": -0.21,
+   "y": -0.346,
+   "owner": 2,
+   "arm": 3,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s2_7",
+   "kind": "slot",
+   "x": -0.21,
+   "y": -0.346,
+   "owner": 2,
+   "arm": 4,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
    "error_m": null
   },
   {
@@ -1989,6 +1989,54 @@
    "kind": "slot",
    "x": -0.278,
    "y": 0.346,
+   "owner": 2,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "s2_8",
+   "kind": "slot",
+   "x": -0.278,
+   "y": 0.346,
+   "owner": 2,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s2_8",
+   "kind": "slot",
+   "x": -0.278,
+   "y": 0.346,
+   "owner": 2,
+   "arm": 4,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (69 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s2_9",
+   "kind": "slot",
+   "x": -0.278,
+   "y": -0.346,
+   "owner": 2,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s2_9",
+   "kind": "slot",
+   "x": -0.278,
+   "y": -0.346,
    "owner": 2,
    "arm": 2,
    "reachable": true,
@@ -1997,54 +2045,6 @@
    "error_m": 0.0001
   },
   {
-   "place": "s2_8",
-   "kind": "slot",
-   "x": -0.278,
-   "y": 0.346,
-   "owner": 2,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s2_8",
-   "kind": "slot",
-   "x": -0.278,
-   "y": 0.346,
-   "owner": 2,
-   "arm": 4,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (69 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s2_9",
-   "kind": "slot",
-   "x": -0.278,
-   "y": -0.346,
-   "owner": 2,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s2_9",
-   "kind": "slot",
-   "x": -0.278,
-   "y": -0.346,
-   "owner": 2,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
    "place": "s2_9",
    "kind": "slot",
    "x": -0.278,
@@ -2215,102 +2215,6 @@
   {
    "place": "s3_4",
    "kind": "slot",
-   "x": 0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 1,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s3_4",
-   "kind": "slot",
-   "x": 0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 2,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s3_4",
-   "kind": "slot",
-   "x": 0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s3_4",
-   "kind": "slot",
-   "x": 0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s3_5",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 1,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s3_5",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s3_5",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s3_5",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.21,
-   "owner": 3,
-   "arm": 4,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s3_6",
-   "kind": "slot",
    "x": 0.142,
    "y": 0.21,
    "owner": 3,
@@ -2321,7 +2225,7 @@
    "error_m": null
   },
   {
-   "place": "s3_6",
+   "place": "s3_4",
    "kind": "slot",
    "x": 0.142,
    "y": 0.21,
@@ -2333,7 +2237,7 @@
    "error_m": null
   },
   {
-   "place": "s3_6",
+   "place": "s3_4",
    "kind": "slot",
    "x": 0.142,
    "y": 0.21,
@@ -2345,7 +2249,7 @@
    "error_m": null
   },
   {
-   "place": "s3_6",
+   "place": "s3_4",
    "kind": "slot",
    "x": 0.142,
    "y": 0.21,
@@ -2357,7 +2261,7 @@
    "error_m": null
   },
   {
-   "place": "s3_7",
+   "place": "s3_5",
    "kind": "slot",
    "x": -0.142,
    "y": 0.21,
@@ -2369,7 +2273,7 @@
    "error_m": null
   },
   {
-   "place": "s3_7",
+   "place": "s3_5",
    "kind": "slot",
    "x": -0.142,
    "y": 0.21,
@@ -2381,7 +2285,7 @@
    "error_m": null
   },
   {
-   "place": "s3_7",
+   "place": "s3_5",
    "kind": "slot",
    "x": -0.142,
    "y": 0.21,
@@ -2390,10 +2294,10 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0
+   "error_m": 0.0001
   },
   {
-   "place": "s3_7",
+   "place": "s3_5",
    "kind": "slot",
    "x": -0.142,
    "y": 0.21,
@@ -2402,6 +2306,102 @@
    "reachable": true,
    "checked_by": "IK",
    "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s3_6",
+   "kind": "slot",
+   "x": 0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 1,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s3_6",
+   "kind": "slot",
+   "x": 0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 2,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s3_6",
+   "kind": "slot",
+   "x": 0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s3_6",
+   "kind": "slot",
+   "x": 0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": -0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 1,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": -0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": -0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s3_7",
+   "kind": "slot",
+   "x": -0.346,
+   "y": 0.21,
+   "owner": 3,
+   "arm": 4,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
    "error_m": null
   },
   {
@@ -2432,6 +2432,54 @@
    "place": "s3_8",
    "kind": "slot",
    "x": 0.346,
+   "y": 0.278,
+   "owner": 3,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": 0.0
+  },
+  {
+   "place": "s3_8",
+   "kind": "slot",
+   "x": 0.346,
+   "y": 0.278,
+   "owner": 3,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s3_9",
+   "kind": "slot",
+   "x": -0.346,
+   "y": 0.278,
+   "owner": 3,
+   "arm": 1,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (69 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s3_9",
+   "kind": "slot",
+   "x": -0.346,
+   "y": 0.278,
+   "owner": 3,
+   "arm": 2,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s3_9",
+   "kind": "slot",
+   "x": -0.346,
    "y": 0.278,
    "owner": 3,
    "arm": 3,
@@ -2441,54 +2489,6 @@
    "error_m": 0.0001
   },
   {
-   "place": "s3_8",
-   "kind": "slot",
-   "x": 0.346,
-   "y": 0.278,
-   "owner": 3,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s3_9",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.278,
-   "owner": 3,
-   "arm": 1,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (69 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s3_9",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.278,
-   "owner": 3,
-   "arm": 2,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s3_9",
-   "kind": "slot",
-   "x": -0.346,
-   "y": 0.278,
-   "owner": 3,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": 0.0
-  },
-  {
    "place": "s3_9",
    "kind": "slot",
    "x": -0.346,
@@ -2648,102 +2648,6 @@
    "place": "s4_4",
    "kind": "slot",
    "x": 0.21,
-   "y": -0.346,
-   "owner": 4,
-   "arm": 1,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s4_4",
-   "kind": "slot",
-   "x": 0.21,
-   "y": -0.346,
-   "owner": 4,
-   "arm": 2,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s4_4",
-   "kind": "slot",
-   "x": 0.21,
-   "y": -0.346,
-   "owner": 4,
-   "arm": 3,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s4_4",
-   "kind": "slot",
-   "x": 0.21,
-   "y": -0.346,
-   "owner": 4,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s4_5",
-   "kind": "slot",
-   "x": 0.21,
-   "y": 0.346,
-   "owner": 4,
-   "arm": 1,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (70 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s4_5",
-   "kind": "slot",
-   "x": 0.21,
-   "y": 0.346,
-   "owner": 4,
-   "arm": 2,
-   "reachable": false,
-   "checked_by": "IK",
-   "why": "too far (63 cm from the arm's base)",
-   "error_m": null
-  },
-  {
-   "place": "s4_5",
-   "kind": "slot",
-   "x": 0.21,
-   "y": 0.346,
-   "owner": 4,
-   "arm": 3,
-   "reachable": true,
-   "checked_by": "IK",
-   "why": "another arm's slot: IK only",
-   "error_m": null
-  },
-  {
-   "place": "s4_5",
-   "kind": "slot",
-   "x": 0.21,
-   "y": 0.346,
-   "owner": 4,
-   "arm": 4,
-   "reachable": true,
-   "checked_by": "IK + sim",
-   "why": "",
-   "error_m": null
-  },
-  {
-   "place": "s4_6",
-   "kind": "slot",
-   "x": 0.21,
    "y": -0.142,
    "owner": 4,
    "arm": 1,
@@ -2753,7 +2657,7 @@
    "error_m": null
   },
   {
-   "place": "s4_6",
+   "place": "s4_4",
    "kind": "slot",
    "x": 0.21,
    "y": -0.142,
@@ -2765,7 +2669,7 @@
    "error_m": null
   },
   {
-   "place": "s4_6",
+   "place": "s4_4",
    "kind": "slot",
    "x": 0.21,
    "y": -0.142,
@@ -2777,7 +2681,7 @@
    "error_m": null
   },
   {
-   "place": "s4_6",
+   "place": "s4_4",
    "kind": "slot",
    "x": 0.21,
    "y": -0.142,
@@ -2789,7 +2693,7 @@
    "error_m": null
   },
   {
-   "place": "s4_7",
+   "place": "s4_5",
    "kind": "slot",
    "x": 0.21,
    "y": 0.142,
@@ -2801,7 +2705,7 @@
    "error_m": null
   },
   {
-   "place": "s4_7",
+   "place": "s4_5",
    "kind": "slot",
    "x": 0.21,
    "y": 0.142,
@@ -2813,7 +2717,7 @@
    "error_m": null
   },
   {
-   "place": "s4_7",
+   "place": "s4_5",
    "kind": "slot",
    "x": 0.21,
    "y": 0.142,
@@ -2825,7 +2729,7 @@
    "error_m": null
   },
   {
-   "place": "s4_7",
+   "place": "s4_5",
    "kind": "slot",
    "x": 0.21,
    "y": 0.142,
@@ -2834,7 +2738,103 @@
    "reachable": true,
    "checked_by": "IK + sim",
    "why": "",
-   "error_m": 0.0001
+   "error_m": 0.0
+  },
+  {
+   "place": "s4_6",
+   "kind": "slot",
+   "x": 0.21,
+   "y": -0.346,
+   "owner": 4,
+   "arm": 1,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s4_6",
+   "kind": "slot",
+   "x": 0.21,
+   "y": -0.346,
+   "owner": 4,
+   "arm": 2,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s4_6",
+   "kind": "slot",
+   "x": 0.21,
+   "y": -0.346,
+   "owner": 4,
+   "arm": 3,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s4_6",
+   "kind": "slot",
+   "x": 0.21,
+   "y": -0.346,
+   "owner": 4,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
+  },
+  {
+   "place": "s4_7",
+   "kind": "slot",
+   "x": 0.21,
+   "y": 0.346,
+   "owner": 4,
+   "arm": 1,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (70 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s4_7",
+   "kind": "slot",
+   "x": 0.21,
+   "y": 0.346,
+   "owner": 4,
+   "arm": 2,
+   "reachable": false,
+   "checked_by": "IK",
+   "why": "too far (63 cm from the arm's base)",
+   "error_m": null
+  },
+  {
+   "place": "s4_7",
+   "kind": "slot",
+   "x": 0.21,
+   "y": 0.346,
+   "owner": 4,
+   "arm": 3,
+   "reachable": true,
+   "checked_by": "IK",
+   "why": "another arm's slot: IK only",
+   "error_m": null
+  },
+  {
+   "place": "s4_7",
+   "kind": "slot",
+   "x": 0.21,
+   "y": 0.346,
+   "owner": 4,
+   "arm": 4,
+   "reachable": true,
+   "checked_by": "IK + sim",
+   "why": "",
+   "error_m": null
   },
   {
    "place": "s4_8",
