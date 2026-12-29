@@ -179,11 +179,12 @@ class Arm:
         return p[:2].astype(np.float64)
 
     # ---------- IK ----------
-    def ik(self, pos, yaw: float, local_point, init_q=None, tol_pos=1.5e-3, tol_rot=0.02, quat=None):
+    def ik(self, pos, yaw: float, local_point, init_q=None, tol_pos=1.5e-3, tol_rot=0.02, quat=None, near=False):
         """IK: ``local_point`` of the gripper at world ``pos``; fingers down with the closing axis at ``yaw``
         (or the world orientation ``quat``). Solved in MuJoCo on the same model, in this arm's base frame
         (``edwin_sim.mjik``: Genesis 0.4.3's IK corrupts other arms' state when several arms share a scene).
 
+        ``near``: only from ``init_q``, not from the other starting poses too.
         Returns (q (6,), ok, pos_err m, rot_err rad). The gripper dof of q is the current target.
         """
         from edwin_sim.mjik import SO101IK
@@ -199,7 +200,8 @@ class Arm:
         pb = Rinv @ (np.asarray(pos, float) - self.base_pos)
         qb = quat_mul(np.array([math.cos(-self.base_yaw / 2), 0.0, 0.0, math.sin(-self.base_yaw / 2)]),
                       np.asarray(quat, float))
-        q5, pe, re = self._mjik.solve(pb, qb, np.asarray(local_point, float), list(self._seeds(init_q)))
+        q5, pe, re = self._mjik.solve(pb, qb, np.asarray(local_point, float),
+                                      [np.asarray(init_q, float)] if near else list(self._seeds(init_q)))
         qs = np.r_[q5, self.target[GRIP_DOF]]
         inside = bool(np.all(qs[:5] >= self.q_lo[:5] - 1e-3) and np.all(qs[:5] <= self.q_hi[:5] + 1e-3))
         ok = pe < tol_pos and re < tol_rot and inside
@@ -267,7 +269,8 @@ class Arm:
         qs = []
         for i in range(1, n + 1):
             p = p_from + (p_to - p_from) * (i / n)
-            q, ok, pe, re = self.ik(p, yaw + dyaw * (i / n), local_point, init_q=q_prev, quat=quat)
+            # a line goes on from where the arm is; with the camera many more lines get tried, so no other start for them
+            q, ok, pe, re = self.ik(p, yaw + dyaw * (i / n), local_point, init_q=q_prev, quat=quat, near=self.camera)
             if not ok:
                 return None, f"IK failed at {np.round(p, 3).tolist()} (pos err {pe*1000:.1f} mm, rot err {re:.3f} rad)"
             if np.max(np.abs(q[:5] - q_prev[:5])) > 0.6:

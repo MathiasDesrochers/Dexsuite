@@ -467,9 +467,9 @@ FOOTPRINT = np.array([[-0.0195, -0.009], [-0.0195, 0.009], [0.030, -0.009], [0.0
 
 
 def footprint(arm):
-    """What an arm's gripper takes seen from above: its two fingers and, if it carries one, its camera."""
-    if not getattr(arm, "camera", False):
-        return FOOTPRINT
+    """What an arm's gripper takes seen from above, its two fingers and its camera; None if it carries no camera."""
+    if not arm.camera:
+        return None
     from edwin_sim.so101_camera import FOOTPRINT as with_camera
 
     return with_camera
@@ -483,7 +483,11 @@ def clearance(arm_id, center, yaw, high=False, foot=None):
     pts = np.asarray(center)[:2] + (FOOTPRINT if foot is None else foot) @ R.T
     best = 1e9
     for rc, rh in L.riser_rects():          # the arm's own riser too: a near place can put a finger at it
-        best = min(best, min(L.rect_dist(p, rc, rh) for p in pts))
+        if foot is None:
+            best = min(best, min(L.rect_dist(p, rc, rh) for p in pts))
+        else:                               # the same distances, all the points at once
+            d = np.abs(pts - rc) - rh
+            best = min(best, float((np.linalg.norm(np.maximum(d, 0.0), axis=1) + np.minimum(d.max(axis=1), 0.0)).min()))
     if high:
         for ax in L.other_axes(arm_id):
             best = min(best, float(np.linalg.norm(pts - ax, axis=1).min() - L.KEEP_R))
