@@ -42,8 +42,9 @@ The rest needs the simulator (Genesis 0.4.3, see DexSuite's README) and a machin
 #    the picture's colours decides. Also play_tictactoe_seer, play_tictactoe4_seer, play_connect4_seer
 python -m edwin_game.run --config edwin_game/configs/play_team_build_seer.yaml --conditions own --games 1 --backend sim
 
-# 4. a film of a finished game, with what the deciding arm sees in the corner
-python -m edwin_game.clip <the game's .jsonl> --film --out film.mp4
+# 4. a film of a finished game, with what the deciding arm sees in the corner. Command 3 ends with the run's folder
+#    ("out"); the game's log is in it
+python -m edwin_game.clip <out>/games/own/000000.jsonl --film --out film.mp4
 
 # 5. one page with everything an LLM gets, for the four games and the four kinds of view
 python -m edwin_game.page --out what_an_llm_gets.html
