@@ -119,6 +119,56 @@ def block_faces(piece, n=9) -> dict:
     return {k: v @ R.T + pos for k, v in local.items()}
 
 
+# ====================================================================== Jenga's blocks, drawn apart
+TONES, SIDE, EDGE, EDGE_W = (0.86, 0.93, 1.0, 1.07), 0.72, 0.55, 0.0007
+
+
+def paint_blocks(t):
+    """Before the build: each Jenga block gets its own tone of wood, darker long sides and a thin dark edge. In one flat
+    colour the tower's side was a single slab: no block, no hole to tell apart. Only the drawing changes (the visual
+    meshes), no size, no contact."""
+    import random
+
+    for pid, p in t.pieces.items():
+        if p.kind == "block":
+            wood = np.array(t.L.COLORS[p.color]) * random.Random(f"wood {pid}").choice(TONES)
+            for g in p.ent.vgeoms:
+                g.vmesh._mesh = drawn_block(p.size, wood)
+
+
+def drawn_block(size, rgb):
+    """A box's six faces as a mesh with a colour per corner: the face, and a dark line along its border."""
+    import trimesh
+
+    pts, tri, col = [], [], []
+
+    def quad(c, shade):
+        k = len(pts)
+        pts.extend(c)
+        tri.extend([(k, k + 1, k + 2), (k, k + 2, k + 3)])
+        col.extend([[*np.clip(rgb * shade, 0, 1), 1.0]] * 4)
+
+    h = np.asarray(size, float) / 2
+    for ax in range(3):
+        u, v = (ax + 1) % 3, (ax + 2) % 3
+        for s in (-1, 1):
+            def at(a, b):
+                p = np.zeros(3)
+                p[ax], p[u], p[v] = s * h[ax], a, b
+                return p
+
+            turn = [(-1, -1), (1, -1), (1, 1), (-1, 1)][::s]                      # so that every face looks outward
+            out = [at(a * h[u], b * h[v]) for a, b in turn]
+            inn = [at(a * (h[u] - EDGE_W), b * (h[v] - EDGE_W)) for a, b in turn]
+            quad(inn, SIDE if ax == 1 else 1.0)
+            for i in range(4):
+                j = (i + 1) % 4
+                quad([out[i], out[j], inn[j], inn[i]], EDGE)
+    m = trimesh.Trimesh(np.array(pts), np.array(tri), process=False)
+    m.visual = trimesh.visual.ColorVisuals(m, vertex_colors=(255 * np.array(col)).astype(np.uint8))
+    return m
+
+
 # ====================================================================== the table's places
 def where(t) -> dict:
     """{movable piece: its place, or None}, a column's discs from the bottom up. (``get_state`` gives no place for a
@@ -215,6 +265,7 @@ class Views:
                                            up=(0.0, 1.0, 0.0), fov=2 * math.degrees(math.atan(half / WORLD_UP)),
                                            GUI=False, near=0.1, far=6.0)
         t.views = self
+        paint_blocks(t)
 
     @property
     def robot(self):
