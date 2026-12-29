@@ -412,7 +412,7 @@ def write_md(path, run):
              (f"- seeds {run['seeds'][0]}..{run['seeds'][-1]} ({len(run['seeds'])} per condition)" if run["seeds"] else
               "- no games: the reading check alone") + f", backend {run['backend']}, "
              f"concurrency {run['concurrency']}", f"- wall time {run['wall_s']} s",
-             f"- spend this run ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
+             f"- {'DRY RUN, nothing sent or paid; it would cost' if run.get('dry_run') else 'spend this run'} ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
              f"ledger ${run['spend']['ledger_after_usd']:.4f} (cap ${run['spend']['ledger_cap_usd']})", "",
              "## Where the pieces went", ""]
     for name, c in run["conditions"].items():
@@ -550,7 +550,8 @@ def main(argv=None):
     json.dump(run, open(os.path.join(out_dir, "summary.json"), "w"), indent=1, default=str)
     write_md(os.path.join(out_dir, "summary.md"), run)
     print(json.dumps({"run_id": run_id, "out": out_dir, "games": len(results), "wall_s": wall,
-                      "not_started": len(not_started), "fatal": ctx.fatal, "spend_usd": run["spend"]["run_usd"]}))
+                      "not_started": len(not_started), "fatal": ctx.fatal,
+                      ("would_cost_usd" if a.dry_run else "spend_usd"): run["spend"]["run_usd"]}))
     return run
 
 
