@@ -262,7 +262,7 @@ def jenga_gen3_config(config, leaning=False):
     ld = math.radians(j["lean_dir_deg"])
     j.update(leaning=leaning, yaw=math.radians(j["yaw_deg"]), center=tuple(config.get("center", (0.0, 0.0))),
              lean_xy=(j["lean"] * math.cos(ld), j["lean"] * math.sin(ld)) if leaning else (0.0, 0.0),
-             who=config.get("who", "two"), block_seed=config.get("block_seed"))
+             who=config.get("who", "alone"), block_seed=config.get("block_seed"))
     return j
 
 

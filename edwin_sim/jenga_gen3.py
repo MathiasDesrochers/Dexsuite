@@ -9,13 +9,13 @@ The game's real blocks, 75 x 25 x 15 mm, 18 layers, straight on the table, the t
   drawn out along the block's own axis; the same grip lays it flat on the table.
 - **Put on top**: the block is gripped by its two ENDS (75 mm; the gripper opens to 108), so the fingers stay outside the
   tower and a block goes between two others too.
-- **Feel**: during the push and the pull the arm looks at the other blocks; if one moves more than ``FEEL_TOL`` the block
+- **Feel**: during the push and the pull the arm looks at the other blocks; if one moves more than ``FEEL_PUSH`` or ``FEEL_TOL`` the block
   is tight: the arm stops, backs off, and the block stays where it is.
 
 Most layers have one block a little shorter than its neighbours, so a loose one: which, and how much, comes from the scene's
 seed and changes from tower to tower.
 
-    do_move(arm, block, "out")          # the arm pushes; it, or an arm on the far side, pulls
+    do_move(arm, block, "out")          # the arm pushes, reaches round and pulls; an arm on the far side pulls if it can't
     do_move(arm, block, "top:<slot>")   # 0..2: completes the top layer, or starts a new one across it
     python -m edwin_sim.jenga_gen3 --paper           # every block, no physics: which arm can push, pull, lay down
     python -m edwin_sim.jenga_gen3 --takes L10b:1,L7a:2 [--top] [--clip DIR]    # takes in physics, a fresh tower each
@@ -53,10 +53,11 @@ TIP_UP = 0.0025        # m: the pads' lowest corner above the block's underside,
 OFF_FACE = 0.0032      # m: the pads off the tower's face
 CLEAR = 0.014          # m: pulled until its inner end is this far out of the tower
 V_PUSH, V_PULL = 0.030, 0.040        # m/s
-FEEL_TOL = 0.003       # m: another block moving more than this during a push or a pull: tight
+FEEL_PUSH = 0.001      # m: another block moving more than this during a push: tight (behind a loose one they move 0.05 mm)
+FEEL_TOL = 0.003       # m: the same during a pull, where the grip itself nudges the tower a little
 FALL_TOL = 0.020       # m: another block moved more than this: the tower fell (partly)
 TOP_GAP = 0.001        # m between two blocks laid side by side on top
-STOP_S = 0.15          # s to come to rest when the feel says stop
+STOP_S = 0.15          # s to come to rest when a path is stopped; a finger behind a tight block stops in half of it
 BACK = 0.060           # m: the hand comes in, and leaves, along its own fingers
 
 
@@ -606,7 +607,7 @@ class Eye:
         return float(m[i]), self.ids[i]
 
 
-def drive(arm, traj: Traj, look=None, every=5, settle=0.1):
+def drive(arm, traj: Traj, look=None, every=5, settle=0.1, stop_s=STOP_S):
     """Play a timed path; ``look()``, every few steps, may give a reason to stop: the arm then slows down on its path
     and rests there. Returns (how much of the path was done, 0 to 1, why it stopped or '')."""
     from edwin_sim.gen3lite_arm import LAG
@@ -618,7 +619,7 @@ def drive(arm, traj: Traj, look=None, every=5, settle=0.1):
     s, rate, k, why = 0.0, 1.0, 0, ""
     while s < T - 1e-9:
         if why:
-            rate -= dt / STOP_S
+            rate -= dt / stop_s
             if rate <= 0:
                 break
         s = min(s + rate * dt, T)
@@ -674,7 +675,7 @@ def plan_out(t, arm_id, pid, who, depths=DEPTHS):
     return None, None, why
 
 
-def do_push(t, arm_id, pid, mv: Push, tol=FEEL_TOL):
+def do_push(t, arm_id, pid, mv: Push, tol=FEEL_PUSH):
     """One finger pushes ``pid`` along its axis, away from the arm, then the arm goes home."""
     pl, arm = planner(t, arm_id), t.arms[arm_id]
     b0 = blocks_now(t)[pid]
@@ -695,7 +696,7 @@ def do_push(t, arm_id, pid, mv: Push, tol=FEEL_TOL):
         arm.go_home()
         return {"ok": False, "reason": f"arm {arm_id} going to {pid}: {why}", "moved": True}
     arm.grip(mv.g, 0.6)
-    done, why = drive(arm, mv.push, look)
+    done, why = drive(arm, mv.push, look, every=2, stop_s=STOP_S / 2)
     m_push, _ = eye.moved()
     back_along(arm, pl, mv.push, done)
     arm.grip(G.GRIP_CLOSED, 0.6, settle=0.05)
@@ -779,7 +780,7 @@ def pull_arms(t, arm_id, d, who="alone"):
 
 def take_out(t, arm_id, pid, who=None):
     """``do_move(arm, block, "out")``."""
-    who = who or jcfg(t).get("who", "two")
+    who = who or jcfg(t).get("who", "alone")
     before = {a: x.q() for a, x in t.arms.items()}
     eye = Eye(t, (pid,))
     mv, first, why = plan_out(t, arm_id, pid, who)
@@ -1098,7 +1099,8 @@ def one_take(t, pid, arm, who, top=None):
 
 
 def takes(a):
-    """Checks 3 and 4: takes on a fresh tower each, "L10b:1" (block : arm that pushes), a top slot after it if asked."""
+    """Checks 3 and 4: takes on a fresh tower each, "L10b:1" (block : arm that pushes; if it can't, the next one), a top
+    slot after it if asked."""
     t = build(a, cameras=bool(a.clip))
     rows = []
     for i, item in enumerate(a.takes.split(",")):
@@ -1113,7 +1115,13 @@ def takes(a):
             order = [x for x in (3, 4, 1, 2)]
             top = ((i + a.seed) % 3, order[i % 4:] + order[:i % 4])
         try:
-            row = one_take(t, pid, arm, a.who, top)
+            refused = []
+            for x in [arm] + [1 + (arm + n) % 4 for n in range(3)]:       # refused before moving: the next arm tries
+                row = one_take(t, pid, x, a.who, top)
+                if not row["reason"].endswith("refused before moving"):
+                    break
+                refused.append(row["reason"])
+            row["refused"] = refused
         except Exception as e:                        # the solver gave up: say so, and leave
             row = {"block": pid, "arm": arm, "error": f"{type(e).__name__}: {str(e)[:200]}"}
         finally:
@@ -1253,7 +1261,7 @@ def main():
     ap.add_argument("--paper", action="store_true")
     ap.add_argument("--still", type=float, default=None)
     ap.add_argument("--takes", default=None)
-    ap.add_argument("--who", default="two", help="two: another arm pulls; alone: the arm that pushed does it all")
+    ap.add_argument("--who", default="alone", help="alone: the arm that pushed pulls too, another one only if it can't; two: the other way round")
     ap.add_argument("--game", action="store_true", help="one tower played for as long as it stands; --out keeps it")
     ap.add_argument("--minutes", type=float, default=13.0, help="--game: stop there, and play on with the same command")
     ap.add_argument("--top", action="store_true", help="and lay the block on top")
