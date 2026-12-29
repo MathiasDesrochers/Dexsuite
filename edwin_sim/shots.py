@@ -72,8 +72,10 @@ def eye_camera(t, gs, scene):
                                      GUI=False, near=0.015, far=4.0)
 
 
-# The bracket's design was drawn from these sides: (degrees up, degrees round from the gripper's x toward its y).
-SIDES = {"camera_side": (20, 50), "jaw_end": (10, -20), "up_the_fingers": (-60, 70), "along_x": (0, 0)}
+# The bracket's design was drawn from these sides: (degrees up, degrees round from the gripper's x toward its y). The
+# last one is cut through the middle between the fingers (x = -5 mm): only what is behind it shows.
+SIDES = {"camera_side": (20, 50), "jaw_end": (10, -20), "up_the_fingers": (-60, 70), "cut": (0, 0)}
+HANGING_Q = np.array([0.0, 1.05, math.pi / 2 - 1.05, 0.0, 0.0, 0.0])     # reaching out, the gripper hanging free, fingers down
 
 
 def closeup(out, grips=(0.35, 1.55), fov=14.0, wide=0.21, rgb=so101_camera.ORANGE):
@@ -86,18 +88,21 @@ def closeup(out, grips=(0.35, 1.55), fov=14.0, wide=0.21, rgb=so101_camera.ORANG
     gs, sc = w.gs, w.scene
     sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=L.LOOK["floor"]))
     e = sc.add_entity(gs.morphs.MJCF(file=so101_camera.model_path(rgb)))
-    cam = sc.add_camera(res=(1080, 1080), pos=(0, 0, 1), lookat=(0, 0, 0), up=(0, 1, 0), fov=fov, GUI=False, near=0.05, far=6.0)
+    middle, dist = np.array([0.015, 0.018, -0.045]), wide / 2 / math.tan(math.radians(fov / 2))
+    cams = {n: sc.add_camera(res=(1080, 1080), pos=(0, 0, 1), lookat=(0, 0, 0), up=(0, 1, 0), fov=fov, GUI=False, near=near,
+                             far=6.0) for n, near in (("whole", 0.05), ("cut", dist + middle[0] + 0.005))}
     sc.build()
     arm = so101.Arm(w, e, 1, (0.0, 0.0, 0.0), 0.0, home=L.HOME_Q, camera=True)
     os.makedirs(out, exist_ok=True)
-    files, dist = [], wide / 2 / math.tan(math.radians(fov / 2))
+    files = []
     for k, g in enumerate(grips):
-        q = arm.ready_q(0.0)
+        q = HANGING_Q.copy()
         q[so101.GRIP_DOF] = g
         e.set_dofs_position(q)
+        sc.visualizer.update_visual_states(force_render=True)
         p, r = arm.grip_pose()
         R = so101.quat_to_mat(r)
-        at = p + R @ np.array([0.015, 0.018, -0.045])
+        at = p + R @ middle
         for name, (up, round_) in SIDES.items():
             a, b = math.radians(up), math.radians(round_)
             z = R @ np.array([math.cos(a) * math.cos(b), math.cos(a) * math.sin(b), math.sin(a)])
@@ -105,6 +110,7 @@ def closeup(out, grips=(0.35, 1.55), fov=14.0, wide=0.21, rgb=so101_camera.ORANG
             x /= np.linalg.norm(x)
             T = np.eye(4)
             T[:3, 0], T[:3, 1], T[:3, 2], T[:3, 3] = x, np.cross(z, x), z, at + z * dist
+            cam = cams.get(name, cams["whole"])
             cam.set_pose(transform=T)
             files.append(os.path.join(out, f"{name}_{'open' if k else 'closed'}.png"))
             imageio.imwrite(files[-1], np.asarray(cam.render()[0]))

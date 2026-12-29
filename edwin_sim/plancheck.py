@@ -62,6 +62,7 @@ class PlanTable:
 
     def __init__(self, scene, camera=False):
         self.name, self.robot, self.camera = scene, "so_101", bool(camera)
+        self.arms = {}
         self.config = {}
         self.places = {}
         P = scenes.so101_place

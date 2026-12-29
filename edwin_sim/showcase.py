@@ -7,6 +7,7 @@ Writes in ``--out``: ``still.png`` (the scene as built, 1280 x 720), ``frames/st
 every ``--still-every`` s of sim time, to pick a mid-move picture), ``top.png`` (straight down, after the moves),
 ``detail_start.png`` and ``detail.png`` (a close-up before and after the moves, with ``--detail``), ``action_<k>.png``
 (move k's frame with the gripper lowest over its target),
+``reach_top.png`` (straight down before the moves, each place coloured by the arms that reach it),
 ``clip.mp4`` (1280 x 720, H.264), ``clip.gif`` (small) and ``result.json`` (each call's ok, reason, placement
 error, sim time). The moves are the same scripted ``do_move`` the LLMs will call: no LLM here.
 
@@ -124,6 +125,10 @@ def main():
     os.makedirs(os.path.join(a.out, "frames"), exist_ok=True)
     tab = api.load(a.scene, seed=a.seed, cameras=True, scene_res=(W, H), **json.loads(a.config))
     cam = tab.cams["scene"]
+    if tab.reach:
+        from edwin_sim.reach import draw_loaded
+
+        imageio.imwrite(os.path.join(a.out, "reach_top.png"), draw_loaded(tab))
     if a.detail:
         set_view(cam, a.detail)
         imageio.imwrite(os.path.join(a.out, "detail_start.png"), tab.render("scene"))
