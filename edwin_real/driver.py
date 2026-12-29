@@ -442,6 +442,10 @@ class Arm:
                 raise ArmError(f"it's too low: {1000 * h:.0f} mm above the table")
             ended = [e for e in self._events if e[0] in ("END", "ABORT")]
             if ended and ended[-1][0] == "ABORT":
+                for wait in (0.0, POLL):                    # the news can come before the fault shows: the fault says more
+                    time.sleep(wait)
+                    if f := self.read().faults:
+                        raise ArmFault(", ".join(f))
                 raise ArmError(f"the arm gave up on the path: {ended[-1][1]}")
             moved = moved or not s.still
             if stop_after is not None and moved and el > stop_after:

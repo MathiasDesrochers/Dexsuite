@@ -74,6 +74,49 @@ def test_plugs_without_their_settings(monkeypatch):
     assert a.mark == b.mark == "NO" and "root_setup.sh" in a.do and "no address yet" in b.text
 
 
+def test_an_arm_on_another_driver(monkeypatch):
+    P = doctor.usb.Plug
+    monkeypatch.setattr(doctor.usb, "plugs", lambda: [P("usb0", "cdc_ether", False, "0525:a4a2")])
+    x, = doctor.gen3_all()                                # the root script knows it: it only needs plugging again
+    assert x.mark == "NO" and "hasn't got its settings" in x.text and "plug it back" in x.do
+    monkeypatch.setattr(doctor.usb, "plugs", lambda: [P("enx1", "cdc_ncm", False, "1234:5678")])
+    x, = doctor.gen3_all()                                # nobody knows it
+    assert x.mark == "NO" and "cdc_ncm" in x.text and "1234:5678" in x.text and "agent" in x.do
+    monkeypatch.setattr(doctor.usb, "plugs", lambda: [P("enx2", "r8152", False, "0bda:8153")])
+    a, b = sorted(doctor.gen3_all(), key=lambda x: x.what)       # an adapter: no fault, and no arm
+    assert a.mark == b.mark == "--" and "none plugged in" in a.text and "r8152" in b.text
+
+
+@linux
+def test_plugs_reads_the_plug_not_its_hub(tmp_path, monkeypatch):
+    def plug(name, driver, maker, wifi=False):
+        hub = tmp_path / "devices" / f"hub-{name}"
+        dev = hub / "arm" / "if0"
+        dev.mkdir(parents=True)
+        for d, v in ((hub, "05e3"), (hub / "arm", maker)):
+            (d / "idVendor").write_text(v + "\n")
+            (d / "idProduct").write_text("0001\n")
+        (tmp_path / "drivers" / driver).mkdir(parents=True, exist_ok=True)
+        (dev / "driver").symlink_to(tmp_path / "drivers" / driver)
+        (tmp_path / "net" / name).mkdir(parents=True)
+        (tmp_path / "net" / name / "device").symlink_to(dev)
+        if wifi:
+            (tmp_path / "net" / name / "phy80211").mkdir()
+
+    plug("usb0", "rndis_host", "1234")
+    plug("usb1", "cdc_ether", "0525")
+    plug("enx1", "cdc_ncm", "1234")
+    plug("enx2", "r8152", "0bda")
+    plug("wlx1", "rtl8xxxu", "0bda", wifi=True)
+    names = ["lo", "eno1", "usb0", "usb1", "enx1", "enx2", "wlx1"]
+    monkeypatch.setattr(doctor.usb, "_NET", str(tmp_path / "net"))
+    monkeypatch.setattr(doctor.usb.socket, "if_nameindex", lambda: list(enumerate(names, 1)))
+    ps = {p.name: p for p in doctor.usb.plugs()}
+    assert list(ps) == ["usb0", "usb1", "enx1", "enx2"]
+    assert ps["usb1"].usb == "0525:0001"
+    assert [n for n, p in ps.items() if p.like_an_arm] == ["usb0", "usb1"] and [n for n, p in ps.items() if p.maybe] == ["enx1"]
+
+
 # ---- seats -----------------------------------------------------------------------------------------------------------
 def test_seats():
     assert "seat 1" in doctor.take_seat("gen3_lite", ["A"], 1)
@@ -175,3 +218,9 @@ def test_an_arm_that_takes_the_internet(monkeypatch):
     monkeypatch.setattr(doctor.usb, "plugs", lambda: [doctor.usb.Plug("usb0", "rndis_host")])
     x = doctor._internet()
     assert x.mark == "NO" and "usb0" in x.text
+    # on a driver nobody expected: its address gives it away
+    monkeypatch.setattr(doctor.usb, "plugs", lambda: [doctor.usb.Plug("usb0", "cdc_ncm", False, "1234:5678")])
+    assert doctor._internet().mark == "NO"
+    ways["show"] = "default via 10.0.0.1 dev wlan\ndefault via 192.168.1.1 dev usb0 "       # somebody's adapter
+    monkeypatch.setattr(doctor.socket, "create_connection", lambda *_, **__: socket.socket())
+    assert doctor._internet().mark == "OK"

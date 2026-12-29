@@ -94,8 +94,9 @@ def _internet() -> Line:
     way = r.stdout.split(" dev ")[1].split()[0] if " dev " in r.stdout else ""
     # and the ways it could take later, if the Wi-Fi drops
     r = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True)
-    lost = [w for w in [way, *(x.split(" dev ")[1].split()[0] for x in r.stdout.splitlines() if " dev " in x)]
-            if w and w in {p.name for p in usb.plugs()}]
+    ways = [(x.split(" dev ")[1].split()[0], x) for x in r.stdout.splitlines() if " dev " in x]
+    arms = {p.name for p in usb.plugs() if p.like_an_arm}
+    lost = [w for w, x in [(way, ""), *ways] if w and (w in arms or f"via {usb.ARM_IP} " in f"{x} ")]
     if lost:
         return Line("NO", "internet", f"the PC takes an arm ({lost[0]}) for a way to the internet",
                     f"pull that arm's USB cable, run {ROOT_LINE}, plug it back")
@@ -128,7 +129,14 @@ def gen3_all(links: list[Link] | None = None, login=None) -> list[Line]:
     if links is None:
         links = []
         for p in usb.plugs():
-            if not p.ours:
+            if p.maybe:
+                out.append(Line("NO", "Gen3 lite?", f"a network plug I don't know ({p.name}, driver {p.driver}, USB {p.usb}). An "
+                                "arm may show up like this", "if it's an arm: leave it in, and give the agent this line. If "
+                                "it's somebody's network adapter: it's fine"))
+            elif not p.like_an_arm:
+                out.append(Line("--", "network adapter", f"{p.name} (driver {p.driver}, USB {p.usb}): not an arm, I think. If it "
+                                "came with an arm's cable, tell the agent"))
+            elif not p.ours:
                 out.append(Line("NO", "Gen3 lite?", f"a plug that looks like an arm ({p.name}, USB {p.usb}) hasn't got its settings",
                                 f"if the root script hasn't run: {ROOT_LINE}. Then pull its USB cable and plug it back. (A "
                                 "phone sharing its internet looks the same: then it's fine)"))
@@ -143,7 +151,7 @@ def gen3_all(links: list[Link] | None = None, login=None) -> list[Line]:
         if serial in seen:
             out.append(Line("NO", "Gen3 lite", f"two arms say they are {serial}", "tell the agent"))
         seen.add(serial)
-    return _by_seat(out) + _absent("gen3_lite", seen, bool(links or out))
+    return _by_seat(out) + _absent("gen3_lite", seen, bool(links) or any("Gen3" in x.what for x in out))
 
 
 def gen3(k: Link) -> tuple[Line, str]:

@@ -68,15 +68,15 @@ ACTION=="remove", GOTO="edwin_end"
 
 # --- A Kinova arm: a network plug run by rndis_host. An Android phone sharing its internet looks the same: known phone
 #     makers are left out. The name must be set before 80-net-setup-link.rules sets another.
+#     usb_id gives the plug's own driver and maker. ATTRS would also look at the hub it's plugged into.
 SUBSYSTEM!="net", GOTO="edwin_not_net"
 ACTION!="add", GOTO="edwin_end"
+SUBSYSTEMS=="usb", IMPORT{builtin}="usb_id"
 DRIVERS=="rndis_host", GOTO="edwin_plug"
-DRIVERS=="cdc_ether|cdc_ncm|cdc_eem", GOTO="edwin_gadget"
+ENV{ID_USB_DRIVER}=="cdc_ether|cdc_ncm|cdc_eem", ENV{ID_VENDOR_ID}=="0525|1d6b", GOTO="edwin_plug"
 GOTO="edwin_end"
-LABEL="edwin_gadget"
-ATTRS{idVendor}!="0525|1d6b", GOTO="edwin_end"
 LABEL="edwin_plug"
-ATTRS{idVendor}=="04e8|0bb4|0fce|1004|12d1|18d1|22b8|22d9|2717|2a70", GOTO="edwin_end"
+ENV{ID_VENDOR_ID}=="04e8|0bb4|0fce|1004|12d1|18d1|22b8|22d9|2717|2a70", GOTO="edwin_end"
 NAME="arm$attr{ifindex}"
 GOTO="edwin_end"
 LABEL="edwin_not_net"
