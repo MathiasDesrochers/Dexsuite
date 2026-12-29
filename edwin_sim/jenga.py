@@ -1,4 +1,6 @@
-# Not checked since the wrist cameras came off the arms (S1d): Jenga is parked, nothing was run on it.
+# Jenga needs bare arms, Table.build(scene, arm_camera=False). With the camera on its bracket (S14, tried once on each
+# tower) do_move refuses the push, 'no hook pose solves': in every push pose the bracket is in the next arm's riser.
+# Nothing here was run again since the first cameras came off (S1d).
 """Jenga with SO-101 grippers: take a block out (hook push from one end, grip and pull from the other), put it on top.
 
 Why this shape (S1b, measured in MuJoCo on the collision model, ``~/edwin-coord/scratch/s1b/probe*.py``):
