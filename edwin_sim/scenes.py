@@ -242,8 +242,63 @@ JENGA = {"l": 0.076, "w": 0.025, "h": 0.020, "layers": 6, "gap": 0.0005, "yaw_de
          "lean": 0.004, "lean_dir_deg": 0.0, "loose": 0.0004}
 
 
+# The Gen3 lite's tower: the game's real blocks, straight on the table (edwin_sim/jenga_gen3.py). ``loose``: the
+# share of the layers with one block a little shorter than its two neighbours, ``short`` m less high: the weight above
+# doesn't rest on it. Which layers, which of the three blocks and how much shorter come from the seed. The two others keep
+# the full height, so that every layer is level: with heights that all differ, each layer tilts a little and the sim's
+# soft friction lets the weight creep down the tilts (a leaning tower slid 1 to 13 mm in 30 s by itself).
+# ``friction``: wood on wood; ``settle``: s, the blocks find their seats before anything is played.
+JENGA_GEN3 = {"l": 0.075, "w": 0.025, "h": 0.015, "layers": 18, "gap": 0.0004, "yaw_deg": 45.0, "stand": 0.0,
+              "lean": 0.003, "lean_dir_deg": 0.0, "loose": 0.75, "short": (0.00005, 0.0002),
+              "friction": 0.35, "settle": 2.0}
+# A tall tower of loose blocks needs finer contacts than the other scenes, or it creeps and falls by itself.
+JENGA_GEN3_WORLD = {"precision": "64", "box_box_detection": True, "iterations": 50}
+JENGA_GEN3_IMPEDANCE = 0.999
+
+
+def jenga_gen3_config(config, leaning=False):
+    j = dict(JENGA_GEN3, **{k: v for k, v in config.items() if k in JENGA_GEN3 and v is not None})
+    leaning = config.get("leaning", leaning)
+    ld = math.radians(j["lean_dir_deg"])
+    j.update(leaning=leaning, yaw=math.radians(j["yaw_deg"]), center=tuple(config.get("center", (0.0, 0.0))),
+             lean_xy=(j["lean"] * math.cos(ld), j["lean"] * math.sin(ld)) if leaning else (0.0, 0.0),
+             who=config.get("who", "two"), block_seed=config.get("block_seed"))
+    return j
+
+
+def world_options(name, config):
+    """What the scene asks of the simulation, beyond the usual settings."""
+    if BUILDERS[name] != "jenga" or config.get("robot") != "gen3_lite":
+        return {}
+    return {**JENGA_GEN3_WORLD, **config.get("world", {})}
+
+
+def _build_jenga_gen3(t, gs, sc, config):
+    from edwin_sim.jenga_gen3 import layout_blocks
+
+    j = t.config["jenga"] = jenga_gen3_config(config, t.name == "jenga_leaning")
+    if j["block_seed"] is None:
+        j["block_seed"] = t.seed
+    c = j["center"]
+    if j["stand"] > 0:
+        s = j["l"] + 0.004
+        sc.add_entity(gs.morphs.Box(size=(s, s, j["stand"]), pos=(c[0], c[1], j["stand"] / 2),
+                                    euler=(0.0, 0.0, j["yaw_deg"]), fixed=True),
+                      surface=gs.surfaces.Default(color=(0.45, 0.33, 0.22)))
+        t.solid("the stand", (s, s, j["stand"]), (c[0], c[1], j["stand"] / 2), j["yaw_deg"])
+    for pid, b in layout_blocks(j, j["block_seed"]).items():
+        p = t.add_piece(gs, sc, pid, "block", "wood", b["size"], b["pos"], euler=(0.0, 0.0, math.degrees(b["yaw"])),
+                        rho=600.0, friction=j["friction"])
+        p.layer, p.slot = b["layer"], b["slot"]
+    for s in range(3):
+        t.places[f"top:{s}"] = so101_place(f"top:{s}", "top", c, extra={"slot": s})
+    t.places["out"] = so101_place("out", "out", c)
+
+
 def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), lean=None, lean_dir_deg=None,
-                loose_slots=None, gap=None, **_):
+                loose_slots=None, gap=None, **rest):
+    if t.robot == "gen3_lite":
+        return _build_jenga_gen3(t, gs, sc, dict(t.config))
     j = JENGA if gap is None else dict(JENGA, gap=gap)
     n = layers or j["layers"]
     leaning = (t.name == "jenga_leaning") if leaning is None else leaning
@@ -283,7 +338,10 @@ def build_jenga(t, gs, sc, layers=None, leaning=None, center=(0.0, 0.0), lean=No
 
 
 def after_build(t):
-    return None
+    if t.robot == "gen3_lite" and "jenga" in t.config:
+        d = JENGA_GEN3_IMPEDANCE
+        t.world.scene.rigid_solver.set_global_sol_params(np.array([t.world.timeconst, 1.0, d, d, 0.001, 0.5, 2.0]))
+        t.world.step(int(round(t.config["jenga"]["settle"] / t.world.dt)))
 
 
 # ====================================================================== the move call's checks
@@ -1363,7 +1421,10 @@ def jenga_refuse(t, arm, pid, target):
 
 
 def move_block(t, arm_id, pid, target):
-    from edwin_sim import jenga
+    if t.robot == "gen3_lite":
+        from edwin_sim import jenga_gen3 as jenga
+    else:
+        from edwin_sim import jenga
 
     if target == "out":
         return jenga.take_out(t, arm_id, pid)
