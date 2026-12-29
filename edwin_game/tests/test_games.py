@@ -147,6 +147,30 @@ def test_connect4_win_and_reach_in_rules():
     assert {m.to for m in make_game("connect4", {}, 0).legal_moves(1)} == {f"c{i}" for i in range(1, 8)}
 
 
+def test_connect4_gen3_supply_slots_only_affect_gen3_connect4():
+    """Gen3 lite Connect Four fills its own waiting places; the other games and every SO-101 scene keep their order."""
+    c4_g3 = Board("connect4", {"robot": "gen3_lite", "discs_per_arm": 6})
+    want = {1: [1, 2, 3, 5, 7, 9], 2: [1, 2, 3, 4, 6, 8], 3: [1, 2, 3, 5, 7, 9], 4: [1, 2, 3, 4, 6, 8]}
+    for a, ks in want.items():
+        filled = [c4_g3.on[p] for p, pc in c4_g3.pieces.items() if pc.movable and pc.owner == a]
+        assert filled == [f"s{a}_{k}" for k in ks]
+        assert all(f"s{a}_{k}" in c4_g3.places for k in range(1, 10))
+    # SO-101 Connect Four and every other game (SO-101 and Gen3 lite) keep slots 1..N in order
+    for scene, cfg, n in (
+        ("connect4", {"robot": "so_101", "discs_per_arm": 6}, 6),
+        ("shape", {"robot": "so_101", "cubes_per_arm": 6}, 6),
+        ("shape", {"robot": "gen3_lite", "cubes_per_arm": 6}, 6),
+        ("tictactoe", {"robot": "so_101", "pieces_per_arm": 3}, 3),
+        ("tictactoe", {"robot": "gen3_lite", "pieces_per_arm": 3}, 3),
+        ("tictactoe4", {"robot": "so_101", "pieces_per_arm": 4}, 4),
+        ("tictactoe4", {"robot": "gen3_lite", "pieces_per_arm": 4}, 4),
+    ):
+        b = Board(scene, cfg)
+        for a in (1, 2, 3, 4):
+            filled = [b.on[p] for p, pc in b.pieces.items() if pc.movable and pc.owner == a]
+            assert filled == [f"s{a}_{k}" for k in range(1, n + 1)], (scene, cfg, a, filled)
+
+
 # ---------------------------------------------------------------------- views
 def test_hidden_view_hides_teammate_first_move():
     g = make_game("team_build", {}, 5)

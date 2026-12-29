@@ -283,8 +283,10 @@ class Views:
         """The look pose's joints, the gripper as it is now."""
         p = self.poses.get(self.robot, {})
         q = p.get(self.t.name, p.get("*"))
+        if isinstance(q, dict):
+            q = q.get(str(arm), q.get("*"))
         if q is None:
-            raise KeyError(f"no look pose for {self.robot} in {self.t.name} ({LOOK_FILE})")
+            raise KeyError(f"no look pose for {self.robot} in {self.t.name} arm {arm} ({LOOK_FILE})")
         out = np.asarray(self.t.arms[arm].target, float).copy()
         out[: len(q)] = q
         return out

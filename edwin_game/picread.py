@@ -21,16 +21,17 @@ import math
 
 import numpy as np
 
-# The share of the outline in one colour that makes a piece. Set on practice boards (seeds 5000 to 5059, never used by the
-# checks): a piece always covered 100 % of it; an empty place 0 % on the grids, 80 % at most in the rack.
-FULL = {"grid": 0.6, "rack": 0.9}
+# The share of the outline in one colour that makes a piece. Set on practice boards (seeds 5000+, never used by the
+# checks): a piece always covered 100 % of it; an empty place 0 % on the grids, 63 % at most in the rack (20 boards,
+# seeds 5000-5019, after S5c's Connect Four fix).
+FULL = {"grid": 0.6, "rack": 0.85}
 CUBE_IN, DISC_IN = 0.8, 0.7     # the outline's own size against the piece's: its edges are left out
 FACE_FROM = 0.45            # a disc's face is looked at from this share of its radius above its middle
 
 
 @functools.lru_cache(maxsize=None)
-def _look_in_base(robot: str, scene: str) -> tuple:
-    """The camera's pose in the base frame of an arm that looks (the same for the four arms)."""
+def _look_in_base(robot: str, scene: str, arm: int = 1) -> tuple:
+    """The camera's pose in the base frame of an arm that looks."""
     from edwin_sim.armview import LOOK_FILE
     from edwin_sim.gen3lite import IK
     from edwin_sim.gen3lite_camera import camera_on_gripper
@@ -39,7 +40,10 @@ def _look_in_base(robot: str, scene: str) -> tuple:
         raise ValueError(f"{robot} has no camera on its hand")
     with open(LOOK_FILE) as f:
         poses = json.load(f)[robot]
-    p, R = IK().fk(np.asarray(poses.get(scene) or poses["*"], float))
+    q = poses.get(scene) or poses["*"]
+    if isinstance(q, dict):
+        q = q.get(str(arm)) or q["*"]
+    p, R = IK().fk(np.asarray(q, float))
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = R, p
     return tuple(map(tuple, T @ camera_on_gripper()["T"]))
@@ -56,7 +60,11 @@ def camera(t, scene: str, arm: int, kind: str) -> tuple:
     pos, yaw = t.L.arm_base_pose(arm)
     B = np.eye(4)
     B[:2, :2], B[:3, 3] = [[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]], pos
-    T = B @ np.array(_look_in_base(t.robot, scene))
+    try:
+        base_T = _look_in_base(t.robot, scene, arm)
+    except TypeError:
+        base_T = _look_in_base(t.robot, scene)
+    T = B @ np.array(base_T)
     if T[2, 1] < 0:                                  # held upside down: armview._shoot turns the picture right way up
         T = T @ np.diag([-1.0, -1.0, 1.0, 1.0])
     return T, V.FOV_V
