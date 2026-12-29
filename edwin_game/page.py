@@ -116,7 +116,9 @@ INTRO = """<h1>What one LLM receives</h1>
 <p>Four robot arms sit around a table. On its turn, an arm's LLM gets one message and answers with one move. Below, for four
 games, is that whole message in the four kinds of view we can give it. In each game it is the same moment, and arm 3 is about to
 play. Arm 3 sits at the far side of the picture taken from above, so its own view is that picture turned by half a turn.</p>
-<p>In an own view, nothing is named with a word the other arms share: no "C3", no "arm 1".</p>"""
+<p>In an own view, nothing is named with a word the other arms share: no "C3", no "arm 1".</p>
+<p>With today's settings the text views also list the moves played so far, and the picture views don't. In the run that compares
+the four views, none of them does: only the way the board is shown changes.</p>"""
 
 
 def build(boards, pictures: str, view: dict) -> tuple[str, dict]:
