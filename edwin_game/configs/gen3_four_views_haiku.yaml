@@ -5,7 +5,9 @@
 #   the same four with _free      the list leaves the taken places out (today's default): it gives the teammate's place away
 # Nobody is told a shape (secret: none), so arm 1's first cube is its own choice.
 #   price it, free:  python -m edwin_game.run --config edwin_game/configs/gen3_four_views_haiku.yaml --games 5 --dry-run
-#   the run itself:  the same with --games 100 --conditions world_text,own_text,world_picture,own_picture --budget-usd <...>
+#   the run itself, in four parts of 25 boards (the launcher stops a run after 30 minutes): --seed 0, 25, 50, 75, each with
+#       --games 25 --run-id four_views --conditions world_text,own_text,world_picture,own_picture --budget-usd 1
+#   then, for the four parts together:  python -m edwin_game.measure <out>/four_views/games --contrast world_picture,own_picture
 name: gen3_four_views_haiku
 game: team_build
 settings: {robot: gen3_lite, teams: {A: [1, 3]}, turn_order: [1, 3], plan_shape: L4, plan_variants: [same, mirror], secret: none}
