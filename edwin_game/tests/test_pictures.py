@@ -224,6 +224,23 @@ def test_the_list_gives_the_teammates_place_away_unless_it_holds_every_place(tmp
     assert follows["all"]["tried_taken"] > 0 and "tried_taken" not in follows["free"]
 
 
+def test_the_real_arms_are_picked_in_open_table_and_take_no_pictures(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    asked = []
+    fake = types.SimpleNamespace(opener=lambda real, go, out: asked.append((real, go)) or (lambda game: ("table of", game.scene)))
+    monkeypatch.setitem(sys.modules, "edwin_real", types.ModuleType("edwin_real"))
+    monkeypatch.setitem(sys.modules, "edwin_real.game", fake)
+    g = make_game("tictactoe", GEN3, 0)
+    assert R.open_table("real", g, 0, {}, real=fake.opener(False, False, "")) == ("table of", g.scene)
+    here = os.path.join(os.path.dirname(R.__file__), "configs", "play_tictactoe_seer.yaml")
+    asked.clear()
+    with pytest.raises(SystemExit, match="can't take pictures yet"):
+        R.main(["--config", here, "--games", "1", "--backend", "real", "--out", str(tmp_path)])
+    assert not asked                                            # refused before any arm is opened
+
+
 @pytest.mark.parametrize("kind", ["world_text", "own_text"])
 def test_no_past_moves_told_is_not_told_as_none_played(kind):
     g = make_game("tictactoe", {}, 0)

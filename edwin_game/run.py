@@ -33,7 +33,7 @@ from edwin_game.spend import LEDGER, BudgetExceeded, Spender, key_file_exists, l
 from edwin_game.views import build_view, is_own, real_move, refusal_for
 
 PAID_KINDS = {"claude"}
-BACKENDS = ("text", "sim")          # who makes the moves: nobody (the game in text), or the arms (``open_table``)
+BACKENDS = ("text", "sim", "real")  # who makes the moves: nobody (the game in text), the sim's arms, the real ones (``open_table``)
 
 
 def load_config(path: str) -> dict:
@@ -82,6 +82,10 @@ def condition(cfg: dict, name: str) -> dict:
             **({"pair": c["pair"], "swapped": "seats" in c} if "pair" in c else {})}
 
 
+NO_REAL_PICTURES = ("the real arms can't take pictures yet (nobody has written their cameras' side): with --backend real use a view "
+                    "in words (world_text, own_text)")
+
+
 class Ctx:
     def __init__(self, run_id, spender=None, client=None, log_mode="full"):
         self.run_id, self.spender, self.client, self.log_mode = run_id, spender, client, log_mode
@@ -89,10 +93,11 @@ class Ctx:
         self.lock = threading.Lock()
 
 
-def open_table(backend: str, game, seed: int, cond: dict, record: str | None = None, pictures: Album | None = None):
+def open_table(backend: str, game, seed: int, cond: dict, record: str | None = None, pictures: Album | None = None, real=None):
     """The one place that picks who makes the moves. None: nobody, a text game. Else a table with ``sim.SimMirror``'s
     calls: ``differences``, ``play``, ``home``, ``occupancy``, ``close``, and ``picture(game, arm, kind) -> path`` if the
-    LLMs decide from pictures (``pictures``: where to keep them)."""
+    LLMs decide from pictures (``pictures``: where to keep them). ``real``: f(game) -> the real arms' table
+    (``edwin_real.game.opener``)."""
     if backend == "text":
         return None
     if backend == "sim":
@@ -102,6 +107,10 @@ def open_table(backend: str, game, seed: int, cond: dict, record: str | None = N
         return SimMirror(game.scene, game.scene_config(), seed, record=record, record_every=int(live["every"]),
                          fps=live["fps"], view=live["view"] or VIEW_FOR_SCENE.get(game.scene, "show"),
                          res=live["res"] if record else None, pictures=pictures, watch_touches=live["watch_touches"])
+    if backend == "real":
+        if pictures is not None:
+            raise ValueError(NO_REAL_PICTURES)
+        return real(game)
     raise ValueError(f"backend {backend}: {' | '.join(BACKENDS)}")
 
 
@@ -153,7 +162,7 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
             live = live_settings(cond["live"])
             if wants_pictures(cond) and show is None:
                 album = Album(getattr(ctx, "picture_dir", None) or os.path.join(os.path.dirname(path), "pictures"))
-            sim = open_table(backend, game, seed, cond, record, album)
+            sim = open_table(backend, game, seed, cond, record, album, getattr(ctx, "real", None))
             show = show or (sim.picture if album else None)
             table = game.board0.copy()
             diffs = sim.differences(in_order(table))
@@ -424,7 +433,10 @@ def main(argv=None):
     ap.add_argument("--config", required=True)
     ap.add_argument("--games", type=int, default=10, help="games per condition")
     ap.add_argument("--seed", type=int, default=0, help="first seed; seeds S..S+N-1 in every condition")
-    ap.add_argument("--backend", choices=BACKENDS, default="text")
+    ap.add_argument("--backend", choices=BACKENDS, default="text",
+                    help="real: the real arms' own code, on pretend arms unless --real-arms (edwin_real/game.py)")
+    ap.add_argument("--real-arms", action="store_true", help="real backend: the four real Gen3 lite of this PC. Needs --go")
+    ap.add_argument("--go", action="store_true", help="real backend: somebody is next to the arms and said go")
     ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/agents"))
     ap.add_argument("--budget-usd", type=float, default=0.0)
     ap.add_argument("--ledger-cap-usd", type=float, default=5.0, help="cap on the ledger's total (S2: $5)")
@@ -464,6 +476,12 @@ def main(argv=None):
     ctx = Ctx(run_id, spender, client, a.log)
     ctx.picture_dir = os.path.join(out_dir, "pictures")
     camera = None
+    if a.backend == "real":
+        if any(wants_pictures(c) for c in conds.values()):
+            raise SystemExit(NO_REAL_PICTURES)
+        from edwin_real.game import opener
+
+        ctx.real = opener(a.real_arms, a.go, out_dir)
     if any(wants_pictures(c) for c in conds.values()):
         if a.backend == "text":
             camera = ctx.pictures = FastPictures(ctx.picture_dir)
@@ -491,7 +509,7 @@ def main(argv=None):
     def stop_now():
         return ctx.fatal or (spender is not None and spender.stopped)
 
-    if a.backend == "sim" or a.concurrency <= 1:
+    if a.backend != "text" or a.concurrency <= 1:
         for cond, seed in jobs:
             if stop_now():
                 break
