@@ -324,6 +324,8 @@ class Views:
 
     def _shoot(self, arm: int) -> Look:
         T = self.camera_pose(arm)
+        if T[2, 1] < 0:                                  # held upside down: the picture is turned the right way up
+            T = T @ np.diag([-1.0, -1.0, 1.0, 1.0])
         cam = self.t.cams["own"]
         cam.set_pose(transform=T)
         rgb, depth, ids = self._render(cam)
