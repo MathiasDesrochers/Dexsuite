@@ -16,6 +16,7 @@ OBJ, in metres. Each flat or round face keeps its own corners, so the edges stay
 | `collar_back.obj` | the back half | the gripper's |
 | `collar_liner.obj` | the two soft liners | the gripper's |
 | `collar_screws.obj` | the six M3 screws | the gripper's |
+| `so101_d435i_bracket.stl` | the SO-101's printed bracket for the same camera, from its design's STEP (`edwin_sim/so101_camera.py`) | the SO-101's gripper body |
 
 **The camera's frame:** origin at the middle of its back face. It looks along -z, y is the picture's top, x the
 picture's right. The colour lens is at (-32.5, 0, -25.05) mm, the USB socket at the +x end: the end away from that lens.
