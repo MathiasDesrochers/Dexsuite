@@ -71,7 +71,7 @@ def model_path(collar_rgb: tuple = (0.45, 0.45, 0.47)) -> str:
         g.pos, g.quat = list(s["pos"]), list(mat_to_quat(s["R"]))
         g.mass = max(float(s["mass"]), 1e-3)
         g.contype, g.conaffinity, g.group = 1, 1, 3
-        g.rgba = [0.12, 0.12, 0.13, 1.0] if s["name"] == "camera" else [*collar_rgb, 1.0]
+        g.rgba = [0.12, 0.12, 0.13, 1.0] if s["name"].startswith("camera") else [*collar_rgb, 1.0]
         v = link.add_geom(name=s["name"] + " seen")       # Genesis draws only the shapes that don't collide
         v.type, v.size, v.pos, v.quat, v.rgba = g.type, g.size, g.pos, g.quat, g.rgba
         v.mass, v.contype, v.conaffinity, v.group = 0.0, 0, 0, 2
