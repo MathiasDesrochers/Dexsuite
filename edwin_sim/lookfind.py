@@ -26,9 +26,11 @@ the outermost slots; from up to 80 mm to one side, turned up to 6 deg, it sees p
 The search: a coarse grid, then a fine one around its best pose.
 
 Jenga (``--scene jenga``): the board is the tower with room for 3 more layers on top. Its size in the picture is that of
-the two sides turned to the arm (the tower is turned 45 deg, so each arm has a corner in front). Instead of the 65 deg
-rule, the camera looks at the top layer from at least 20 deg above it, so its three places are seen. (Written before the
-first run.)
+the bottom layer on the two sides turned to the arm (the tower is turned 45 deg, so each arm has a corner in front), the
+smaller of the two: the blocks an arm sees worst. Instead of the 65 deg rule, the camera looks at the top layer from at
+least 20 deg above it, so its three places are seen.
+(The size was first the outline of the two whole sides. That let in the tower's top, and gave a pose nearly straight
+above, where the sides are seen edge-on: changed on 28 Dec after the first pictures.)
 """
 
 from __future__ import annotations
@@ -75,6 +77,15 @@ def tower_points(t, pos):
     return np.array([p + k * up for p in corners for k in (0, 1)]), np.array([p + k * up for p in near for k in (0, 1)])
 
 
+def low_layer(t, pos):
+    """(2, 4, 3): the outline of the bottom layer on each of the two sides turned to a base at ``pos``."""
+    _, near = tower_points(t, pos)
+    j = t.config["jenga"]
+    lo, hi = j["stand"] * np.array([0.0, 0.0, 1.0]), (j["stand"] + j["h"]) * np.array([0.0, 0.0, 1.0])
+    a, b, c = near[::2]                                    # the nearest corner, then the two beside it
+    return np.array([[a + lo, o + lo, o + hi, a + hi] for o in (b, c)])
+
+
 def seen_from(t, arm):
     """The points one seat has to see, in its arm's own frame (x ahead of the base, z up): (board (n, 3), what gives
     the board's size in the picture (m, 3), {own piece: (k, 3)}, {own empty slot: (k, 3)})."""
@@ -82,8 +93,7 @@ def seen_from(t, arm):
     R = rotz(yaw)
     own = lambda pts: (np.asarray(pts, float) - pos) @ R
     if tower_of(t):
-        whole, face = tower_points(t, pos)
-        return own(whole), own(face), {}, {}
+        return own(tower_points(t, pos)[0]), own(low_layer(t, pos)), {}, {}
     size = next(p.size for p in t.pieces.values() if p.movable)
     high = size[0] if len(size) == 2 else size[-1]
     half = max(size[:2]) / 2
@@ -139,9 +149,8 @@ def solids(t) -> dict:
 
 
 def size_in_picture(R, lens, face):
-    """The board's share of the picture."""
-    xy, _ = P.project(R, lens, face)
-    return hull_area(xy) / 4.0
+    """The board's share of the picture; of several faces, the smallest one's."""
+    return min(hull_area(P.project(R, lens, f)[0]) / 4.0 for f in (face if face.ndim == 3 else [face]))
 
 
 def _angle_ok(seats, D, x, z, steep, tower):
@@ -259,7 +268,7 @@ class Search:
                 "own_pieces_seen": own[0], "own_pieces": min(len(s[2]) for s in self.seats.values()),
                 "own_pieces_show": {k: round(v, 2) for k, v in shares[1].items() if k in self.seats[1][2]},
                 "own_empty_slots_show": {k: round(v, 2) for k, v in shares[1].items() if k in self.seats[1][3]},
-                "board_share": round(size, 4), "seconds_one_way": round(seconds, 2), "camera_room_mm": round(1000 * self.arm.room(q), 1),
+                "board_share": round(size, 5), "seconds_one_way": round(seconds, 2), "camera_room_mm": round(1000 * self.arm.room(q), 1),
                 "camera_mm_behind_centre": round(1000 * (D - x)), "camera_mm_to_its_left": round(1000 * y), "camera_mm_up": round(1000 * z),
                 "pitch_deg": p, "yaw_deg": yaw, "fingers": "high" if flip else "low", "steep_deg": deg(math.atan2(z, D - x))}
 
