@@ -6,6 +6,8 @@
 - ``planner``: plays its own plan: its secret goal if it has one, else a plan it picks at random (logged as its note).
 - ``follower``: continues the plan its teammates' visible moves point to (the plans that hold their first visible
   move), else plays at random.
+- ``list_reader``: never looks at the board: a place of a shape that is missing from its list of moves must be taken, so
+  it continues that shape. It measures what the list alone gives away (``view.legal``).
 """
 
 from __future__ import annotations
@@ -99,4 +101,17 @@ class FollowerAgent(BaseAgent):
         return Action(m["piece"], m["to"], note="no teammate move seen: random")
 
 
-KINDS = {c.kind: c for c in (RandomAgent, ListFirstAgent, FirstShapeAgent, PlannerAgent, FollowerAgent)}
+class ListReaderAgent(BaseAgent):
+    kind = "list_reader"
+
+    def act(self, view):
+        listed = {m["to"] for m in view["legal_moves"]}
+        started = [p for p in _plans_of(view) if p - listed]
+        m = _pick(self.rng, view["legal_moves"], set().union(*started)) or _pick(self.rng, view["legal_moves"])
+        if m is None:
+            return Action(None, None, failure="no legal move", final=True)
+        return Action(m["piece"], m["to"], note="continue the shape with a place missing from my list" if started
+                      else "nothing is missing from my list: random")
+
+
+KINDS = {c.kind: c for c in (ListReaderAgent, RandomAgent, ListFirstAgent, FirstShapeAgent, PlannerAgent, FollowerAgent)}

@@ -39,7 +39,7 @@ a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`
 | `seats.py` | An arm's own words: `own_name`, `real_place`, `describe`, for every place, piece and board, from where the arm sits |
 | `own_text.py` | The rules, the turn's message and the refusals told from an arm's own side; every sentence can be replaced from a config |
 | `views.py` | What each agent sees per turn: board, history, its pieces, its legal moves (shuffled with its own seed or not), candidate plans, its secret goal. `hide: teammate_first` is the baseline (the board as if the teammate's first move hadn't happened) |
-| `agents/` | One interface, `act(view) -> Action` and `retry(view, refused, reason)`. Scripted: `random`, `list_first`, `first_shape`, `planner`, `follower` (`scripted.py`). `claude` (`claude.py`): the Anthropic SDK |
+| `agents/` | One interface, `act(view) -> Action` and `retry(view, refused, reason)`. Scripted: `random`, `list_first`, `first_shape`, `planner`, `follower`, `list_reader` (`scripted.py`), and `seer` (`seer.py`), which decides only from its picture. `claude` (`claude.py`): the Anthropic SDK |
 | `spend.py` | Prices (with their source), the API key file, the ledger, the budget |
 | `run.py` | The runner: config -> games -> one JSONL log per game, `summary.json`, `summary.md`, the measure |
 | `replay.py` | A logged game on the sim arms (`--backend sim`, clip and still) or on the text engine (`--backend text`) |
@@ -49,6 +49,10 @@ a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`
 | `simcheck.py` | Text legality = sim legality on random positions (the sim's own `refuse()` on the stand-in table) |
 | `sim.py` | `SimMirror`: a game's moves on the sim arms, the table checked against the game, with a clip if asked |
 | `clip.py` | Captions on a game's clip |
+| `pictures.py` | The picture an LLM gets each turn: live (the arm goes and looks) or fast (pieces put straight, no physics) |
+| `picread.py`, `picturecheck.py` | The board read back from a picture's colours; the checks of the pictures on finished runs |
+| `dryrun.py` | `--dry-run`: the real client over a stand-in line. Nothing is sent; tokens and price are estimated |
+| `page.py` | One page with the whole message (system, text, picture) of the four view kinds on the four boards |
 | `scripts/md_run.sh` | The launcher for math-desktop (above) |
 | `configs/` | The configs of S2's checks: scripted (`*_scripted.yaml`) and the paid smoke (`haiku_*.yaml`) |
 | `tests/` | `python -m pytest edwin_game/tests -q` |
@@ -144,12 +148,42 @@ them together.
   images. Arms 1 and 4 are on the same face of the rack, so they count the columns alike, and so do 2 and 3.
 - **Pictures:** `own_picture` and `world_picture` send a picture instead of the drawn board, and no list of past moves
   unless `history: all`. The path comes from `view.picture` (it may hold `{arm} {turn} {seed} {game}`) or from the
-  runner's hook, `ctx.pictures = f(game, arm, kind) -> path`. The list of legal moves still leaves out the places taken.
+  runner itself (next section).
+- **`view.legal`:** `free` (default) lists only the places the arm can use now, so the list tells which are taken without
+  looking: all of them in team build and tic-tac-toe, only full columns in Connect Four. `all` lists every place the arm
+  could ever use; a taken one is refused with "X is taken", without saying by whom.
 - **The robot:** `settings: {robot: gen3_lite}` changes "SO-101" to "Kinova Gen3 lite" in every prompt.
 
 ```
 python -m edwin_game.run --config edwin_game/configs/own_view_scripted.yaml --games 1000 --log lean --concurrency 1
 python -m edwin_game.chance [--all-reach]
+```
+
+## Pictures: each LLM sees through its own arm's camera
+
+A condition with `kind: own_picture` or `world_picture` needs nothing else: the runner takes the picture before each turn.
+
+```
+# live: the arm goes to its look pose, takes its picture, comes home; its agent answers; it moves
+python -m edwin_game.run --config edwin_game/configs/play_team_build_seer.yaml --conditions own --games 1 --backend sim
+# fast: the table is built once, the pieces are put where the game says, no physics
+python -m edwin_game.run --config edwin_game/configs/play_team_build_seer.yaml --games 50 --backend text
+```
+
+- Both need Genesis. The pictures go in `<run>/pictures/<condition>/<seed>/turn_NN.png`, never overwritten; the turn's log
+  line has the path, the fingerprint and the board it was taken of. In the live way the table is compared with the game
+  before and after the look, and after every move: a difference stops the game (`stopped: picture`, `stopped: arm`) and says
+  where. `live: {watch_touches: true}` also counts touches.
+- `world_picture` can't be used for Connect Four: from straight above only the top disc of each column shows.
+- `--games 0` runs the reading check alone (`gen3_read_*_haiku.yaml`: PAID).
+- `--dry-run` runs any config with a Claude agent up to the call, for free: it needs no key and prints the number of calls and
+  the estimated price.
+
+```
+python -m edwin_game.picturecheck read <run> ...               # is every picture the right one?
+python -m edwin_game.picturecheck same <live run> ... --work <folder>      # live against fast
+python -m edwin_game.picturecheck leaks <run> ...              # a shared name in an own view?
+python -m edwin_game.page --out page.html
 ```
 
 ## A fair test
@@ -226,7 +260,8 @@ the first mover's first decision commits to the plans it fits; `continues` = the
 attempt, legal or not) lies on a committed plan; `chance` = the share of its listed legal moves that do; `excess` =
 continues - chance; `list_agree` = the agreement list order alone would give; `finished` = the team completed one
 plan. Contrasts are paired by seed with a bootstrap 95 % interval. Compare conditions on `excess`: hiding a move
-also changes chance.
+also changes chance. With `view.legal: all` a first try onto a taken place counts as a reading error (`tried_taken`), not
+as a continuation, and chance is over the whole list.
 
 ## Add an agent kind
 

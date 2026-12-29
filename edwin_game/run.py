@@ -28,10 +28,12 @@ from edwin_game.agents.claude import FatalAPIError
 from edwin_game.games import deep_merge, make_game
 from edwin_game.games.base import Move
 from edwin_game.board import natural
+from edwin_game.pictures import Album, FastPictures, PictureError, fingerprint, in_order, wait_for
 from edwin_game.spend import LEDGER, BudgetExceeded, Spender, key_file_exists, ledger_total, make_client
 from edwin_game.views import build_view, is_own, real_move, refusal_for
 
 PAID_KINDS = {"claude"}
+BACKENDS = ("text", "sim", "real")  # who makes the moves: nobody (the game in text), the sim's arms, the real ones (``open_table``)
 
 
 def load_config(path: str) -> dict:
@@ -80,11 +82,41 @@ def condition(cfg: dict, name: str) -> dict:
             **({"pair": c["pair"], "swapped": "seats" in c} if "pair" in c else {})}
 
 
+NO_REAL_PICTURES = ("the real arms can't take pictures yet (nobody has written their cameras' side): with --backend real use a view "
+                    "in words (world_text, own_text)")
+
+
 class Ctx:
     def __init__(self, run_id, spender=None, client=None, log_mode="full"):
         self.run_id, self.spender, self.client, self.log_mode = run_id, spender, client, log_mode
         self.fatal = None
         self.lock = threading.Lock()
+
+
+def open_table(backend: str, game, seed: int, cond: dict, record: str | None = None, pictures: Album | None = None, real=None):
+    """The one place that picks who makes the moves. None: nobody, a text game. Else a table with ``sim.SimMirror``'s
+    calls: ``differences``, ``play``, ``home``, ``occupancy``, ``close``, and ``picture(game, arm, kind) -> path`` if the
+    LLMs decide from pictures (``pictures``: where to keep them). ``real``: f(game) -> the real arms' table
+    (``edwin_real.game.opener``)."""
+    if backend == "text":
+        return None
+    if backend == "sim":
+        from edwin_game.sim import VIEW_FOR_SCENE, SimMirror, live_settings
+
+        live = live_settings(cond["live"])
+        return SimMirror(game.scene, game.scene_config(), seed, record=record, record_every=int(live["every"]),
+                         fps=live["fps"], view=live["view"] or VIEW_FOR_SCENE.get(game.scene, "show"),
+                         res=live["res"] if record else None, pictures=pictures, watch_touches=live["watch_touches"])
+    if backend == "real":
+        if pictures is not None:
+            raise ValueError(NO_REAL_PICTURES)
+        return real(game)
+    raise ValueError(f"backend {backend}: {' | '.join(BACKENDS)}")
+
+
+def wants_pictures(cond: dict) -> bool:
+    """A picture kind whose pictures have to be taken (``view.picture`` names ones that exist)."""
+    return str(cond["view"].get("kind", "world_text")).endswith("picture") and not cond["view"].get("picture")
 
 
 def _lean_llm(llm):
@@ -96,7 +128,7 @@ def _lean_llm(llm):
 def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: str = "text", record: str | None = None):
     t0 = time.time()
     game = make_game(cfg["game"], cond["settings"], seed)
-    game_id = f"{cond['name']}/{seed}"
+    game_id = game.tag = f"{cond['name']}/{seed}"
     agents = {}
     for arm in game.active_arms:
         if arm not in cond["agents"]:
@@ -123,22 +155,23 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
             "choices": [],          # per decision: [arm, the place chosen (None: no answer), the places listed]
             "landed": []}           # per accepted move: [arm, place]
     try:
+        show, album = getattr(ctx, "pictures", None), None      # f(game, arm, kind) -> the path of a picture
         if backend != "text":
-            from edwin_game.sim import VIEW_FOR_SCENE, SimMirror, live_settings
+            from edwin_game.sim import live_settings
 
             live = live_settings(cond["live"])
-            sim = ctx.real(game) if backend == "real" else SimMirror(
-                            game.scene, game.scene_config(), seed, record=record, record_every=int(live["every"]),
-                            fps=live["fps"], view=live["view"] or VIEW_FOR_SCENE.get(game.scene, "show"),
-                            res=live["res"] if record else None)
+            if wants_pictures(cond) and show is None:
+                album = Album(getattr(ctx, "picture_dir", None) or os.path.join(os.path.dirname(path), "pictures"))
+            sim = open_table(backend, game, seed, cond, record, album, getattr(ctx, "real", None))
+            show = show or (sim.picture if album else None)
             table = game.board0.copy()
-            diffs = sim.differences(table.on)
+            diffs = sim.differences(in_order(table))
             if diffs:
                 summ["status"] = "stopped: arm"
                 w({"type": "stopped", "why": "the table as built differs from the game's", "differences": diffs})
             for k, m in enumerate(game.setup_moves if not diffs else []):
                 table.apply(m.piece, m.to)
-                r = sim.play(m.arm, m.piece, m.to, table.on, retries=live["arm_retries"], key=f"setup:{k}")
+                r = sim.play(m.arm, m.piece, m.to, in_order(table), retries=live["arm_retries"], key=f"setup:{k}")
                 w({"type": "setup_sim", "move": m.call(), "sim": r})
                 summ["sim_fail"] += 0 if r["ok"] else 1
                 if not r["agrees"]:
@@ -150,21 +183,34 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                 summ["status"] = "stopped: fatal"
                 break
             arm = game.to_move()
-            show = getattr(ctx, "pictures", None)       # f(game, arm, kind) -> the path of a picture, for the picture kinds
             kind = cond["view"].get("kind", "world_text")
-            view = build_view(game, arm, cond["view"],
-                              picture=show(game, arm, kind) if show and kind.endswith("picture") else None)
+            picture = None
+            if show and kind.endswith("picture"):       # taken now: after the last move, for this turn and this arm
+                try:
+                    picture = show(game, arm, kind) if game.legal_moves(arm) else "none taken: the arm has no move"
+                except PictureError as e:
+                    summ["status"] = "stopped: arm" if sim is not None else "stopped: picture"
+                    w({"type": "stopped", "why": str(e), "arm": arm, "turn": game.turn,
+                       "differences": getattr(e, "differences", {})})
+                    break
+            view = build_view(game, arm, cond["view"], picture=picture)
             own = is_own(view)
             view["_game_id"] = game_id
+            listed = view["_meta"]["legal"] if own else [m["to"] for m in view["legal_moves"]]
             rec = {"type": "turn", "turn": game.turn, "arm": arm, "agent": agents[arm].kind,
-                   "legal": view["_meta"]["legal"] if own else [m["to"] for m in view["legal_moves"]],
+                   "legal": listed if view["legal"] == "free" else [p for p in listed if p in view["_meta"]["free"]],
                    "hidden_turns": view["_meta"]["hidden_turns"],
                    "attempts": []}
+            if view["legal"] != "free":         # the list as the agent got it, the taken places in it
+                rec["listed"] = listed
+            if view["picture"] and os.path.isfile(view["picture"]):
+                rec["picture"] = dict(getattr(album or show, "info", {}).get(picture)
+                                      or {"path": view["picture"], "sha256": fingerprint(view["picture"])})
             if ctx.log_mode == "full":
                 rec["view"] = {k: v for k, v in view.items() if k != "_game_id"}
             blind = view["blind"]
             # blind, the listed places never run out: an arm with no real move left is passed without a call
-            if not view["legal_moves"] or (blind and not game.legal_moves(arm)):
+            if not view["legal_moves"] or ((blind or view["legal"] == "all") and not game.legal_moves(arm)):
                 game.pass_turn(arm, "no legal move")
                 rec.update(result="passed", why="no legal move", decision=None)
                 summ["passes"] += 1
@@ -213,14 +259,14 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
             if own and answered:
                 first = rec["attempts"][0]["real"]
             rec["decision"] = {"piece": first["piece"], "to": first["to"]} if answered else None
-            summ["choices"].append([arm, (first["to"] or words) if answered else None, rec["legal"]])
+            summ["choices"].append([arm, (first["to"] or words) if answered else None, listed])
             if not reason:
                 mv = Move(arm, piece, to)
                 if sim is not None:
                     after = game.board.copy()
                     after.apply(piece, to)
                     broken = live["fail_move"] or {}
-                    r = sim.play(arm, piece, to, after.on, retries=live["arm_retries"],
+                    r = sim.play(arm, piece, to, in_order(after), retries=live["arm_retries"],
                                  fail_tries=int(broken.get("tries", 0)) if broken.get("at") == game.turn else 0,
                                  key=f"turn:{game.turn}")
                     rec["sim"] = r
@@ -260,7 +306,7 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
         out["outcome"] = game.outcome()
         summ["outcome"] = out["outcome"]
     if sim is not None:
-        diffs = sim.differences(game.board.on)
+        diffs = sim.differences(in_order(game.board))
         out["table"] = {"agrees": not diffs, "differences": diffs, "arms_home": sim.home()}
         out["sim_occupancy"] = sim.occupancy()
         sim.close()
@@ -363,9 +409,10 @@ def where_table(name: str, where: dict) -> list[str]:
 
 def write_md(path, run):
     lines = [f"# Run {run['run_id']}", "", f"- config: `{run['config_path']}` (game `{run['game']}`)",
-             f"- seeds {run['seeds'][0]}..{run['seeds'][-1]} ({len(run['seeds'])} per condition), backend {run['backend']}, "
+             (f"- seeds {run['seeds'][0]}..{run['seeds'][-1]} ({len(run['seeds'])} per condition)" if run["seeds"] else
+              "- no games: the reading check alone") + f", backend {run['backend']}, "
              f"concurrency {run['concurrency']}", f"- wall time {run['wall_s']} s",
-             f"- spend this run ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
+             f"- {'DRY RUN, nothing sent or paid; it would cost' if run.get('dry_run') else 'spend this run'} ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
              f"ledger ${run['spend']['ledger_after_usd']:.4f} (cap ${run['spend']['ledger_cap_usd']})", "",
              "## Where the pieces went", ""]
     for name, c in run["conditions"].items():
@@ -386,7 +433,7 @@ def main(argv=None):
     ap.add_argument("--config", required=True)
     ap.add_argument("--games", type=int, default=10, help="games per condition")
     ap.add_argument("--seed", type=int, default=0, help="first seed; seeds S..S+N-1 in every condition")
-    ap.add_argument("--backend", choices=("text", "sim", "real"), default="text",
+    ap.add_argument("--backend", choices=BACKENDS, default="text",
                     help="real: the real arms' own code, on pretend arms unless --real-arms (edwin_real/game.py)")
     ap.add_argument("--real-arms", action="store_true", help="real backend: the four real Gen3 lite of this PC. Needs --go")
     ap.add_argument("--go", action="store_true", help="real backend: somebody is next to the arms and said go")
@@ -401,6 +448,11 @@ def main(argv=None):
     ap.add_argument("--record-dir", default=None,
                     help="sim backend: per game here, <name>_raw.mp4 (the arms) and <name>.mp4 (with captions)")
     ap.add_argument("--run-id", default=None)
+    ap.add_argument("--dry-run", action="store_true",
+                    help="everything up to the call: a stand-in answers inside this process, nothing is sent or paid, no "
+                         "key is needed, and the summary's dollars and tokens are what the run would cost (dryrun.py)")
+    ap.add_argument("--dry-answers", default="", help="with --dry-run: what the first calls get, e.g. ok,taken,ok,silent,garbled,"
+                                                      "empty,cut,timeout (dryrun.ODD); use --concurrency 1")
     a = ap.parse_args(argv)
 
     cfg = load_config(a.config)
@@ -411,7 +463,12 @@ def main(argv=None):
     out_dir = os.path.join(os.path.expanduser(a.out), run_id)
     os.makedirs(out_dir, exist_ok=True)
     spender, client = None, None
-    if paid:
+    if a.dry_run:
+        from edwin_game.dryrun import make_client as pretend
+
+        a.ledger = os.path.join(out_dir, "dry_ledger.jsonl")            # never the real one
+        spender, client = Spender(run_id, a.budget_usd or 1e6, 1e6, a.ledger), pretend(answers=[x for x in a.dry_answers.split(",") if x])
+    elif paid:
         if a.budget_usd <= 0:
             raise SystemExit("this config has paid agents: give --budget-usd")
         if not key_file_exists():
@@ -419,10 +476,19 @@ def main(argv=None):
         spender = Spender(run_id, a.budget_usd, a.ledger_cap_usd, a.ledger)
         client = make_client()
     ctx = Ctx(run_id, spender, client, a.log)
+    ctx.picture_dir = os.path.join(out_dir, "pictures")
+    camera = None
     if a.backend == "real":
+        if any(wants_pictures(c) for c in conds.values()):
+            raise SystemExit(NO_REAL_PICTURES)
         from edwin_real.game import opener
 
         ctx.real = opener(a.real_arms, a.go, out_dir)
+    if any(wants_pictures(c) for c in conds.values()):
+        if a.backend == "text":
+            camera = ctx.pictures = FastPictures(ctx.picture_dir)
+        elif cfg.get("read_check"):
+            raise SystemExit("read_check with pictures: run it with --backend text (--games 0 for the check alone)")
     json.dump({"config_path": a.config, "config": cfg, "args": vars(a)}, open(os.path.join(out_dir, "config.json"), "w"),
               indent=1, default=str)
     seeds = list(range(a.seed, a.seed + a.games))
@@ -453,17 +519,21 @@ def main(argv=None):
     else:
         with cf.ThreadPoolExecutor(a.concurrency) as ex:
             pending, it = set(), iter(jobs)
-            while True:
-                while len(pending) < a.concurrency and not stop_now():
-                    nxt = next(it, None)
-                    if nxt is None:
+            try:
+                while True:
+                    while len(pending) < a.concurrency and not stop_now():
+                        nxt = next(it, None)
+                        if nxt is None:
+                            break
+                        pending.add(ex.submit(job, *nxt))
+                    if not pending:
                         break
-                    pending.add(ex.submit(job, *nxt))
-                if not pending:
-                    break
-                done, pending = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
-                for d in done:
-                    results.append(d.result())
+                    done, pending = wait_for(pending, camera)
+                    for d in done:
+                        results.append(d.result())
+            finally:
+                if camera is not None:          # a game still waiting for a picture would keep the run from ending
+                    camera.stop()
     wall = round(time.time() - t0, 2)
     started = {(r["condition"], r["seed"]) for r in results}
     not_started = [f"{c['name']}/{s}" for c, s in jobs if (c["name"], s) not in started]
@@ -472,6 +542,9 @@ def main(argv=None):
            "concurrency": a.concurrency, "wall_s": wall, "games_played": len(results), "not_started": not_started,
            "fatal": ctx.fatal, "conditions": summarize(cfg["game"], results), "measure": meas,
            **({"read_check": read} if read is not None else {}),
+           **({"dry_run": "nothing was sent or paid: the dollars and tokens are estimates (dryrun.py)"} if a.dry_run else {}),
+           **({"pictures": {"taken": len(camera.seconds), "tables_built": camera.builds,
+                            "s_each": round(statistics.mean(camera.seconds), 3)}} if camera and camera.seconds else {}),
            "spend": {"run_usd": round(spender.spent, 6) if spender else 0.0, "calls": spender.calls if spender else 0,
                      "budget_usd": a.budget_usd, "ledger_cap_usd": a.ledger_cap_usd,
                      "ledger_after_usd": round(ledger_total(a.ledger), 6),
@@ -479,7 +552,8 @@ def main(argv=None):
     json.dump(run, open(os.path.join(out_dir, "summary.json"), "w"), indent=1, default=str)
     write_md(os.path.join(out_dir, "summary.md"), run)
     print(json.dumps({"run_id": run_id, "out": out_dir, "games": len(results), "wall_s": wall,
-                      "not_started": len(not_started), "fatal": ctx.fatal, "spend_usd": run["spend"]["run_usd"]}))
+                      "not_started": len(not_started), "fatal": ctx.fatal,
+                      ("would_cost_usd" if a.dry_run else "spend_usd"): run["spend"]["run_usd"]}))
     return run
 
 

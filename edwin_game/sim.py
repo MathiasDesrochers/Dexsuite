@@ -12,18 +12,36 @@ the caller applies the move only if ``agrees``.
 Settings (a config's ``live``): ``arm_retries`` (tries after a move that left the table unlike the game, default 1),
 ``view`` (the camera: a name from ``edwin_sim.showcase.VIEWS``; default per scene), ``every`` (physics steps per video
 frame, 12), ``fps`` (25: with 12 steps of 10 ms, three times real speed), ``res`` (1280 x 720), ``fail_move`` ({at: <turn>, tries: <n>}:
-make that turn's grasp miss on its first n tries, to test the failure path).
+make that turn's grasp miss on its first n tries, to test the failure path), ``watch_touches`` (default false: count
+what each look and each move touches besides its own piece, looked at every 5 physics steps).
+
+With ``pictures`` (an ``edwin_game.pictures.Album``) the arms' cameras are in the scene and ``picture`` is the live way to
+an LLM's picture: the arm goes to its look pose, takes it and comes home (``edwin_sim.armview``).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
+import time
 
-LIVE_DEFAULTS = {"arm_retries": 1, "view": None, "every": 12, "fps": 25, "res": [1280, 720], "fail_move": None}
+from edwin_game.pictures import PictureError
+
+LIVE_DEFAULTS = {"arm_retries": 1, "view": None, "every": 12, "fps": 25, "res": [1280, 720], "fail_move": None,
+                 "watch_touches": False}
 VIEW_FOR_SCENE = {"connect4": "rack"}           # the others: "show" (all four risers, the board between the arms)
 COLUMN_NEAR = 0.016                             # m: a disc this close to a column's centre line, below its top, is in it
+
+
+class ArmStopped(PictureError):
+    """The table can't be trusted any more (an arm didn't get to its look pose, or a piece isn't where the game has it).
+    ``differences``: {piece: [where the game has it, where the table has it]}."""
+
+    def __init__(self, why: str, differences: dict | None = None):
+        super().__init__(why)
+        self.differences = differences or {}
 
 
 def live_settings(settings: dict | None) -> dict:
@@ -36,10 +54,15 @@ def live_settings(settings: dict | None) -> dict:
 
 class SimMirror:
     def __init__(self, scene: str, scene_config: dict, seed: int, record: str | None = None, record_every: int = 4,
-                 fps: int | None = None, view: str | None = None, res=None):
+                 fps: int | None = None, view: str | None = None, res=None, pictures=None, watch_touches: bool = False):
         from edwin_sim import api
 
-        self.api, self.record = api, record
+        self.api, self.record, self.album, self.views, self.watch = api, record, pictures, None, watch_touches
+        if pictures is not None:
+            from edwin_sim.armview import Views
+
+            self.views = Views()
+            scene_config = dict(scene_config, before_build=self.views.before_build)
         self.tab = api.load(scene, seed=seed, cameras=True, 
                             scene_res=tuple(res or ((800, 600) if record else (1280, 960))),
                             **scene_config)
@@ -78,6 +101,57 @@ class SimMirror:
     def __exit__(self, *exc):
         self.close()
 
+    # ------------------------------------------------------------------ the arm's picture
+    def picture(self, game, arm: int, kind: str) -> str:
+        """The live way of ``ctx.pictures``: the table as it stands now, checked against the game's board before the
+        picture and after it."""
+        from edwin_game.pictures import in_order, shoot
+
+        t0, want = time.time(), in_order(game.board)
+
+        def check(when):
+            diffs = self.differences(want)
+            if diffs or not self.home():
+                raise ArmStopped(f"{when} arm {arm}'s picture, " + ("the table isn't the game's board" if diffs
+                                                                    else "an arm isn't at home"), diffs)
+
+        check("before")
+        try:
+            with self.touches(arm, None) as touched:
+                rgb, more = shoot(self.views, arm, kind, drive=True)
+        except RuntimeError as e:
+            self.home()
+            raise ArmStopped(str(e), self.differences(want)) from e
+        check("after")
+        path = self.album.save(rgb, game, arm, kind, way="live", t_sim_s=round(self.tab.world.t * self.tab.world.dt, 2), **more,
+                               **({"touches": sorted(touched)} if self.watch else {}))
+        self.album.info[path]["wall_s"] = round(time.time() - t0, 1)
+        return path
+
+    @contextlib.contextmanager
+    def touches(self, arm: int, piece: str | None):
+        """What ``arm`` touches meanwhile besides ``piece``, and which other pieces ``piece`` touches; empty if not watched."""
+        out: set = set()
+        world = self.tab.world
+
+        def look(step):
+            if step % 5:
+                return
+            for line in world.touching(self.tab.arms[arm].ent):
+                if line.split(" - ", 1)[1].split(" (")[0] != piece:
+                    out.add(line)
+            for line in world.touching(self.tab.pieces[piece].ent) if piece else ():
+                if line.split(" - ", 1)[1].split(" (")[0] in self.tab.pieces:
+                    out.add(f"{piece} - {line.split(' - ', 1)[1]}")
+
+        if self.watch:
+            world.recorders.append(look)
+        try:
+            yield out
+        finally:
+            if self.watch:
+                world.recorders.remove(look)
+
     # ------------------------------------------------------------------ moves
     def do(self, arm: int, piece: str, to: str) -> dict:
         r = self.api.do_move(arm, piece, to)
@@ -100,16 +174,20 @@ class SimMirror:
     def play(self, arm: int, piece: str, to: str, expect: dict, retries: int = 1, fail_tries: int = 0,
              key: str | None = None) -> dict:
         """Ask ``arm`` to put ``piece`` on ``to``; ``expect`` is where the text game has every movable piece after
-        the move ({piece: place or column}). Returns what was asked, where the piece ended and whether the table
+        the move ({piece: place or column}, a column's discs from the bottom up: ``pictures.in_order``). Returns what was asked, where the piece ended and whether the table
         agrees with the game."""
         start = self.n_frames
         tries, agrees, diffs = [], False, {}
         for k in range(int(retries) + 1):
+            touched: set = set()
             try:
-                r = self._do_or_fail(arm, piece, to, k < fail_tries)
+                with self.touches(arm, piece) as touched:
+                    r = self._do_or_fail(arm, piece, to, k < fail_tries)
             except Exception as e:                       # the arm must not be left out over the table
                 r = {"ok": False, "reason": f"error: {type(e).__name__}: {e}", "error_m": None, "sim_s": None,
                      "crashed": True}
+            if self.watch:
+                r["touches"] = sorted(touched)
             r["arms_home"] = self.home()
             diffs = self.differences(expect)
             agrees = not diffs
@@ -160,9 +238,17 @@ class SimMirror:
         return self._state_where(self.api.get_state()).get(piece, (None, None))
 
     def differences(self, expect: dict) -> dict:
-        """{piece: [where the game has it, where the table has it]} for every movable piece that differs."""
-        table = self._state_where(self.api.get_state())
-        return {p: [on, table.get(p, (None, None))[0]] for p, on in expect.items() if table.get(p, (None, None))[0] != on}
+        """{piece: [where the game has it, where the table has it]} for every movable piece that differs. On a built
+        table ``armview.where`` says where they are: ``get_state`` gives no place to a disc in the rack, and it knows
+        their order in a column."""
+        from edwin_game.pictures import differs
+
+        if getattr(self.tab, "pieces", None):
+            from edwin_sim.armview import where
+
+            return differs(expect, where(self.tab))
+        table = {p: on for p, (on, _) in self._state_where(self.api.get_state()).items()}
+        return {p: [on, table.get(p)] for p, on in expect.items() if table.get(p) != on}
 
     def occupancy(self) -> dict:
         """Where the sim says each movable piece rests ({piece: place}), and each column's disc count."""

@@ -71,6 +71,7 @@ A team wins with {k} of its discs in a row, a column or a diagonal. A full rack 
     "goal": "Your private goal: build {plan}. Only you were told this.",
     "supply": "Your pieces in supply: {pieces}.", "no_supply": "none",
     "legal": "Your legal moves (piece -> place):", "legal_blind": "Places you can choose (piece -> place):",
+    "legal_all": "The places of this game, taken or not (piece -> place):",       # view.legal: all
     "option": "- {piece} -> {to}",
     # with a picture instead of the drawing
     "picture": "Board: the picture shows the table from your arm's own camera: what is near you is at the bottom, your "
@@ -78,7 +79,7 @@ A team wins with {k} of its discs in a row, a column or a diagonal. A full rack 
     "colours_own": "Your {kind}s are {colour}", "colours_other": "those of {arm} are {colour}",
     "colours_team": "Your team's pieces are {yours}, the other team's {theirs}.",
     # ------------------------------------------------------------------ the refusals
-    "r_occupied": "{to} is occupied by {whose}", "r_blocked": "{to} is blocked", "r_full": "{to} is full",
+    "r_occupied": "{to} is occupied by {whose}", "r_taken": "{to} is taken", "r_blocked": "{to} is blocked", "r_full": "{to} is full",
     "r_reach": "you can't reach {to}", "r_reach_piece": "you can't reach {piece}",
     "r_played": "{piece} has already been played", "r_off_shape": "{to} is not on any candidate shape",
     "r_not_here": "{to} is not a place to play on in this game",
@@ -86,6 +87,24 @@ A team wins with {k} of its discs in a row, a column or a diagonal. A full rack 
     "r_no_piece": "that is not one of your pieces: name it as it is listed in your message",
     "r_other": "that move can't be done",
 }
+LEGAL_ALL = (("and your legal moves.", "and the places of this game, taken or not."),
+             ("a place from your legal moves.", "a free place from that list. A taken place is refused."))
+
+
+def without_past(system: str) -> str:
+    """A system prompt for ``view.history: none`` with the board in text: no list of past moves is promised."""
+    return system.replace("you get the board, the moves played so far that you can see, and", "you get the board and")
+
+
+def with_every_place(system: str) -> str:
+    """A system prompt for ``view.legal: all``: the list isn't the legal moves any more."""
+    for a, b in LEGAL_ALL:
+        system = system.replace(a, b)
+    return system
+
+
+for _k in ("system", "system_picture"):
+    TEXT[_k + "_all"] = with_every_place(TEXT[_k])
 # the sim's refusals (and the games' own), by what they say
 _REASONS = [
     (re.compile(r" is occupied by (\S+)$"), "r_occupied"), (re.compile(r" is blocked$"), "r_blocked"),
@@ -232,9 +251,10 @@ class Teller:
             why = "r_no_place"
         return real_piece, real_to, self.text[why] if why else ""
 
-    def refusal(self, reason: str, piece: str | None, to: str | None) -> str:
-        """The game's (or the sim's) refusal in the arm's own words."""
+    def refusal(self, reason: str, piece: str | None, to: str | None, plain: bool = False) -> str:
+        """The game's (or the sim's) refusal in the arm's own words. ``plain``: not whose piece is on a taken place."""
         key, m = next(((k, m) for rx, k in _REASONS if (m := rx.search(reason))), ("r_other", None))
+        key = "r_taken" if plain and key == "r_occupied" else key
         said = self.text[key].format(
             to=self.bk.name.get(to, ""), piece=self.bk.piece.get(piece, ""),
             whose=self.bk.whose(m.group(1)) if key == "r_occupied" else "")
@@ -248,7 +268,10 @@ def system_text(view: dict, robot: str, custom: str | None = None) -> str:
     number = view["_meta"]["arm"] if view["arm_numbers"] else None
     if custom and "{arm}" in custom and number is None:
         raise ValueError("view.system says {arm}: an arm's own view has no shared number (view.arm_numbers: true)")
-    template = custom or t["system_blind" if blind else "system_picture" if view["picture"] else "system"]
+    template = custom or t["system_blind" if blind else ("system_picture" if view["picture"] else "system")
+                           + ("_all" if view["legal"] == "all" else "")]
+    if view["past_untold"] and not custom:
+        template = without_past(template)
     return template.format(
         arm=number, arm_is=f"arm {number}, " if number else "", robot=robot, rules=view["rules"],
         each_side=t["each_side"] + " " if t["each_side"] else "", piece=blind["piece_name"] if blind else "",
@@ -286,5 +309,6 @@ def message_text(view: dict) -> str:
     if blind:
         out += ["", t["legal_blind"]]
     else:
-        out += ["", t["supply"].format(pieces=", ".join(view["my_pieces"]) or t["no_supply"]), t["legal"]]
+        out += ["", t["supply"].format(pieces=", ".join(view["my_pieces"]) or t["no_supply"]),
+                t["legal" if view["legal"] == "free" else "legal_all"]]
     return "\n".join(out + [t["option"].format(**m) for m in view["legal_moves"]])
