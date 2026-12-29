@@ -1,0 +1,13 @@
+# What the list of moves gives away, free: arm 3 never looks at the board (list_reader), it only sees which place of a shape is
+# missing from its list. free: today's list, the taken places left out. all: every place in it, taken or not.
+#   python -m edwin_game.run --config edwin_game/configs/list_leak_scripted.yaml --games 1000 --log lean --concurrency 1
+name: list_leak_scripted
+game: team_build
+settings: {robot: gen3_lite, teams: {A: [1, 3]}, turn_order: [1, 3], plan_shape: L4, plan_variants: [same, mirror], secret: none}
+view: {kind: own_text}
+retries: 1
+agents: {1: {kind: random}, 3: {kind: list_reader}}
+conditions:
+  free: {view: {legal: free}}
+  all: {view: {legal: all}}
+contrasts: [[free, all]]

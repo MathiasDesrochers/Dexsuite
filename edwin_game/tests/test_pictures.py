@@ -218,8 +218,10 @@ def test_the_list_gives_the_teammates_place_away_unless_it_holds_every_place(tmp
 
     m = measure_dir(str(tmp_path / "games"))["conditions"]
     follows = {c: m[c]["A"] for c in ("free", "all")}
-    assert follows["free"]["continues"] == 1.0 and follows["all"]["continues"] < 0.8
-    assert follows["free"]["chance"] == follows["all"]["chance"] == pytest.approx(3 / 7, abs=1e-3)     # of the legal ones
+    assert follows["free"]["continues"] == 1.0 and follows["free"]["chance"] == pytest.approx(3 / 7, abs=1e-3)
+    # the whole list: an arm that sees nothing is at chance; a try onto its teammate's cube is a reading error, not a follow
+    assert abs(follows["all"]["continues"] - 3 / 8) < 0.2 and follows["all"]["chance"] == pytest.approx(3 / 8, abs=1e-3)
+    assert follows["all"]["tried_taken"] > 0 and "tried_taken" not in follows["free"]
 
 
 @pytest.mark.parametrize("kind", ["world_text", "own_text"])
