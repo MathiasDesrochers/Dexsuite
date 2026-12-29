@@ -15,7 +15,7 @@ The game's real blocks, 75 x 25 x 15 mm, 18 layers, straight on the table, the t
 Most layers have one block a little shorter than its neighbours, so a loose one: which, and how much, comes from the scene's
 seed and changes from tower to tower.
 
-    do_move(arm, block, "out")          # the arm pushes; it, or an arm on the far side, pulls
+    do_move(arm, block, "out")          # the arm pushes, reaches round and pulls; an arm on the far side pulls if it can't
     do_move(arm, block, "top:<slot>")   # 0..2: completes the top layer, or starts a new one across it
     python -m edwin_sim.jenga_gen3 --paper           # every block, no physics: which arm can push, pull, lay down
     python -m edwin_sim.jenga_gen3 --takes L10b:1,L7a:2 [--top] [--clip DIR]    # takes in physics, a fresh tower each
@@ -780,7 +780,7 @@ def pull_arms(t, arm_id, d, who="alone"):
 
 def take_out(t, arm_id, pid, who=None):
     """``do_move(arm, block, "out")``."""
-    who = who or jcfg(t).get("who", "two")
+    who = who or jcfg(t).get("who", "alone")
     before = {a: x.q() for a, x in t.arms.items()}
     eye = Eye(t, (pid,))
     mv, first, why = plan_out(t, arm_id, pid, who)
@@ -1261,7 +1261,7 @@ def main():
     ap.add_argument("--paper", action="store_true")
     ap.add_argument("--still", type=float, default=None)
     ap.add_argument("--takes", default=None)
-    ap.add_argument("--who", default="two", help="two: another arm pulls; alone: the arm that pushed does it all")
+    ap.add_argument("--who", default="alone", help="alone: the arm that pushed pulls too, another one only if it can't; two: the other way round")
     ap.add_argument("--game", action="store_true", help="one tower played for as long as it stands; --out keeps it")
     ap.add_argument("--minutes", type=float, default=13.0, help="--game: stop there, and play on with the same command")
     ap.add_argument("--top", action="store_true", help="and lay the block on top")
