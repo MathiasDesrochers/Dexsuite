@@ -20,8 +20,9 @@ from edwin_sim.layout import (ARM_COLORS, ARM_DIRS, COLORS, TEAM_COLORS, TEAMS_D
                               rect_dist)  # noqa: F401
 
 # On paper (plancheck, every other place taken), every arm reaches every place of the four boards and its own slots with
-# the bases 300 to 330 mm from the centre, whether they stand straight on the table, on Kinova's plate (about 30 mm) or
-# on the plate and its quick connect (about 60 mm). At 285 the shape board's A3 is lost, at 340 the rack's c7.
+# the bases 300 to 335 mm from the centre, whether they stand straight on the table, on Kinova's plate (about 30 mm) or
+# on the plate and its quick connect (about 60 mm). At 290 on a plate the shape board's A3 is lost, at 340
+# straight on the table the rack's c7.
 D_ARM = 0.32               # m, table centre to each arm's base axis (joint 1)
 BASE_Z = 0.0               # m, the base's underside above the table (0: straight on the table)
 EDGE = 0.06                # m, the table's edge behind the base's axis
@@ -90,10 +91,11 @@ def corner_slots(pitch: float | None = None, inner: float | None = None):
     """Supply slots, 9 an arm, the same for the four seats: {arm: [(x, y), ...]}.
 
     Seen from an arm: a row of 7 along the board's near side (one on each side of the middle, then out to the corners;
-    the corner's own slot goes to the arm that has it on its left), then one more behind it at each end. The first five are the
-    ones its camera sees best together with the board (S5c), then the two nearest its middle, then the two behind."""
+    the corner's own slot goes to the arm that has it on its left), then one more behind it at each end. Filled in the order
+    its camera sees them best together with the board (S5c): the two ends of the row, half hidden by the open fingers,
+    come after the five others, then the two behind."""
     p, i = pitch or PITCH, inner or SLOT_INNER
-    row = [(-i, 0), (-i - p, 0), (i + p, 0), (-i - 2 * p, 0), (i + 2 * p, 0), (-i + p, 0), (i - p, 0),
+    row = [(-i, 0), (-i - p, 0), (i + p, 0), (-i + p, 0), (i - p, 0), (-i - 2 * p, 0), (i + 2 * p, 0),
            (-i - 2 * p, p), (i + 2 * p, p)]                       # (to the arm's left (-) or right, behind the row)
     out = {}
     for a, d in ARM_DIRS.items():
