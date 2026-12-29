@@ -138,7 +138,7 @@ class JengaCheck:
         for k, a in enumerate(self.qadr):
             d.qpos[a] = q6[k]
         self.mj.mj_fwdPosition(m, d)
-        from edwin_sim.mjik import camera_on_self
+        from edwin_sim.mjik import camera_on_self, too_far
 
         out = camera_on_self(m, d, self.label, self.cam) if self.cam else set()
         for i in range(d.ncon):
@@ -148,7 +148,7 @@ class JengaCheck:
             if (l1 is None) == (l2 is None):
                 continue
             go, gr = (g1, g2) if l1 is not None else (g2, g1)
-            if self.label[go] == "table" and c.dist > -0.0005:
+            if self.label[go] == "table" and c.dist > -0.0005 or too_far(m, c, gr, go, self.cam):
                 continue
             out.add(f"{m.body(m.geom_bodyid[gr]).name} - {self.label[go]}")
         return sorted(out)

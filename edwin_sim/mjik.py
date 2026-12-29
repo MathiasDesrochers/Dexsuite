@@ -116,6 +116,8 @@ class SO101IK:
 
 
 OWN_GAP = 0.003      # m: the camera on the gripper keeps this far from the arm's own links
+# MuJoCo 3 takes the larger of two shapes' margins, MuJoCo 4 their sum. An arm's own shapes have none, but its camera has
+# OWN_GAP: against an obstacle the obstacle's own margin counts (``too_far``), in both.
 
 
 def own_camera(m, label) -> set:
@@ -138,6 +140,11 @@ def camera_on_self(m, d, label, cam) -> set:
             a, b = (g1, g2) if g1 in cam else (g2, g1)
             out.add(f"{m.body(m.geom_bodyid[a]).name} - own {m.body(m.geom_bodyid[b]).name}")
     return out
+
+
+def too_far(m, c, own, obstacle, cam) -> bool:
+    """A contact of the camera with an obstacle that is still outside the obstacle's own margin."""
+    return own in cam and c.dist > m.geom_margin[obstacle]
 
 
 class SceneCheck:
@@ -222,7 +229,7 @@ class SceneCheck:
             if (l1 is None) == (l2 is None):
                 continue
             go, gr = (g1, g2) if l1 is not None else (g2, g1)
-            if self.label[go] == "table" and c.dist > -0.0005:
+            if self.label[go] == "table" and c.dist > -0.0005 or too_far(m, c, gr, go, self.cam):
                 continue
             out.add(f"{m.body(m.geom_bodyid[gr]).name} - {self.label[go]}")
         return sorted(out)
