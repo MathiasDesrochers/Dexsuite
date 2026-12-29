@@ -14,13 +14,13 @@ TIMECONST = 0.005  # s, contact resolve time (MuJoCo's timeconst): 2 substeps, t
 NOSLIP = 0         # Genesis' experimental no-slip pass (0 = off)
 
 
-def init_genesis(backend: str = "cpu", seed: int = 0):
+def init_genesis(backend: str = "cpu", seed: int = 0, precision: str = "32"):
     import genesis as gs
 
     if not _INIT["done"]:
         os.environ.pop("DISPLAY", None)
         gs.init(backend=gs.cpu if backend == "cpu" else gs.gpu, logging_level="warning", seed=seed,
-                precision="32", theme="dark")
+                precision=precision, theme="dark")
         _INIT["done"] = True
     return gs
 
@@ -29,16 +29,22 @@ class World:
     """A Genesis scene plus a step counter and the recording hooks."""
 
     def __init__(self, dt: float | None = None, substeps: int | None = None, backend: str = "cpu", seed: int = 0,
-                 timeconst: float | None = None, noslip: int | None = None):
+                 timeconst: float | None = None, noslip: int | None = None, precision: str = "32", **rigid):
+        """``precision`` (one for the whole process) and ``rigid`` (more of Genesis' RigidOptions): what a scene asks for
+        (``scenes.world_options``)."""
         import edwin_sim.world as _w
 
         dt = _w.DT if dt is None else dt
         substeps = _w.SUBSTEPS if substeps is None else substeps
         timeconst = _w.TIMECONST if timeconst is None else timeconst
         noslip = _w.NOSLIP if noslip is None else noslip
-        gs = init_genesis(backend, seed)
+        gs = init_genesis(backend, seed, precision)
+        if rigid.get("box_box_detection"):
+            from edwin_sim.boxbox import install
+
+            install()
         self.gs = gs
-        self.dt = dt
+        self.dt, self.timeconst = dt, timeconst
         self.scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=dt, substeps=substeps),
             rigid_options=gs.options.RigidOptions(
@@ -50,6 +56,7 @@ class World:
                 max_collision_pairs=400,
                 constraint_timeconst=timeconst,
                 noslip_iterations=noslip,
+                **rigid,
             ),
             vis_options=gs.options.VisOptions(
                 show_world_frame=False,
