@@ -7,6 +7,7 @@ information.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
 import socket
@@ -199,6 +200,29 @@ def gen3_serials(login) -> dict[str, str]:
                 with Arm(usb.ARM_IP, login, guards.Guards(), plug=p.name, say=lambda *_: None) as arm:
                     out[arm.serial] = p.name
     return out
+
+
+def gen3_plug(login, serial: str) -> str | None:
+    """The plug of this one arm. It looks first at the USB socket where it was last, so the others are left alone: one may
+    be in the middle of its firmware update, or moving."""
+    from edwin_real import home_folder
+
+    kept = os.path.join(home_folder(), "sockets.json")
+    last = {}
+    with contextlib.suppress(OSError, ValueError):
+        with open(kept) as f:
+            last = json.load(f)
+    for p in sorted((p for p in usb.plugs() if p.ours and p.addressed), key=lambda p: usb.where(p.name) != last.get(serial)):
+        with contextlib.suppress(LinkLost):
+            with Arm(usb.ARM_IP, login, guards.Guards(), plug=p.name, say=lambda *_: None) as arm:
+                here = arm.serial
+            if last.get(here) != usb.where(p.name):
+                last[here] = usb.where(p.name)
+                with open(kept, "w") as f:
+                    json.dump(last, f)
+            if here == serial:
+                return p.name
+    return None
 
 
 def take_seat(kind: str, serials: list[str], seat: int, name: str = "", replace: bool = False) -> str:

@@ -167,7 +167,7 @@ def connected(a, say=print):
             want = seats.serial_at("gen3_lite", a.seat)
             if want is None:
                 raise ArmError(f"no arm has seat {a.seat} yet: plug it in, then './edwin seat {a.seat}'")
-            plug = doctor.gen3_serials(word).get(want)
+            plug = doctor.gen3_plug(word, want)
             if plug is None:
                 raise ArmError(f"the arm of seat {a.seat} doesn't answer: run './edwin doctor'")
             kw.update(plug=plug, expect=want)

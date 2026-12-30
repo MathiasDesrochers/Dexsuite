@@ -225,3 +225,46 @@ def test_an_arm_that_takes_the_internet(monkeypatch):
     ways["show"] = "default via 10.0.0.1 dev wlan\ndefault via 192.168.1.1 dev usb0 "       # somebody's adapter
     monkeypatch.setattr(doctor.socket, "create_connection", lambda *_, **__: socket.socket())
     assert doctor._internet().mark == "OK"
+
+
+def test_an_arm_is_found_without_touching_the_others(tmp_path, monkeypatch):
+    """By its number, once it has been seen: another arm may be in the middle of its update."""
+    from edwin_real import doctor, usb
+    from edwin_real.driver import LinkLost
+
+    there = {"arm10": ("1-1.3", "A"), "arm11": ("1-1.1", "B"), "arm12": ("1-1.2", "C")}          # plug: its USB socket, its arm
+    opened = []
+
+    class Fake:
+        def __init__(self, ip, login, g, plug, say):
+            self.plug = plug
+
+        def __enter__(self):
+            opened.append(self.plug)
+            self.serial = there[self.plug][1]
+            if self.serial == "silent":
+                raise LinkLost("no arm answers")
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    monkeypatch.setattr(doctor, "Arm", Fake)
+    monkeypatch.setattr(usb, "plugs", lambda: [usb.Plug(n) for n in there])
+    monkeypatch.setattr(usb, "where", lambda n: there[n][0])
+
+    def find(serial):
+        opened.clear()
+        return doctor.gen3_plug(("u", "p"), serial), list(opened)
+
+    assert find("C") == ("arm12", ["arm10", "arm11", "arm12"])                  # never seen: one after the other
+    assert find("C") == ("arm12", ["arm12"]) and find("A") == ("arm10", ["arm10"])
+    there["arm15"] = there.pop("arm12")                                        # it restarted: another name, the same socket
+    assert find("C") == ("arm15", ["arm15"])
+    there["arm15"], there["arm11"] = ("1-1.2", "B"), ("1-1.1", "C")            # the cables were swapped
+    plug, seen = find("C")
+    assert plug == "arm11" and seen[0] == "arm15"
+    assert find("C") == ("arm11", ["arm11"]) and find("B") == ("arm15", ["arm15"])
+    there["arm11"] = ("1-1.1", "silent")
+    assert find("C")[0] is None and find("nobody")[0] is None
