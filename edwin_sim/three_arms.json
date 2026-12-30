@@ -283,27 +283,90 @@
    "note": "only players 1 and 3 play this game: the shared arm isn't needed, its looks are here in case"
   },
   "connect4": {
-   "looks": null,
+   "looks": {
+    "right": {
+     "q_rad": [
+      -1.3903,
+      -1.219,
+      0.3229,
+      1.9688,
+      2.4142,
+      2.027
+     ],
+     "board_share": 0.154,
+     "from_centre_mm": 450,
+     "up_mm": 240,
+     "steep_deg": 28.0,
+     "off_edge_on_deg": 20,
+     "shift_from_base_mm": -172,
+     "fingers": "high",
+     "air_mm": 49,
+     "nearest": "the camera - arm 1",
+     "air_on_the_way_mm": 25,
+     "seconds_there": 6.8
+    },
+    "left": {
+     "q_rad": [
+      -1.3763,
+      0.2393,
+      -1.0477,
+      -2.0821,
+      2.2477,
+      0.6303
+     ],
+     "board_share": 0.199,
+     "from_centre_mm": 490,
+     "up_mm": 412,
+     "steep_deg": 40.0,
+     "off_edge_on_deg": 56,
+     "shift_from_base_mm": -407,
+     "fingers": "high",
+     "air_mm": 150,
+     "nearest": "nothing near",
+     "air_on_the_way_mm": 150,
+     "seconds_there": 7.9
+    }
+   },
    "waiting": {
-    "2": [
+    "1": [
      [
-      -0.21,
-      -0.142
-     ],
-     [
-      -0.21,
-      -0.278
-     ],
-     [
-      -0.21,
-      -0.346
+      0.21,
+      -0.21
      ],
      [
       -0.278,
-      -0.346
+      -0.21
+     ],
+     [
+      0.278,
+      -0.21
+     ],
+     [
+      -0.142,
+      -0.21
+     ],
+     [
+      0.142,
+      -0.21
+     ],
+     [
+      -0.346,
+      -0.21
+     ],
+     [
+      0.346,
+      -0.21
+     ],
+     [
+      -0.346,
+      -0.278
+     ],
+     [
+      0.346,
+      -0.278
      ]
     ],
-    "4": [
+    "2": [
      [
       -0.21,
       0.142
@@ -323,10 +386,41 @@
      [
       -0.278,
       0.346
+     ],
+     [
+      -0.278,
+      0.278
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.21
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.278
      ]
     ]
    },
-   "state": "open: no look searched yet; 6 discs a player are wanted, the places are too few"
+   "state": "S17, 30 Dec: found and checked on paper (edwin_sim/twolooks.py check), not in the sim",
+   "note": "Works with changes: new places, 6 for each of players 2 and 4; arm 1 gives its corner beside the shared arm to player 4 and gets the free one on the empty side. The two looks are not alike: player 2 sees its face of the rack from the side (off_edge_on_deg), player 4 nearly straight on. air 150 = that or more."
   }
  }
 }

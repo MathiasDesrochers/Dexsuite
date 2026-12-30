@@ -65,6 +65,17 @@ def build(t, scene, q2, per_player):
                 piece(k, RED if p.owner in (1, 3) else BLUE)
     for k, rgb in zip(cells[::max(1, len(cells) // 4)], (RED, BLUE, RED, BLUE)):
         piece(k, rgb)
+    columns = [k for k, p in t.places.items() if p.kind == "column"]
+    if columns:                                                         # some discs in the rack, to see if they can be read
+        from edwin_sim.scenes import c4_frame
+
+        c, (_, nn) = t.config["c4"], c4_frame(t)
+        R = np.column_stack([[0, 0, 1.0], np.cross([*nn, 0.0], [0, 0, 1.0]), [*nn, 0.0]])
+        for k, stack in zip(columns, ("R", "BR", "RBR", "BRBRB", "RB", "BB", "R")):
+            for row, one in enumerate(stack):
+                w.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[c["disc_d"] / 2, c["disc_t"] / 2, 0],
+                           pos=[*t.places[k].xy, c["base_h"] + c["disc_d"] * (row + 0.5)], quat=list(G.mat_to_quat(R)),
+                           rgba=[*(RED if one == "R" else BLUE), 1.0], contype=0, conaffinity=0)
     for a in ARMS:
         child = mujoco.MjSpec.from_file(G.model_path(RED if a != SHARED else BLUE))
         pos, yaw = L.arm_base_pose(a)
