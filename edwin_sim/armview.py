@@ -503,7 +503,7 @@ class Views:
             state, at = self.t.get_state(), where(self.t)
             for p in state["pieces"]:                       # get_state gives no place for a disc in the rack
                 p["on"] = p["on"] or at.get(p["id"])
-            if self.t.three:                                # who shares an arm stays out of what an LLM reads
+            if getattr(self.t, "three", False):              # who shares an arm stays out of what an LLM reads
                 state["players"] = [{"id": p["id"], "team": p["team"]} for p in state["players"]]
                 del state["arms"]
             return dict(out, text=json.dumps(state))
