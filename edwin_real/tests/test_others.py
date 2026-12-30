@@ -137,6 +137,20 @@ def test_fingers_that_open_beside_another_arm(pair):
     assert near.gripper(OVER, 0.0, 0.0) == []                               # nothing opens or closes: as near as it was
 
 
+def test_the_planner_sees_every_arm_that_is_near(pair):
+    """What the check would refuse, the planner must not propose. MuJoCo alone misses one in seven: see ``move._planner_class``."""
+    at = {a: P.nominal(a) for a in (1, 2, 3, 4)}
+    pl, G = move.planner(at[1], {a: p for a, p in at.items() if a != 1}, TUCK, others.KEEP_MARKS), move._sim()[0]
+    pl.air = min(pl.airs)
+    o = others.Others({a: others.Seen(TUCK, 1.0, [("", at[a].pos, at[a].yaw)], others.KEEP_MARKS) for a in (2, 3, 4)}, (at[1].pos, at[1].yaw), pair)
+    rng, near = np.random.default_rng(3), 0
+    while near < 60:
+        q = rng.uniform([-1.7, -0.5, 0.3, -2.4, -2.0, -2.5], [1.7, 1.6, 2.4, 2.4, 2.4, 2.5])
+        if 0.001 < min(x for x, _ in o.nearest(q, 1.0).values()) < others.KEEP_MARKS:
+            near += 1
+            assert any("arm " in h for h in pl.hits(q, G.GRIP_CLOSED)), np.round(q, 3).tolist()
+
+
 # ---- where they stand ------------------------------------------------------------------------------------------------
 def test_where_somebody_said_they_stand(tmp_path, monkeypatch):
     """As on 30 Dec: at the corners of a square of 64 cm, two on each side of the table, facing each other."""
@@ -147,9 +161,31 @@ def test_where_somebody_said_they_stand(tmp_path, monkeypatch):
     assert np.allclose(me[0], [-0.32, 0.32, 0]) and me[1] == 0.0
     assert all(len(v) == 1 for v in them.values()) and np.allclose(them[3][0][1], [0.32, 0.32, 0]) and np.isclose(them[3][0][2], np.pi)
     assert np.allclose(P.nominal(3).to_table([0.32, 0, 0]), [0, 0.32, 0]) and np.allclose(P.nominal(3, 0.03).pos, [0.32, 0.32, 0.03])
-    del said["1"]                                                              # one nobody spoke of: any place, as without the file
+    del said["1"]                                                              # one nobody spoke of: at any place, seen from this arm
     (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
-    assert len(others.standing(4, [1, 2, 3])[1][3]) == 3 and np.allclose(P.nominal(1).pos, others._sim_place(1)[0])
+    me, them = others.standing(4, [1, 2, 3])
+    assert np.allclose(me[0], [-0.32, 0.32, 0]) and len(them[3]) == len(them[2]) == 1 and len(them[1]) == 3
+    assert sorted(np.round(p[:2], 6).tolist() for _, p, _ in them[1]) == [[0.0, 0.0], [0.0, 0.64], [0.32, 0.32]]
+    assert np.allclose(P.nominal(1).pos, others._sim_place(1)[0])
+
+
+def test_marks_and_what_somebody_said(tmp_path, monkeypatch):
+    """Three arms by one sheet, the fourth broken and never touched. The marks count, until table.json says that arm was moved."""
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    said = {"4": [0, -320, 90], "2": [-320, 0, 0], "3": [0, 320, -90], "1": [640, 320, -90]}
+    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    p = P.nominal(4)
+    p.pos, p.marks, p.check, p.lean = p.pos + [0.02, -0.01, 0.03], {1: np.zeros(3)}, 0.0, 0.0
+    p.save(str(tmp_path / "place_4.json"))
+    me, them = others.standing(4, [1, 2, 3])
+    assert np.allclose(me[0], [0.02, -0.33, 0.03]) and all(len(v) == 1 for v in them.values()) and np.allclose(them[1][0][1], [0.64, 0.32, 0])
+    assert np.allclose(others.standing(2, [1, 3, 4])[1][4][0][1], [0.02, -0.33, 0.03])                  # arm 2 has no marks yet, arm 4 has
+    said["4"] = [0, -640, 90]
+    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    assert P.kept(4) is None and np.allclose(others.standing(4, [1, 2, 3])[0][0], [0, -0.64, 0])
+    said["4"] = [0, -320, 130]
+    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    assert P.kept(4) is None
 
 
 def test_where_they_stand(tmp_path, monkeypatch):

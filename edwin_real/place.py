@@ -24,6 +24,7 @@ DEG = model.DEG
 CHECK_OFF = 0.004          # m: the fourth mark may be this far off
 LEAN = 1.5 * DEG           # the most the base may lean
 APART = 0.005              # m: two marks may be this much nearer or farther by the arm's account than on the paper
+MOVED, MOVED_TURN = 0.10, 15.0 * DEG       # farther than this from where somebody said it stands: it was moved after its marks
 
 
 class BadMarks(RuntimeError):
@@ -100,6 +101,21 @@ def told(arm: int):
     except (OSError, ValueError, KeyError):
         return None
     return np.array([x / 1000.0, y / 1000.0, 0.0]), yaw * DEG
+
+
+def kept(arm: int, path: str | None = None):
+    """The place this arm's marks gave (``place_<arm>.json`` in the home folder), or None: not done, or it was moved since:
+    ``told`` says it stands somewhere else."""
+    from edwin_real import home_folder
+
+    try:
+        p = Place.load(path or os.path.join(home_folder(), f"place_{arm}.json"))
+    except (OSError, ValueError, KeyError):
+        return None
+    said = told(arm)
+    if said and (np.hypot(*(p.pos - said[0])[:2]) > MOVED or abs(math.remainder(p.yaw - said[1], 2 * math.pi)) > MOVED_TURN):
+        return None
+    return p if p.measured else None
 
 
 def on_table(mark) -> np.ndarray:

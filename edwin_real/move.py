@@ -29,6 +29,8 @@ SIDE_GAP = 0.012           # m: the fingers open this much wider than the piece,
 NEAR = 0.005               # m: the table's margin during a measured move
 SQUEEZE = 0.010            # m: the fingers are asked to close this much past the piece's width, no more
 WIDTH_OFF = 0.006          # m: what the fingers stopped on may be this much wider or narrower than the piece
+AIR = (0.063, 0.043, 0.028)      # m: a move is planned this far from the other arms, the first of these that leaves it a way. The sim keeps
+#                                  15 mm: it knows where they are. All moves of the 3x3 and the 4x4 have one at 43 mm (30 Dec 2026)
 
 
 @dataclass
@@ -75,13 +77,64 @@ def table_home() -> np.ndarray:
     return np.asarray(L.HOME_Q, float)
 
 
-def planner(place: Place, others: dict | None = None, home=None):
+_CLASS: dict = {}
+
+
+def _planner_class():
+    """The sim's planner, keeping more air from the other arms than the sim does: ``airs``, tried in that order."""
+    P = _sim()[1]
+    if P.Planner in _CLASS:
+        return _CLASS[P.Planner]
+
+    @contextlib.contextmanager
+    def keeping(air):
+        was, P.MARGIN["arm"] = P.MARGIN["arm"], air
+        try:
+            yield
+        finally:
+            P.MARGIN["arm"] = was
+
+    class Planner(P.Planner):
+        def __init__(self, airs, *a, **kw):
+            self.airs, self.air = tuple(airs), max(airs)
+            with keeping(self.air):
+                super().__init__(*a, **kw)
+
+        def _build(self, *a):
+            """The sim gives the arm's parts their margin in the finished model, but MuJoCo first sorts whole bodies, with a margin of
+            their own that stays 0: two parts whose boxes are apart are never compared, so another arm 10 mm away can go unseen."""
+            super()._build(*a)
+            np.maximum.at(self.m.body_margin, self.m.geom_bodyid, self.m.geom_margin)
+            self.always |= self._always()
+
+        def hits(self, *a, **kw):
+            with keeping(self.air):
+                return super().hits(*a, **kw)
+
+        def way(self, q0, q1, g, **kw):
+            """``connect``, with as much air as leaves it a way."""
+            path, why = None, ""
+            for self.air in self.airs:
+                if self.air > min(self.airs) and (self.hits(q0, g) or self.hits(q1, g)):
+                    continue
+                path, why = self.connect(q0, q1, g, **kw)
+                if path is not None:
+                    break
+            return path, why
+
+    _CLASS[P.Planner] = Planner
+    return Planner
+
+
+def planner(place: Place, others: dict | None = None, home=None, keep: float = 0.0):
     """The sim's planner for this arm where it really stands. ``others``: {arm: Place} of the arms that stand by, at
-    ``home`` (default: Kinova's Home), where this one goes back too."""
-    G, P, _ = _sim()
+    ``home`` (default: Kinova's Home), where this one goes back too. ``keep``: what the guards keep from them (m): a way nearer
+    than that would only be refused."""
+    P = _sim()[1]
     bases = {p.arm: (p.pos, p.yaw) for p in [place, *(others or {}).values()]}
     table = P.Solid("box", (1.6, 1.6, 0.03), np.array([0.0, 0.0, -0.015]))
-    return P.Planner(place.arm, bases, model.HOME if home is None else home, table)
+    airs = [a for a in AIR if a > keep + 0.002] or [keep + 0.003]
+    return _planner_class()(airs, place.arm, bases, model.HOME if home is None else home, table)
 
 
 def solid(b: Block, height: float = 0.0, spots: dict | None = None):
@@ -111,8 +164,11 @@ def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0, spo
     others = {k: solid(x, height, where) for k, x in blocks.items() if k != pid}
     goal = np.array([*where[to], height + b.side / 2 + M.DROP])
     yaws = [k * math.pi / 2 for k in range(-1, 3)]
-    mv, why = M.plan(pl, pid, solid(b, height, where), others, g, goal, yaws, q_start=np.asarray(now, float))
-    if mv is None:
+    for pl.air in pl.airs:
+        mv, why = M.plan(pl, pid, solid(b, height, where), others, g, goal, yaws, q_start=np.asarray(now, float))
+        if mv is not None:
+            break
+    else:
         raise NoPlan(why)
     return _file(pl.id, pid, to, mv, ratio(g.g_open), ratio(g.g_hold), b.side, height)
 
@@ -178,7 +234,8 @@ class RealTable:
 
     def planner(self, arm: int):
         if arm not in self._planners:
-            self._planners[arm] = planner(self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home)
+            o = self.links[arm].guards.others
+            self._planners[arm] = planner(self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home, o.keeps() if o else 0.0)
         return self._planners[arm]
 
     def do_move(self, arm: int, piece: str, to: str, height: float = 0.0, with_block: bool = True, speed: float = 1.0,

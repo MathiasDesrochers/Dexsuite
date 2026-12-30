@@ -87,7 +87,7 @@ def test_poses_by_name_and_by_angles(home, capsys):
     put(home, M.RETRACT)
     assert main(["--go", "--speed", "4", "holder"]) == 0
     R, _ = M.frames(at(home))
-    assert R[5][2, 0] > 0.999 and "it must be upright" in capsys.readouterr().out
+    assert R[5][2, 0] > 0.999 and "must be upright" in capsys.readouterr().out
 
 
 def test_marks_out_of_order_or_stale(home, capsys):

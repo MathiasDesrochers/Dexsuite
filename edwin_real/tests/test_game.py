@@ -84,6 +84,87 @@ def test_nobody_moves_unless_the_others_are_right(mirror, wrong, says):
     assert not {"ExecuteWaypointTrajectory", "SendGripperCommand"} & set(mirror.pretend[1].calls)
 
 
+@pytest.fixture
+def numbered(tmp_path, monkeypatch):
+    """Four pretend arms that stand for the real ones: each with its number and its seat, found and connected to as those are. Where they
+    stand isn't written down yet (``marks``)."""
+    from edwin_real import doctor, driver, seats
+    from edwin_real.standin import StandIn
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    monkeypatch.setenv("EDWIN_ARM_LOGIN", "a:b")
+    with G.contextlib.ExitStack() as st:
+        s = {n: st.enter_context(StandIn(q=move.table_home(), rate=10, serial=f"N{n}")) for n in G.ARMS}
+        for n, x in s.items():
+            x.grip = x._grip_to = 1.0
+            x.leaves = True
+            seats.give("gen3_lite", f"N{n}", n)
+        real, at = driver.Arm, {f"N{n}": x.port for n, x in s.items()}
+        monkeypatch.setattr(doctor, "gen3_serials", lambda login: {k: k for k in at})
+        monkeypatch.setattr(driver, "Arm", lambda ip, login, g, plug, expect, **kw: real("127.0.0.1", login, g, port=at[expect], expect=expect, **kw))
+        yield s
+
+
+def marks(tmp_path, *arms):
+    from edwin_real.place import nominal
+
+    for n in arms:
+        G._marked(nominal(n)).save(str(tmp_path / f"place_{n}.json"))
+
+
+def test_the_real_ones_know_each_other(numbered, tmp_path):
+    """A game's start on real arms: it wants every arm's marks, and every move is checked against where the three others are."""
+    from edwin_game.games import make_game
+
+    g = make_game("tictactoe", {"robot": "gen3_lite", "n": 3, "teams": {"A": [1, 3], "B": [2, 4]}, "turn_order": [1, 2, 3, 4]}, 0)
+    marks(tmp_path, 1, 2, 3)
+    with pytest.raises(SystemExit, match="where arm 4 stands isn't known"):
+        G.RealMirror(g, True, str(tmp_path))
+    marks(tmp_path, 4)
+    m = G.RealMirror(g, True, str(tmp_path), speed=4)
+    m.game = g
+    try:
+        links = m.table.links
+        assert set(links) == set(G.ARMS) and m.serials[2] == "N2"
+        assert all(set(a.guards.others.links) == set(G.ARMS) - {n} and a.guards.camera for n, a in links.items())
+        numbered[1].block = 0.040
+        mv, want = first(m)
+        assert m.play(1, mv.piece, mv.to, want)["ok"]
+    finally:
+        m.close()
+
+
+def test_a_whole_game_the_way_real_arms_play_it(numbered, tmp_path, monkeypatch):
+    """The command for the real arms, whole, on numbered pretend ones: no move is refused because of another arm, and by what each arm
+    said on its way none came nearer to another than the check allows."""
+    from edwin_real import others
+    from edwin_real.place import nominal
+
+    marks(tmp_path, *G.ARMS)
+    real = move.RealTable.do_move
+
+    def there_is_a_cube(self, arm, piece, *a, **kw):
+        numbered[arm].block = self.blocks[piece].side
+        return real(self, arm, piece, *a, **kw)
+
+    monkeypatch.setattr(move.RealTable, "do_move", there_is_a_cube)
+    out = run.main(ASK + ["--out", str(tmp_path), "--real-arms", "--go", "--arm-speed", "4"])
+    r = records(tmp_path / "t" / "games" / "random" / "000000.jsonl")
+    turns = [x for x in r if x["type"] == "turn" and x["result"] == "moved"]
+    assert out["games_played"] == 1 and r[-1]["status"] == "done" and len(turns) >= 5
+    assert r[-1]["table"] == {"agrees": True, "differences": {}, "arms_home": True}
+    assert [t["reason"] for x in turns for t in x["sim"]["tries"]] == ["done"] * len(turns)
+    pair, home, near = others.Pair(True), move.table_home(), {}
+    for n in G.ARMS:
+        log, = (tmp_path / "t" / "arms").glob(f"*-game-arm{n}.jsonl")
+        o = others.Others({k: others.Seen(home, 1.0, [("", nominal(k).pos, nominal(k).yaw)]) for k in G.ARMS if k != n},
+                          (nominal(n).pos, nominal(n).yaw), pair)
+        at = [x for x in records(log) if x["what"] == "at"][::3]
+        near[n] = min([d for x in at for d, _ in o.nearest(x["q"], x["grip"]).values()], default=9.0)
+    print("moves:", len(turns), " nearest to another arm (mm):", {n: round(1000 * d) for n, d in near.items()})
+    assert min(near.values()) > others.KEEP_MARKS
+
+
 def test_a_missed_cube_is_tried_again(mirror):
     mv, want = first(mirror)
     r = mirror.play(1, mv.piece, mv.to, want, retries=1, fail_tries=1)

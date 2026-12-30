@@ -110,6 +110,8 @@ class StandIn:
         self.driven = False                      # somebody drives it by hand: an Xbox pad, its web page
         self.left = -np.inf                      # when the last program left it
         self.jumpy = 1.0                         # every third speed reading is this many times the truth
+        self.table = None                        # m: a table this high in its base's frame holds its closed fingertips up
+        self.sag = None                          # f() -> deg a joint: how far from the end of a path it comes to rest
         self._reads = 0
         self._cut = False
         self._owner = None
@@ -188,11 +190,14 @@ class StandIn:
             new = np.array([np.interp(el, t, a[:, j]) for j in range(6)])
             if self.drift:
                 new[1] += self.drift * el
+            new = self._held_up(new)
             self.dq = (new - self.q) / max(dt, 1e-6)
             self.q = new
             self.path = (t, a, el)
             if el >= t[-1]:
                 self.path, self.dq = None, np.zeros(6)
+                if self.sag is not None:
+                    self.q = self._held_up(self.q + self.sag())
                 self._tell("END")
         elif self.slowing:
             v = float(np.abs(self.dq).max())
@@ -206,6 +211,13 @@ class StandIn:
             step = np.clip(d, -GRIP_SPEED * dt, GRIP_SPEED * dt)
             stop = model.grip_for(self.block) if self.block else 1.0
             self.grip = float(min(self.grip + step, stop) if step > 0 else self.grip + step)
+
+    def _held_up(self, q):
+        """``q``, or where it is already if that would push the fingertips into the table."""
+        if self.table is None:
+            return q
+        was, will = (model.hand_point(x * DEG, (0.0, 0.0, model.TIP_CLOSED))[2] for x in (self.q, q))
+        return self.q if will < min(was, self.table) else q
 
     def _halt(self, now: bool):
         moving = self.path is not None

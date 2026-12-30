@@ -22,6 +22,7 @@ cd ~/edwin-coord
 ./edwin --seat 1 --go home --table     # to where the arms of a game wait. 'grip close' first: open fingers don't fit there
 ./edwin --seat 1 --go retract          # folds it: the pose to switch it off from, it has no brakes
 ./edwin --seat 1 --go holder           # turns its hand so that the side its camera goes on faces up
+./edwin --seat 1 --go touch            # where it stands: it goes over the sheet's four marks, the keyboard's arrows do the rest
 ./edwin --go match         # which camera is on which arm? Each hand opens its fingers in turn, and the cameras get their seats
 ./edwin pages              # each arm's own web page at its own address: they all have the same one by USB
 ./edwin old <command>      # the same with Kinova's older API
@@ -51,15 +52,17 @@ python -m edwin_real --seat 1 read                # Linux, several arms: the one
 python -m edwin_real --seat 1 home                # checks, says what it would do, sends nothing
 python -m edwin_real --seat 1 --go home           # moves
 ```
-In the order they are used at an arm: `read`, `joint 6 5`, `home`, `grip open`, `grip close`, `zone on`, `over`, `mark 1` to
-`mark 4`, `zone off`, `hover C2`, `move --height 150 --empty`, `move --empty`, `move`. Also `stop` (from another
-terminal), `clear`, `retract`, `home --table`, `joints x 20 90 x x x` (six angles, x stays), `holder`, `replay <file>`.
+In the order they are used at an arm: `read`, `joint 6 5`, `home`, `grip open`, `grip close`, `touch`, `hover C2`,
+`move --height 150 --empty`, `move --empty`, `move`. With the Xbox pad instead of `touch`: `zone on`, `over`, `mark 1` to `mark 4`,
+`zone off`. Also `stop` (from another terminal), `clear`, `retract`, `home --table`, `joints x 20 90 x x x` (six angles, x stays),
+`holder`, `replay <file>`.
 `python -m edwin_real <command> --help` for each.
 
 **Several arms around one table:** before one moves, the others are read, and its path is refused if it comes within 6 to 10 cm
 of where one of them is; an arm that doesn't answer is taken where it was last seen. For that it must know where they stand: by
 their marks, or before those by `table.json` in the home folder, `{"arms": {"1": [x mm, y mm, facing deg], ...}}`, the
-table's middle at 0, 0. Without either, each is tried at every place the sim has. **Whoever moves an arm changes that file.**
+sheet's middle at 0, 0 and its axes. Without either, an arm is tried at every place the sim has. **Whoever moves an arm changes that
+file:** marks more than 10 cm or 15 degrees from what it says are from before the arm was moved, and don't count any more.
 `--alone` leaves the check out. The camera counts only as designed (`edwin_sim/gen3lite_camera.json`): one put on the other side
 of the hand isn't seen, and the wrist crushes it when it folds.
 
@@ -126,13 +129,18 @@ Kinova's protection zones only work when the arm is driven in straight lines (th
 joint paths used here. `zone on` is for the pad; for our own paths `guards.py` checks the table.
 
 ## Where the arm is
-`python -m edwin_real.sheet <folder>` writes the marks sheet (Letter and A4), to print at 100 %. The closed fingertips touch
-its four marks, driven there with the Xbox pad; three give the base's place and turn, the fourth checks them (4 mm).
+`python -m edwin_real.sheet <folder>` writes the marks sheet (Letter and A4), to print at 100 %. It lies once, in the middle, for
+all the arms. The closed fingertips touch its four marks; three give the base's place and turn, the fourth checks them (4 mm).
+- **`touch`** goes over each mark by itself; the arrow keys bring the fingertips onto it, `T` lets them down until they feel the
+  paper, Enter says they're there. From another PC: `ssh -t franka2 'cd edwin-coord && ./edwin --seat 1 --go touch'`. Tried on
+  pretend arms only.
+- With the Xbox pad: `over`, then `mark 1` to `mark 4`.
+
 `python -m edwin_real.place` says how good that is with 1 mm of noise on every reading.
 
 ## Files
 `driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it · `way.py` a pose between · `paths.py`
-joint-path files and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `pages.py` the arms' web pages · `place.py`, `sheet.py` the marks · `move.py` the move · `standin.py` the stand-in ·
+joint-path files and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `pages.py` the arms' web pages · `place.py`, `sheet.py`, `touch.py` the marks · `move.py` the move · `standin.py` the stand-in ·
 `draw.py` a move in pictures · `game.py` a game on four arms · `usb.py` one plug per arm · `seats.py` who sits where ·
 `doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
 arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `whose.py` which camera is on which arm · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).

@@ -569,7 +569,8 @@ class Arm:
             off = float(np.abs(s.q - goal).max())
             still_since = (still_since or time.time()) if s.still else None
             rest = time.time() - still_since if still_since else 0.0
-            if off < AT_GOAL and still_since and (ended or rest > 0.5):
+            if off < AT_GOAL and still_since and (ended or (rest > 0.5 and el > fine.seconds + FIRST[1])):      # (a move of a
+                #                                      fraction of a degree is "there" before it starts)
                 rep.took_s, rep.end_off_deg = el, off / DEG
                 return
             if moved and rest > 2.0:

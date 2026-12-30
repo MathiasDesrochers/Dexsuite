@@ -533,3 +533,10 @@ def test_the_serial_number_is_the_bases(arm_on):
     """The first real arm calls itself L31-...-P000000: four arms would have had one name."""
     with arm_on(serial="WO1-0") as (s, arm):
         assert arm.serial == "WO1-0" and arm.kin.startswith("L31-")
+
+
+def test_a_very_small_move_is_waited_for(arm_on):
+    """A third of a degree: the arm is "there" before it starts, and still."""
+    with arm_on(q=M.HOME, rate=1) as (s, arm):
+        r = arm.joint(6, 0.33)
+        assert abs(np.radians(s.q)[5] - M.HOME[5]) == pytest.approx(0.33 * DEG, abs=0.02 * DEG) and r.took_s >= r.planned_s

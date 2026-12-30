@@ -245,8 +245,8 @@ def test_the_real_arms_are_picked_in_open_table_with_their_pictures(tmp_path, mo
         def close(self):
             asked.append("closed")
 
-    def opener(real, go, out, cameras="", film=False):
-        asked.append((real, go, cameras, film))
+    def opener(real, go, out, cameras="", film=False, speed=1.0):
+        asked.append((real, go, cameras, film, speed))
         return lambda game, album: asked.append((game.scene, game.view_kind, type(album).__name__)) or Table(album)
 
     monkeypatch.setitem(sys.modules, "edwin_real", types.ModuleType("edwin_real"))
@@ -257,7 +257,7 @@ def test_the_real_arms_are_picked_in_open_table_with_their_pictures(tmp_path, mo
         names = ["--conditions", "own"] if "seer" in config else []
         R.main(["--config", os.path.join(here, config + ".yaml"), "--games", "1", "--backend", "real", "--out", str(tmp_path), "--run-id",
                 config, *names])
-        assert asked == [(False, False, "", False), ("tictactoe", kind, album), "closed"]
+        assert asked == [(False, False, "", False, 1.0), ("tictactoe", kind, album), "closed"]
 
 
 @pytest.mark.parametrize("kind", ["world_text", "own_text"])

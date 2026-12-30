@@ -73,11 +73,12 @@ def plan(planner, link, q, blocks: dict | None = None) -> tuple[Path, Path]:
     G = _sim()[0]
     planner.hold(None)
     planner.set_pieces(blocks or {})
+    planner.air = min(planner.airs)
     for g in np.linspace(G.GRIP_CLOSED, G.GRIP_OPEN, 6):
         hit = planner.hits(q, g)
         if hit:
             raise Refused(f"the fingers can't open at the look pose: {'; '.join(hit)}")
-    way, why = planner.connect(link.read().q, q, G.GRIP_CLOSED)
+    way, why = planner.way(link.read().q, q, G.GRIP_CLOSED)
     if way is None:
         raise Refused(f"no way to the look pose: {why}")
     way = np.asarray(way, float)

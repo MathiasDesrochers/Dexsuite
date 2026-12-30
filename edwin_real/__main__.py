@@ -29,6 +29,7 @@ from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import BadPath, load
 from edwin_real.seats import SeatError
+from edwin_real.touch import hand_over
 from edwin_real.webcam import CameraError
 
 DEG = model.DEG
@@ -142,6 +143,8 @@ def parser():
     c.add_argument("--height", type=float, default=120.0, help="mm between the fingertips and the table (default 120)")
     c = cmd("mark", "the closed fingertips are on this mark: read where that is. 1 starts again; the last one gives the place")
     c.add_argument("number", type=int, choices=(1, 2, 3, 4))
+    cmd("touch", "the four marks without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives "
+                 "its place")
     c = cmd("hover", "the closed fingertips over a mark or a spot: is the place right?")
     c.add_argument("over", help="1 to 4, C2 or C4")
     c.add_argument("--height", type=float, default=60.0, help="mm between the fingertips and the table (default 60)")
@@ -159,7 +162,7 @@ def parser():
     return p
 
 
-MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "hover", "move", "replay", "pose"}      # these look at the other arms
+MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "touch", "hover", "move", "replay", "pose"}      # these look at the other arms
 
 
 @contextlib.contextmanager
@@ -219,34 +222,13 @@ def the_place(a, needed: bool) -> pl.Place:
         p = pl.Place.load(path)
         if p.arm != a.arm:
             raise SystemExit(f"{path} is arm {p.arm}'s place, not arm {a.arm}'s")
-        print(f"{p} (marks of {p.when})")
-        return p
+        if pl.kept(a.arm, path):
+            print(f"{p} (marks of {p.when})")
+            return p
+        print(f"(the marks of {p.when} don't count any more: table.json says arm {a.arm} stands somewhere else)")
     if needed:
-        raise SystemExit("where the arm stands isn't known yet: do 'mark 1' to 'mark 4' first")
+        raise SystemExit("where the arm stands isn't known: do 'touch' first, or 'mark 1' to 'mark 4' with the pad")
     return pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000)
-
-
-def hand_over(arm, p: pl.Place, xy, height: float, speed: float, what: str):
-    """The closed fingertips ``height`` m over a point of the table, the hand straight down, its long side along x."""
-    from edwin_real import move
-
-    G, _, _ = move._sim()
-    planner = move.planner(p)
-    s = arm.read()
-    if s.grip < 0.95:
-        raise Refused("close the gripper first (grip close)")
-    at = np.array([xy[0], xy[1], height + model.TIP_CLOSED])
-    qs = [q for yaw in (0.0, np.pi) for q in planner.solutions(at, G.hand_down(yaw))]
-    qs.sort(key=lambda q: np.abs(q - s.q).max())
-    for q in qs:
-        path, _ = planner.connect(s.q, q, G.GRIP_CLOSED)
-        if path is None:
-            continue
-        from edwin_real.paths import Path
-
-        with move.near_the_table(arm, p, height):
-            return arm.follow(Path(np.arange(len(path)) * 1e-3, np.array(path), what, {"no_times": True}), speed, what)
-    raise Refused(f"{what}: no way there found from where the arm is; go Home first")
 
 
 def do_mark(arm, a):
@@ -277,6 +259,21 @@ def do_mark(arm, a):
     p.save(path)
     print(f"{p}\nthe check mark was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. "
           f"Kept in {path}\nNow lift the hand with the pad.")
+
+
+def do_touch(arm, a) -> int:
+    from edwin_real import touch
+    from edwin_real.move import table_home
+
+    arm._need_go("touching the marks")
+    with touch.Keyboard() as keys:
+        if arm.read().grip < 0.95:
+            arm.gripper(1.0)
+        way.go(arm, table_home(), a.speed, "to where the table's arms wait")
+        t = touch.Touch(arm, pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000), speed=a.speed)
+        p = touch.drive(t, keys, a.place or pl.default_path())
+        way.go(arm, table_home(), a.speed, "back to where the table's arms wait")
+    return 0 if p else 1
 
 
 def look_around(a) -> int:
@@ -452,6 +449,8 @@ def run(a) -> int:
             do_pose(arm, a)
         elif w == "mark":
             do_mark(arm, a)
+        elif w == "touch":
+            return do_touch(arm, a)
         elif w == "hover":
             from edwin_real import move, sheet
 

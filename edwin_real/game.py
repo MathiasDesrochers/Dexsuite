@@ -24,11 +24,11 @@ import json
 import os
 import time
 
-from edwin_real import guards, home_folder, look, move
+from edwin_real import guards, look, move
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import Caps
-from edwin_real.place import Place, nominal
+from edwin_real.place import Place, kept, nominal
 from edwin_real.webcam import CameraError
 
 ARMS = (1, 2, 3, 4)
@@ -136,21 +136,18 @@ class RealMirror:
         return links, pretend_places(), st
 
     def _real(self, logs):
-        from edwin_real import doctor, seats, usb
+        """The real ones, all connected: each one's guards know where the others are, their cameras counted even if this game
+        doesn't use them."""
+        from edwin_real import others
         from edwin_real.__main__ import login
 
-        word = login()
-        plug = doctor.gen3_serials(word)
-        links, places = {}, {}
+        links, places = self._st.enter_context(others.together(login(), go=True, logs=logs, name="game")), {}
         for a in ARMS:
-            serial, path = seats.serial_at("gen3_lite", a), os.path.join(home_folder(), f"place_{a}.json")
-            if serial not in plug:
+            if a not in links:
                 raise SystemExit(f"not started: the arm of seat {a} doesn't answer. Run ./edwin doctor")
-            if not os.path.exists(path):
-                raise SystemExit(f"not started: where arm {a} stands isn't known. Touch its marks first")
-            places[a], self.serials[a] = Place.load(path), serial
-            links[a] = self._st.enter_context(Arm(usb.ARM_IP, word, guards.make(camera=self.cams is not None), go=True, plug=plug[serial], expect=serial,
-                                                  log=os.path.join(logs, f"arm{a}.jsonl")))
+            places[a], self.serials[a] = kept(a), links[a].serial
+            if places[a] is None:
+                raise SystemExit(f"not started: where arm {a} stands isn't known. Touch its marks first: ./edwin --seat {a} --go touch")
         return links, places, {}
 
     # ---- what the game asks ------------------------------------------------------------------------------------------

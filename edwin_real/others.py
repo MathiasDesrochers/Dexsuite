@@ -23,7 +23,9 @@ import numpy as np
 from edwin_real import home_folder, model, shape
 
 DEG = model.DEG
-KEEP = 0.060            # m: a path comes no nearer than this to another arm: nobody measured where they stand
+KEEP_MARKS = 0.025      # m: a path comes no nearer than this to another arm, once the marks have said where both stand. An arm leaves its
+#                         path by 0.8 deg at most (1 cm at the hand), and the camera's cable sticks out
+KEEP = 0.060            # m: the same if nobody measured where they stand
 KEEP_TOLD = 0.100       # m: the same where somebody said where they stand: that's to a few cm, and there's no second guess
 KEEP_OFF = 0.100        # m: the same for one that doesn't answer
 SLACK = 0.003           # m: an arm that starts nearer than that may go away, or stay as near
@@ -171,6 +173,10 @@ class Others:
         self.refresh(self.links)
         return self._no([(q, x, "with its fingers there") for x in np.linspace(now, to, 5)])
 
+    def keeps(self) -> float:
+        """The most any of them is kept away (m)."""
+        return max([max(s.keep, KEEP_OFF if s.off else 0.0) for s in self.arms.values()], default=0.0)
+
     def refresh(self, links: dict):
         """Where they are now, for arms this program is connected to: {number: driver.Arm}."""
         from edwin_real.guards import Refused
@@ -235,36 +241,31 @@ def _sim_place(arm: int):
 
 
 def _measured(arm: int):
-    from edwin_real.place import Place
+    from edwin_real.place import kept
 
-    with suppress(OSError, ValueError, KeyError):
-        p = Place.load(os.path.join(home_folder(), f"place_{arm}.json"))
-        if p.measured:
-            return p.pos, p.yaw
-    return None
+    p = kept(arm)
+    return (p.pos, p.yaw) if p else None
 
 
 def standing(me: int, others) -> tuple[tuple, dict]:
-    """(this arm's place, {number: [(what to call it, position, yaw)]})."""
+    """(this arm's place, {number: [(what to call it, position, yaw)]}). By the marks, else as somebody said (``told``): both
+    count from the table's middle, and an arm whose marks are far from what was said has none (``place.kept``)."""
     from edwin_real.place import told
 
-    mine = _measured(me)
+    mine, said = _measured(me), told(me)
     side = {2: "on its left", 3: "opposite", 4: "on its right"}                      # seen from the sim's place 1
     out = {}
     for k in others:
-        its = _measured(k) if mine else None
+        its = (_measured(k) if mine or (said and told(k)) else None) or (told(k) if said else None)
         out[k] = [("", *its)] if its else None
-    if mine and all(out.values()):
-        return mine, out
-    if not mine and told(me) and all(told(k) for k in others):
-        return told(me), {k: [("", *told(k))] for k in others}
-    any_ = [(side[n], *_sim_place(n)) for n in (2, 3, 4)]
-    if mine:                                        # some have no marks yet: turn the sim's table so its place 1 is this arm's
-        p1, y1 = _sim_place(1)
-        c, s = math.cos(mine[1] - y1), math.sin(mine[1] - y1)
-        R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-        any_ = [(n, mine[0] + R @ (p - p1), y + mine[1] - y1) for n, p, y in any_]
-    return mine or _sim_place(1), {k: v or any_ for k, v in out.items()}
+    p1, y1 = _sim_place(1)
+    here = mine or said or (p1, y1)
+    if all(out.values()):
+        return here, out
+    c, s = math.cos(here[1] - y1), math.sin(here[1] - y1)       # nobody knows where one stands: at any place of the sim's table,
+    R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])          # turned so that its place 1 is this arm's
+    any_ = [(side[n], here[0] + R @ (p - p1), y + here[1] - y1) for n, p, y in ((n, *_sim_place(n)) for n in (2, 3, 4))]
+    return here, {k: v or any_ for k, v in out.items()}
 
 
 # ---- where they were last --------------------------------------------------------------------------------------------
@@ -348,7 +349,7 @@ def _as_they_are(me: int, serial: dict, got: dict, pair: Pair) -> Others:
     from edwin_real.place import told
 
     mine, where = standing(me, serial)
-    keep = KEEP if _measured(me) or not told(me) else KEEP_TOLD
+    keep = {n: KEEP_MARKS if _measured(me) and _measured(n) else KEEP_TOLD if told(me) else KEEP for n in serial}
     arms = {}
     for n, s in serial.items():
         r = got.get(n)
@@ -356,13 +357,13 @@ def _as_they_are(me: int, serial: dict, got: dict, pair: Pair) -> Others:
             if not r.still:
                 raise Refused(f"arm {n} is moving: one at a time")
             saw(s, r)
-            arms[n] = Seen(r.q, r.grip if np.isfinite(r.grip) else 0.0, where[n], keep)
+            arms[n] = Seen(r.q, r.grip if np.isfinite(r.grip) else 0.0, where[n], keep[n])
             continue
         old = last_seen().get(s)
         if old is None:
             raise Refused(f"arm {n} has a seat, doesn't answer and was never seen here: where it is isn't known. If nothing "
                           "of it is within reach, say so with --alone")
-        arms[n] = Seen(np.array(old["q_deg"]) * DEG, old["grip"], where[n], keep, True, old["when"])
+        arms[n] = Seen(np.array(old["q_deg"]) * DEG, old["grip"], where[n], keep[n], True, old["when"])
     return Others(arms, mine, pair)
 
 
