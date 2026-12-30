@@ -82,10 +82,6 @@ def condition(cfg: dict, name: str) -> dict:
             **({"pair": c["pair"], "swapped": "seats" in c} if "pair" in c else {})}
 
 
-NO_REAL_PICTURES = ("the real arms can't take pictures yet (nobody has written their cameras' side): with --backend real use a view "
-                    "in words (world_text, own_text)")
-
-
 class Ctx:
     def __init__(self, run_id, spender=None, client=None, log_mode="full"):
         self.run_id, self.spender, self.client, self.log_mode = run_id, spender, client, log_mode
@@ -96,7 +92,7 @@ class Ctx:
 def open_table(backend: str, game, seed: int, cond: dict, record: str | None = None, pictures: Album | None = None, real=None):
     """The one place that picks who makes the moves. None: nobody, a text game. Else a table with ``sim.SimMirror``'s
     calls: ``differences``, ``play``, ``home``, ``occupancy``, ``close``, and ``picture(game, arm, kind) -> path`` if the
-    LLMs decide from pictures (``pictures``: where to keep them). ``real``: f(game) -> the real arms' table
+    LLMs decide from pictures (``pictures``: where to keep them). ``real``: f(game, pictures) -> the real arms' table
     (``edwin_real.game.opener``)."""
     if backend == "text":
         return None
@@ -108,9 +104,8 @@ def open_table(backend: str, game, seed: int, cond: dict, record: str | None = N
                          fps=live["fps"], view=live["view"] or VIEW_FOR_SCENE.get(game.scene, "show"),
                          res=live["res"] if record else None, pictures=pictures, watch_touches=live["watch_touches"])
     if backend == "real":
-        if pictures is not None:
-            raise ValueError(NO_REAL_PICTURES)
-        return real(game)
+        game.view_kind = cond.get("view", {}).get("kind", "world_text")
+        return real(game, pictures)
     raise ValueError(f"backend {backend}: {' | '.join(BACKENDS)}")
 
 
@@ -437,6 +432,10 @@ def main(argv=None):
                     help="real: the real arms' own code, on pretend arms unless --real-arms (edwin_real/game.py)")
     ap.add_argument("--real-arms", action="store_true", help="real backend: the four real Gen3 lite of this PC. Needs --go")
     ap.add_argument("--go", action="store_true", help="real backend: somebody is next to the arms and said go")
+    ap.add_argument("--cameras", nargs="?", const="yes", default=None, metavar="http://...",
+                    help="real backend: the cameras are on the arms and over the table, also when no agent asks for a picture; "
+                         "with an address: ask the cameras' program there")
+    ap.add_argument("--film", action="store_true", help="real backend: every camera films the run, into <run>/film")
     ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/agents"))
     ap.add_argument("--budget-usd", type=float, default=0.0)
     ap.add_argument("--ledger-cap-usd", type=float, default=5.0, help="cap on the ledger's total (S2: $5)")
@@ -479,11 +478,9 @@ def main(argv=None):
     ctx.picture_dir = os.path.join(out_dir, "pictures")
     camera = None
     if a.backend == "real":
-        if any(wants_pictures(c) for c in conds.values()):
-            raise SystemExit(NO_REAL_PICTURES)
         from edwin_real.game import opener
 
-        ctx.real = opener(a.real_arms, a.go, out_dir)
+        ctx.real = opener(a.real_arms, a.go, out_dir, a.cameras or "", a.film)
     if any(wants_pictures(c) for c in conds.values()):
         if a.backend == "text":
             camera = ctx.pictures = FastPictures(ctx.picture_dir)

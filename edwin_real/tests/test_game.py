@@ -110,3 +110,106 @@ def test_a_fault_on_the_way_stops_the_game(mirror):
 
 def test_where_they_wait_is_inside_the_limits():
     assert (np.abs(move.table_home()) < M.LIMIT - 3 * M.DEG).all()
+
+
+# ---- with the cameras: every arm looks with its own before it plays ---------------------------------------------------
+SEER = os.path.join(HERE, "..", "..", "edwin_game", "configs", "play_tictactoe_seer.yaml")
+
+
+@pytest.fixture(scope="module")
+def looked(tmp_path_factory):
+    """One whole game: four pretend arms, five pretend cameras, free agents that decide from their own picture's colours."""
+    home, out = tmp_path_factory.mktemp("home"), tmp_path_factory.mktemp("out")
+    old = os.environ.get("EDWIN_REAL_HOME")
+    os.environ["EDWIN_REAL_HOME"] = str(home)
+    r = run.main(["--config", SEER, "--conditions", "own", "--games", "1", "--backend", "real", "--run-id", "t", "--out", str(out)])
+    os.environ.pop("EDWIN_REAL_HOME") if old is None else os.environ.update(EDWIN_REAL_HOME=old)
+    assert r["games_played"] == 1
+    return out / "t"
+
+
+def test_a_whole_game_from_the_cameras_pictures(looked):
+    """Check 4: picture, fingerprint, turn and arm agree on every turn, and each picture's light came after the arm's stop."""
+    from PIL import Image
+
+    from edwin_game.pictures import fingerprint
+    from edwin_real.pretendcam import read_code
+
+    r = records(looked / "games" / "own" / "000000.jsonl")
+    turns = [x for x in r if x["type"] == "turn"]
+    assert r[-1]["status"] == "done" and r[-1]["table"] == {"agrees": True, "differences": {}, "arms_home": True}
+    moved = [x for x in turns if x["result"] == "moved"]
+    assert len(moved) >= 5 and all(a["engine"] == "ok" for x in moved for a in x["attempts"]), "a seer read another board"
+    files = set()
+    for x in moved:
+        p = x["picture"]
+        assert (p["arm"], p["camera"], p["turn"], p["way"]) == (x["arm"], x["arm"], x["turn"], "pretend")
+        assert fingerprint(p["path"]) == p["sha256"] and p["path"] not in files
+        files.add(p["path"])
+        with Image.open(p["path"]) as im:
+            seat, t, turned = read_code(np.asarray(im))
+        assert seat == x["arm"] and turned == p["turned"]
+        assert p["asked"] >= p["stopped"] and p["began"] >= p["stopped"], "its light came before the arm stood still"
+        assert p["off_pose_deg"] < 0.5 and os.path.isfile(x["sim"]["wide_picture"])
+
+
+def test_the_pictures_pass_the_sims_own_check(looked):
+    from edwin_game.picturecheck import check_live, check_read
+
+    read, live = check_read([str(looked)]), check_live([str(looked)])
+    assert read["pictures"] >= 5 and read["wrong"] == 0, read["bad"]
+    assert live["n_bad"] == 0, live["bad"]
+
+
+def test_a_picture_from_before_the_stop_is_refused(mirror, tmp_path):
+    from edwin_game.pictures import Album, PictureError
+    from edwin_real.cameras import Shot
+    from edwin_real.webcam import CameraError
+
+    class Cams:
+        def __init__(self, seat, late):
+            self.seat, self.late = seat, late
+
+        def take(self, seat):
+            if self.late is None:
+                raise CameraError("camera 1: no picture in 20 s")
+            t = __import__("time").time()
+            return Shot(np.zeros((90, 160, 3), np.uint8), self.seat, t, t + self.late, {})
+
+    mirror.album = Album(str(tmp_path / "p"))
+    for cams, says in ((Cams(1, -5.0), "before the arm stood still"), (Cams(2, 0.1), "picture of camera 2"), (Cams(1, None), "no picture in")):
+        mirror.cams = cams
+        with pytest.raises(PictureError, match=says):
+            mirror.picture(mirror.game, 1, "own_picture")
+        assert mirror.home(), "the arm didn't come back"
+    mirror.cams = Cams(1, 0.1)
+    assert os.path.isfile(mirror.picture(mirror.game, 1, "own_picture"))
+    mirror.table.blocks[next(iter(mirror.table.blocks))].at = None
+    with pytest.raises(PictureError, match="isn't the game's board"):
+        mirror.picture(mirror.game, 1, "own_picture")
+
+
+def test_a_real_arm_looks_only_where_its_cable_was_watched(tmp_path, monkeypatch):
+    from edwin_real import look
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    assert look.cable_seen("A", "tictactoe") == ""
+    look.note_cable("A", "tictactoe", "tried")
+    look.note_cable("A", "connect4", "free")
+    assert (look.cable_seen("A", "tictactoe"), look.cable_seen("A", "connect4"), look.cable_seen("B", "connect4")) == ("tried", "free", "")
+
+
+def test_the_pose_command(tmp_path, monkeypatch, capsys):
+    from edwin_real import look
+    from edwin_real.__main__ import main
+    from edwin_real.place import nominal
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    G._marked(nominal(1)).save(str(tmp_path / "place.json"))
+    np.savez(tmp_path / "standin.npz", q=move.table_home(), grip=1.0)
+    assert main(["--go", "pose", "tictactoe"]) == 1 and "add --camera" in capsys.readouterr().out
+    assert main(["--camera", "pose", "tictactoe", "--cable-ok"]) == 1 and "do that first" in capsys.readouterr().out
+    assert main(["--camera", "--go", "pose", "nothing"]) == 1
+    assert main(["--camera", "--go", "pose", "tictactoe"]) == 0
+    assert look.cable_seen("STAND-IN", "tictactoe") == "tried"
+    assert main(["--camera", "pose", "tictactoe", "--cable-ok"]) == 0 and look.cable_seen("STAND-IN", "tictactoe") == "free"

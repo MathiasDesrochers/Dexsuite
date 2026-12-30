@@ -224,21 +224,40 @@ def test_the_list_gives_the_teammates_place_away_unless_it_holds_every_place(tmp
     assert follows["all"]["tried_taken"] > 0 and "tried_taken" not in follows["free"]
 
 
-def test_the_real_arms_are_picked_in_open_table_and_take_no_pictures(tmp_path, monkeypatch):
+def test_the_real_arms_are_picked_in_open_table_with_their_pictures(tmp_path, monkeypatch):
     import sys
     import types
 
     asked = []
-    fake = types.SimpleNamespace(opener=lambda real, go, out: asked.append((real, go)) or (lambda game: ("table of", game.scene)))
+
+    class Table:
+        def __init__(self, album):
+            self.album = album
+
+        def differences(self, expect):
+            return {"cube": ["C2", "nowhere"]}                      # stops the game before anything is played
+
+        home = occupancy = lambda self: None
+
+        def picture(self, *_):
+            pytest.fail("a picture was asked of a table that differs")
+
+        def close(self):
+            asked.append("closed")
+
+    def opener(real, go, out, cameras="", film=False):
+        asked.append((real, go, cameras, film))
+        return lambda game, album: asked.append((game.scene, game.view_kind, type(album).__name__)) or Table(album)
+
     monkeypatch.setitem(sys.modules, "edwin_real", types.ModuleType("edwin_real"))
-    monkeypatch.setitem(sys.modules, "edwin_real.game", fake)
-    g = make_game("tictactoe", GEN3, 0)
-    assert R.open_table("real", g, 0, {}, real=fake.opener(False, False, "")) == ("table of", g.scene)
-    here = os.path.join(os.path.dirname(R.__file__), "configs", "play_tictactoe_seer.yaml")
-    asked.clear()
-    with pytest.raises(SystemExit, match="can't take pictures yet"):
-        R.main(["--config", here, "--games", "1", "--backend", "real", "--out", str(tmp_path)])
-    assert not asked                                            # refused before any arm is opened
+    monkeypatch.setitem(sys.modules, "edwin_real.game", types.SimpleNamespace(opener=opener))
+    here = os.path.join(os.path.dirname(R.__file__), "configs")
+    for config, kind, album in (("play_tictactoe_seer", "own_picture", "Album"), ("gen3_tictactoe_scripted", "world_text", "NoneType")):
+        asked.clear()
+        names = ["--conditions", "own"] if "seer" in config else []
+        R.main(["--config", os.path.join(here, config + ".yaml"), "--games", "1", "--backend", "real", "--out", str(tmp_path), "--run-id",
+                config, *names])
+        assert asked == [(False, False, "", False), ("tictactoe", kind, album), "closed"]
 
 
 @pytest.mark.parametrize("kind", ["world_text", "own_text"])

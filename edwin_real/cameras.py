@@ -56,7 +56,6 @@ FILM_FLOOR = 18e9            # bytes of disk the films leave free
 LIGHT = {"exposure": 166, "gain": 64, "white_balance": 4600}        # the camera's own starting values: 1/60 s
 
 
-
 @dataclass
 class Shot:
     rgb: np.ndarray
@@ -85,7 +84,7 @@ def _work(conn, spec: dict):
 
             cam = Webcam(spec["dev"], size, fps, fourcc)
         conn.send(("on", cam.lock(spec["light"]) if spec.get("light") else {}))
-        asks, n, missing, last, gaps = [], 0, 0, None, deque(maxlen=31)
+        asks, n, missing, last, gaps = [], 0, 0, None, deque(maxlen=3)
         while True:
             while conn.poll(0):
                 m = conn.recv()
@@ -109,7 +108,8 @@ def _work(conn, spec: dict):
             n += 1
             if last is not None:
                 gap = f.t - last
-                usual = statistics.median(gaps) if len(gaps) == gaps.maxlen else 1 / fps
+                # a camera that sets its own light slows down in the dark: its pace is what it was just before
+                usual = 1 / fps if spec.get("light") or len(gaps) < gaps.maxlen else max(1 / fps, statistics.median(gaps))
                 if gap > 1.6 * usual:
                     missing += max(1, round(gap / usual) - 1)
                 gaps.append(gap)

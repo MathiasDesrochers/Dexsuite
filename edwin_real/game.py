@@ -1,13 +1,20 @@
 """A game's moves on the real arms: the ``real`` backend of ``edwin_game``, beside ``text`` and ``sim``.
 
     python -m edwin_game.run --config edwin_game/configs/gen3_tictactoe_scripted.yaml --games 1 --backend real
+    python -m edwin_game.run --config edwin_game/configs/play_tictactoe_seer.yaml --games 1 --backend real    # with pictures
     ... --backend real --real-arms --go        # the four real ones: only with somebody next to them
 
-Without ``--real-arms``: four pretend arms, the same code. With it, ``--go`` too, or it refuses. Each move goes through
-``move.RealTable``: one arm at a time, the three others read first (home, still, fingers closed, no fault).
+Without ``--real-arms``: four pretend arms and five pretend cameras, the same code. With it, ``--go`` too, or it refuses.
+Each move goes through ``move.RealTable``: one arm at a time, the three others read first (home, still, fingers closed, no
+fault).
 
-There is no camera on the table yet: where a piece is, is what the arm says it did. A move that went wrong half-way
-leaves its piece "somewhere": the game stops and says so.
+If the agents decide from pictures (or with ``--cameras``), the table has its cameras: before its turn an arm goes to its
+look pose, stops, and its own camera takes a picture whose light came after the stop; the wide camera gives the world
+picture, and one of the table after each move, for people. The cameras' own program is used if it's on
+(``python -m edwin_real cameras``); else they are opened here, for the whole run.
+
+Where a piece is, is what the arm says it did: no camera checks it yet. A move that went wrong half-way leaves its piece
+"somewhere": the game stops and says so.
 """
 
 from __future__ import annotations
@@ -17,20 +24,50 @@ import json
 import os
 import time
 
-from edwin_real import guards, home_folder, move
+from edwin_real import guards, home_folder, look, move
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.place import Place, nominal
+from edwin_real.webcam import CameraError
 
 ARMS = (1, 2, 3, 4)
 RATE = 20                       # how much faster than real time the pretend arms live
 
 
-def opener(real: bool, go: bool, out_dir: str):
-    """What ``edwin_game.run`` calls for each game. Refuses real arms without a go, before anything is connected."""
+def opener(real: bool, go: bool, out_dir: str, cameras: str = "", film: bool = False):
+    """What ``edwin_game.run`` calls for each game: f(game, album) -> the table. Refuses real arms without a go, before
+    anything is connected. ``cameras``: "" (only if a game asks for pictures), "yes", or the address of the cameras'
+    program. ``film``: every camera films the whole run, into ``<run>/film``."""
     if real and not go:
         raise SystemExit("real arms: not without --go, and only with somebody next to them")
-    return lambda game: RealMirror(game, real, out_dir)
+    kept: dict = {}
+
+    def table(game, album=None):
+        if (album or cameras or film) and "cams" not in kept:
+            kept["cams"] = open_cameras(not real, cameras)
+            if film:
+                kept["cams"].film(os.path.join(out_dir, "film"))
+        return RealMirror(game, real, out_dir, album, kept.get("cams"))
+
+    return table
+
+
+def open_cameras(pretend: bool, address: str = ""):
+    """The five cameras, on. Raises ``SystemExit`` with what to do."""
+    from edwin_real import cameras as C
+
+    try:
+        if address not in ("", "yes") or (not pretend and C.Remote().alive()):
+            cams = C.Remote(address if address not in ("", "yes") else f"http://127.0.0.1:{C.PORT}").start()
+        else:
+            cams = C.Cameras(pretend=pretend).start()
+        off = [f"camera {s}: {x['state']}" for s, x in cams.state().items() if x["state"] != "on" and not getattr(cams, "one", False)]
+    except CameraError as e:
+        raise SystemExit(f"not started: {e}") from None
+    if off:
+        cams.close()
+        raise SystemExit(f"not started: {'; '.join(off)}. Run ./edwin doctor")
+    return cams
 
 
 def pretend_places() -> dict:
@@ -46,12 +83,16 @@ def _marked(p: Place) -> Place:
 class RealMirror:
     """The same face as ``edwin_game.sim.SimMirror``."""
 
-    def __init__(self, game, real: bool, out_dir: str):
+    def __init__(self, game, real: bool, out_dir: str, album=None, cams=None):
+        """``album``: ``edwin_game.pictures.Album``, if the agents decide from pictures. ``cams``: the table's cameras; then
+        every arm has its camera on its hand, for the guards too."""
         t = game.board0.t
         odd = sorted({p.kind for p in t.pieces.values() if p.movable} - {"cube"})
         if odd:
             raise SystemExit(f"the real arms only take cubes so far, not a {odd[0]} ({game.scene})")
-        self.n_frames, self.rows = 0, []
+        self.game, self.album, self.cams, self.eyes = game, album, cams, None
+        self.wide = os.path.join(out_dir, "wide", *str(getattr(game, "tag", "game")).split("/"))
+        self.n_frames, self.rows, self.serials = 0, [], {}
         self._st = contextlib.ExitStack()
         logs = os.path.join(out_dir, "arms")
         os.makedirs(logs, exist_ok=True)
@@ -64,6 +105,17 @@ class RealMirror:
             if away:
                 raise SystemExit("not started: " + "; ".join(away) + ". Each arm first: ./edwin --seat N --go home --table, then "
                                  "grip close")
+            if album and real and str(getattr(game, "view_kind", "own_picture")).startswith("own"):
+                new = [a for a in game.active_arms if look.cable_seen(self.serials[a], game.scene) != "free"]
+                if new:
+                    raise SystemExit(f"not started: nobody has watched the camera's cable at this board's look pose on arm "
+                                     f"{', '.join(map(str, new))}. Each of them first: ./edwin --seat N --camera --go pose {game.scene}")
+            if self.pretend and cams is not None:
+                from edwin_real.pretendcam import Eyes
+
+                self.eyes = Eyes(self, cams)
+                self.eyes.once()
+                self.eyes.start()
         except BaseException:
             self.close()
             raise
@@ -71,12 +123,13 @@ class RealMirror:
     def _pretend(self, logs):
         from edwin_real.standin import StandIn
 
-        q, body = move.table_home(), guards.make().body
+        q, camera = move.table_home(), self.cams is not None
+        body = guards.make(camera=camera).body
         st = {a: self._st.enter_context(StandIn(q=q, rate=RATE, serial=f"PRETEND-{a}")) for a in ARMS}
         for s in st.values():
             s.grip = s._grip_to = 1.0
             s.leaves = True
-        links = {a: self._st.enter_context(Arm(s.ip, ("a", "b"), guards.Guards(body=body), go=True, port=s.port, say=lambda *_: None,
+        links = {a: self._st.enter_context(Arm(s.ip, ("a", "b"), guards.Guards(camera=camera, body=body), go=True, port=s.port, say=lambda *_: None,
                                                log=os.path.join(logs, f"arm{a}.jsonl"))) for a, s in st.items()}
         return links, pretend_places(), st
 
@@ -93,8 +146,8 @@ class RealMirror:
                 raise SystemExit(f"not started: the arm of seat {a} doesn't answer. Run ./edwin doctor")
             if not os.path.exists(path):
                 raise SystemExit(f"not started: where arm {a} stands isn't known. Touch its marks first")
-            places[a] = Place.load(path)
-            links[a] = self._st.enter_context(Arm(usb.ARM_IP, word, guards.make(), go=True, plug=plug[serial], expect=serial,
+            places[a], self.serials[a] = Place.load(path), serial
+            links[a] = self._st.enter_context(Arm(usb.ARM_IP, word, guards.make(camera=self.cams is not None), go=True, plug=plug[serial], expect=serial,
                                                   log=os.path.join(logs, f"arm{a}.jsonl")))
         return links, places, {}
 
@@ -124,9 +177,72 @@ class RealMirror:
                "error_m": None, "sim_s": tries[-1]["sim_s"], "ended": self.table.blocks[piece].at, "pos": None,
                "agrees": not diffs, "differences": diffs, "arms_home": self.home(), "tries": tries,
                "seen_by": "nobody: the arm's own account"}
+        if self.cams is not None:
+            out["wide_picture"] = self.look_from_above(f"turn_{self.game.turn:02d}_after")
         self.rows.append({k: out[k] for k in ("asked", "ok", "reason", "arms_home")})
         print(json.dumps(self.rows[-1]), flush=True)
         return out
+
+    def look_from_above(self, name: str) -> str:
+        """The wide camera's picture, for people and the log. If it can't be taken the game goes on: it says so."""
+        from PIL import Image
+
+        try:
+            shot = self.cams.take("table")
+        except CameraError as e:
+            return f"none: {e}"
+        os.makedirs(self.wide, exist_ok=True)
+        path, k = os.path.join(self.wide, f"{name}.jpg"), 1
+        while os.path.exists(path):
+            k += 1
+            path = os.path.join(self.wide, f"{name}_{k}.jpg")
+        Image.fromarray(shot.rgb).save(path, quality=88)
+        return path
+
+    # ---- the pictures the agents decide from -------------------------------------------------------------------------
+    def picture(self, game, arm: int, kind: str) -> str:
+        """The same call as ``SimMirror.picture``: the table checked against the game's board before and after. An own
+        picture: the arm goes to its look pose, stops, its own camera takes a frame that began after the stop, it goes
+        back. The world picture: the wide camera's, every arm at home."""
+        from edwin_game.pictures import PictureError, in_order
+
+        t0, want = time.time(), in_order(game.board)
+
+        def no(why, diffs=None):
+            e = PictureError(why)
+            e.differences = diffs or {}
+            return e
+
+        def check(when):
+            diffs = self.differences(want)
+            away = [w for w in map(self.table.away, self.table.links) if w]
+            if diffs or away:
+                raise no(f"{when} arm {arm}'s picture: " + ("the table isn't the game's board" if diffs else "; ".join(away)), diffs)
+
+        for s in self.pretend.values():                      # nothing between the pretend fingers
+            s.block = None
+        try:
+            check("before")
+            if kind == "world_picture":
+                shot, info = self.cams.take("table"), {"look_s": 0.0}
+                rgb = shot.rgb
+            elif kind == "own_picture":
+                rest = {k: move.solid(b, spots=self.table.spots) for k, b in self.table.blocks.items()}
+                shot, info = look.look(self.table.links[arm], self.table.planner(arm), self.table.places[arm], look.pose(game.scene, arm),
+                                       lambda: self.cams.take(arm), rest)
+                rgb = look.upright(shot.rgb, info["turned"])
+                if shot.began < info["stopped"]:
+                    raise no(f"arm {arm}'s picture began {info['stopped'] - shot.began:.2f} s before the arm stood still")
+            else:
+                raise no(f"no picture in view {kind}")
+            check("after")
+        except (ArmError, Refused, CameraError) as e:
+            raise no(f"arm {arm}'s picture: {type(e).__name__}: {e}", self.differences(want)) from e
+        if shot.seat != (arm if kind == "own_picture" else "table"):
+            raise no(f"arm {arm} got the picture of camera {shot.seat}")
+        path = self.album.save(rgb, game, arm, kind, way="pretend" if self.pretend else "real", **{**info, **shot.info})
+        self.album.info[path]["wall_s"] = round(time.time() - t0, 1)
+        return path
 
     def differences(self, expect: dict) -> dict:
         at = {k: b.at for k, b in self.table.blocks.items()}
@@ -142,4 +258,6 @@ class RealMirror:
         return {"on": {k: b.at for k, b in self.table.blocks.items()}, "columns": {}}
 
     def close(self):
+        if self.eyes:
+            self.eyes.stop()
         self._st.close()
