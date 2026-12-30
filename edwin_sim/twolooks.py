@@ -448,7 +448,7 @@ def _moves(job):
             row = {"player": owner, "arm": arm, "from": s, "to": b, "s": mv and round(mv.seconds, 1), "why": why[:240]}
             if mv:                             # the planner's yes, measured again: the least air to the two folded arms
                 least = (0.05, "nothing near")
-                for tr, g in ((mv.go, grasp.g_open), (mv.carry, grasp.g_hold), (mv.ret, grasp.g_open)):
+                for tr, g in ((mv.to_piece, grasp.g_open), (mv.carry, grasp.g_hold), (mv.back, grasp.g_open)):
                     last = None
                     for q in tr.q:
                         if last is None or np.max(np.abs(q - last)) > 0.08:
