@@ -101,7 +101,7 @@ def look(link, planner, place, q, shoot, blocks: dict | None = None, speed: floa
             raise Refused("close the gripper first: the way there is checked with the fingers closed")
         fine, _ = link.prepare(there, speed, s.q, CLOSED)
         fine2, _ = link.prepare(back, speed, fine.q[-1], CLOSED)
-        out = {"planned_s": round(fine.seconds + fine2.seconds, 1), "lowest_mm": round(1000 * low, 1)}
+        out = {"planned_s": round(fine.seconds + fine2.seconds, 1), "lowest_mm": round(float(1000 * low), 1)}
         if not link.go:
             return None, dict(out, reason="checked, NOT sent (no --go)")
         link.follow(there, speed)
@@ -131,7 +131,7 @@ def stands_still(link) -> dict:
         if time.monotonic() > end:
             raise Refused("the arm doesn't stand still at its look pose")
         time.sleep(0.05)
-    return {"stopped": time.time()}
+    return {"stopped": round(time.time(), 3)}               # to the ms, as the pictures' own times
 
 
 def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:
