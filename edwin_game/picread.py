@@ -21,6 +21,8 @@ import math
 
 import numpy as np
 
+from edwin_game import players
+
 # The share of the outline in one colour that makes a piece. Set on practice boards (seeds 5000+, never used by the
 # checks): a piece always covered 100 % of it; an empty place 0 % on the grids, 63 % at most in the rack (20 boards,
 # seeds 5000-5019, after S5c's Connect Four fix).
@@ -49,6 +51,17 @@ def _look_in_base(robot: str, scene: str, arm: int = 1) -> tuple:
     return tuple(map(tuple, T @ camera_on_gripper()["T"]))
 
 
+@functools.lru_cache(maxsize=None)
+def _shared_look_in_base(scene: str, side: str) -> tuple:
+    from edwin_sim.gen3lite import IK
+    from edwin_sim.gen3lite_camera import camera_on_gripper
+
+    p, R = IK().fk(np.asarray(players.look_q(scene, side)))
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, p
+    return tuple(map(tuple, T @ camera_on_gripper()["T"]))
+
+
 def camera(t, scene: str, arm: int, kind: str) -> tuple:
     """(pose (4, 4), vertical field of view in degrees) of the camera behind a picture."""
     from edwin_sim import armview as V
@@ -57,11 +70,12 @@ def camera(t, scene: str, arm: int, kind: str) -> tuple:
         T = np.eye(4)
         T[2, 3] = V.WORLD_UP
         return T, 2 * math.degrees(math.atan(1.12 * V.table_size(t) / 2 / V.WORLD_UP))
-    pos, yaw = t.L.arm_base_pose(arm)
+    side = players.look_of(arm, t.config)            # arms: 3: the shared arm, turned for this player
+    pos, yaw = t.L.arm_base_pose(players.arm_of(arm, t.config))
     B = np.eye(4)
     B[:2, :2], B[:3, 3] = [[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]], pos
     try:
-        base_T = _look_in_base(t.robot, scene, arm)
+        base_T = _shared_look_in_base(scene, side) if side else _look_in_base(t.robot, scene, arm)
     except TypeError:
         base_T = _look_in_base(t.robot, scene)
     T = B @ np.array(base_T)

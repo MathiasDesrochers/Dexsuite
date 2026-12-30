@@ -22,6 +22,8 @@
       history: all | none                         the list of past moves (the board always shows what's visible);
                                                   default all, and none with a picture, which it would give away
 
+      calls_them: arm | player                   how the prompt calls the ones around the table (``players.py``). Default:
+                                                 arm; player with ``arms: 3``, where two players share an arm
       legal: free | all                          what the list of moves holds. free (default): the arm's legal moves, so
                                                  a place already taken is missing from it, and the board can be read off
                                                  the list without looking. all: every place of the game the arm could
@@ -52,13 +54,14 @@ import json
 import random
 import re
 
-from edwin_game import own_text
+from edwin_game import own_text, players
 from edwin_game.games.base import Move
 
 KINDS = ("world_text", "own_text", "world_picture", "own_picture")
 VIEW_DEFAULTS = {"hide": "none", "order": "shuffled", "history": None, "plan_order": None,
                  "legal": "free", "board": "seen", "blind": None, "tool_text": None, "system": None,
-                 "kind": "world_text", "own_words": None, "arm_numbers": False, "picture": None}
+                 "kind": "world_text", "own_words": None, "arm_numbers": False, "picture": None,
+                 "calls_them": None}
 WORLD_PICTURE = ("Board: the picture shows the table from straight above: arm 1 is at the bottom, arm 2 on the left, arm 3 "
                  "at the top, arm 4 on the right. {colours}")
 BLIND_DEFAULTS = {
@@ -123,6 +126,13 @@ def check_kind(s: dict) -> tuple[bool, bool]:
 def build_view(game, arm: int, settings: dict | None = None, picture: str | None = None) -> dict:
     s = dict(VIEW_DEFAULTS, **(settings or {}))
     own, pic = check_kind(s)
+    calls = players.calls_them(s, game.settings)
+    if calls == "player":
+        if s["tool_text"] == "sim":
+            raise ValueError("view.tool_text: the sim's own text speaks of arms, so not with calls_them: player")
+        s["tool_text"] = "neutral"
+        if own:                 # the player words are own_words like any other, under the config's
+            s["own_words"] = {**players.own_words(game, arm, s["arm_numbers"]), **(s["own_words"] or {})}
     teller = own_text.Teller(game, arm, s["own_words"], s["arm_numbers"]) if own else None
     blind = blind_settings(s)
     tool_text = s["tool_text"] or ("neutral" if blind or own else "sim")
@@ -207,11 +217,19 @@ def build_view(game, arm: int, settings: dict | None = None, picture: str | None
         view["plans"] = [{"label": f"shape {k + 1}", "cells": plans[i]} for k, i in enumerate(plan_order)]
         view["_meta"]["plan_label_to_index"] = {f"shape {k + 1}": i for k, i in enumerate(plan_order)}
         view["secret_plan"] = None if secret is None else f"shape {plan_order.index(secret) + 1}"
+    if calls == "player":
+        view.update(calls_them=calls, players=len(game.active_arms))
+        if not own:
+            view.update(rules=players.in_players(view["rules"]), board=players.rename(view["board"]),
+                        board_text=view["board_text"] and players.in_players(view["board_text"]))
     if own:
         view.update(own_words=s["own_words"], arm_numbers=s["arm_numbers"])
         return teller.tell(view, board, plans, plan_order)
     if pic:
         view["picture_text"] = WORLD_PICTURE.format(colours=world_colours(game))
+        if calls == "player":
+            view["picture_text"] = players.WORLD_PICTURE.format(
+                where=players.WORLD_WHERE["rack" if game.board.cols else "grid"], colours=players.in_players(world_colours(game)))
     return view
 
 
@@ -241,6 +259,8 @@ def refusal_for(game, view: dict, reason: str, piece, to) -> str:
     taken place is just taken: whose piece is there is for the board to say."""
     if is_own(view):
         return _teller(game, view).refusal(reason, piece, to, plain=view["legal"] == "all")
+    if view.get("calls_them") == "player":
+        reason = players.in_players(reason)
     return re.sub(r" is occupied by \S+$", " is taken", reason) if view["legal"] == "all" else reason
 
 
@@ -261,6 +281,11 @@ def render_text(view: dict) -> str:
     """The view as the user message of a prompt (no real name from ``_meta``)."""
     if is_own(view):
         return own_text.message_text(view)
+    text = _shared_text(view)
+    return players.in_players(text) if view.get("calls_them") == "player" else text
+
+
+def _shared_text(view: dict) -> str:
     blind = view.get("blind")
     turn = "" if blind and not blind["show_turn"] else f"Turn {view['turn']}. "
     out = [f"{turn}You are arm {view['arm']}"

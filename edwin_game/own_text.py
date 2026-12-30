@@ -170,8 +170,9 @@ class Teller:
             lines += [t["team_build_only"]] if s["only_plan_cells"] else []
             return "\n".join(lines + ([t["team_build_blocked"]] if g.blocked else []))
         team = g.team_of(self.arm)
-        both = {"yours": _and(mine(g.teams[team])), "theirs": _and(mine([a for k, v in g.teams.items() if k != team
-                                                                        for a in v])),
+        theirs = mine([a for k, v in g.teams.items() if k != team for a in v])
+        both = {"yours": _and(mine(g.teams[team])),
+                "theirs": self.bk.w["both_opponents"] if len(theirs) == 2 and len(set(theirs)) == 1 else _and(theirs),
                 "order": ", ".join(self.who(a) for a in g.order), "k": g.k}
         if g.name == "tictactoe":
             return "\n".join([t["tictactoe"].format(n=g.n, **both)] + ([t["tictactoe_blocked"]] if g.blocked else []))
@@ -273,7 +274,7 @@ def system_text(view: dict, robot: str, custom: str | None = None) -> str:
     if view["past_untold"] and not custom:
         template = without_past(template)
     return template.format(
-        arm=number, arm_is=f"arm {number}, " if number else "", robot=robot, rules=view["rules"],
+        arm=number, arm_is=f"{view.get('calls_them', 'arm')} {number}, " if number else "", robot=robot, rules=view["rules"],
         each_side=t["each_side"] + " " if t["each_side"] else "", piece=blind["piece_name"] if blind else "",
         refusal_rule=blind[f"{blind['refusal']}_rule"] if blind else "")
 

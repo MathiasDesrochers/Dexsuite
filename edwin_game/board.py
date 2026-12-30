@@ -15,6 +15,7 @@ import re
 
 import numpy as np
 
+from edwin_game import players
 from edwin_sim import scenes
 from edwin_sim.scene import Table
 
@@ -73,6 +74,42 @@ class StandInTable(Table):
     def moved(self):
         self._pp.clear()
 
+    def can_reach(self, arm, place_id):
+        """The sim's answer for the arm this player plays with. The reach table knows no waiting place of the shared arm."""
+        pl = self.places[place_id]
+        if pl.kind == "slot" and players.shared(self.config) and players.look_of(pl.owner, self.config):
+            return bool(self.L.place_reach_ok(players.arm_of(arm, self.config), pl.xy))
+        return Table.can_reach(self, players.arm_of(arm, self.config), place_id)
+
+
+def _seat_players(t: StandInTable):
+    """``arms: 3``: the pieces of the players who share an arm, on their own waiting places (``three_arms.json``). Nothing to
+    do if the sim's builder has put them there."""
+    want = {f"s{p}_{k + 1}": (p, xy) for p, places in players.waiting(t.name).items() for k, xy in enumerate(places)}
+    have = {i: pl for i, pl in t.places.items() if pl.kind == "slot" and players.look_of(pl.owner, t.config)}
+    if set(have) == set(want) and all(np.allclose(have[i].xy, xy) for i, (_, xy) in want.items()):
+        return
+    old = {p: [i for i, pc in t.pieces.items() if pc.owner == p and pc.movable] for p in players.waiting(t.name)}
+    extra = {p: next(have[i].extra for i in have if have[i].owner == p) for p in old}
+    for i in have:
+        del t.places[i]
+    for i, (p, xy) in want.items():
+        t.places[i] = scenes.so101_place(i, "slot", xy, owner=p, extra=extra[p])
+    count = {}
+    pieces = dict(t.pieces)
+    t.pieces.clear()
+    for i, pc in pieces.items():                    # the ids again, without holes: O1, O2... over both players
+        if pc.owner in old:
+            k = old[pc.owner].index(i)
+            if k >= len(players.waiting(t.name)[pc.owner]):
+                continue
+            pc.pos = np.r_[want[f"s{pc.owner}_{k + 1}"][1], pc.pos[2]]
+        if pc.movable:
+            name = i.rstrip("0123456789")
+            count[name] = count.get(name, 0) + 1
+            pc.id = i = f"{name}{count[name]}"
+        t.pieces[i] = pc
+
 
 @functools.lru_cache(maxsize=256)
 def _stand_in(scene: str, config_json: str) -> StandInTable:
@@ -82,6 +119,8 @@ def _stand_in(scene: str, config_json: str) -> StandInTable:
     t = StandInTable(scene, config)
     builder = getattr(scenes, "build_" + scenes.BUILDERS[scene])
     builder(t, _Anything(), _Anything(), **config)
+    if players.shared(config):
+        _seat_players(t)
     t._load_reach()
     t.initial_on = {pid: Table.piece_place(t, pid) for pid, p in t.pieces.items() if p.movable}
     t.initial_pos = {pid: p.pos.copy() for pid, p in t.pieces.items()}
