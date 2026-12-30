@@ -1,0 +1,307 @@
+{
+ "what": "The table with three arms (arms: 3 in a scene's config or a game's settings): four players, arm 2 is shared by players 2 and 4. Metres and radians, world frame: arm 1 at -y, arm 2 at -x, arm 3 at +y, nobody at +x. Read it through edwin_sim/three_arms.py.",
+ "arms": [
+  1,
+  2,
+  3
+ ],
+ "players": {
+  "1": {
+   "arm": 1
+  },
+  "2": {
+   "arm": 2,
+   "look": "right",
+   "sees_as": 1
+  },
+  "3": {
+   "arm": 3
+  },
+  "4": {
+   "arm": 2,
+   "look": "left",
+   "sees_as": 3
+  }
+ },
+ "players_note": "look: which way the shared arm turns before it takes this player's picture. sees_as: the seat whose picture this one looks like (turned right, its camera stands on arm 1's side and sees the board as arm 1 does; turned left, as arm 3 does).",
+ "boards": {
+  "tictactoe": {
+   "looks": {
+    "right": {
+     "q_rad": [
+      -0.1798,
+      -0.3403,
+      1.2898,
+      -1.4504,
+      -1.5359,
+      -0.1868
+     ],
+     "board_share": 0.429,
+     "from_centre_mm": 160,
+     "up_mm": 340,
+     "steep_deg": 64.8,
+     "air_to_folded_arms_mm": 120
+    },
+    "left": {
+     "q_rad": [
+      0.2391,
+      -0.3526,
+      1.2723,
+      1.4521,
+      1.5464,
+      0.2443
+     ],
+     "board_share": 0.429,
+     "from_centre_mm": 160,
+     "up_mm": 340,
+     "steep_deg": 64.8,
+     "air_to_folded_arms_mm": 119
+    }
+   },
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.21
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ]
+    ]
+   },
+   "state": "start: found on paper by the overview, 29 Dec, not checked in the sim"
+  },
+  "tictactoe4": {
+   "looks": {
+    "right": {
+     "q_rad": [
+      -0.4625,
+      -0.5428,
+      0.939,
+      -1.3003,
+      -1.789,
+      -0.4206
+     ],
+     "board_share": 0.423,
+     "from_centre_mm": 240,
+     "up_mm": 340,
+     "steep_deg": 54.8,
+     "air_to_folded_arms_mm": 15
+    },
+    "left": {
+     "q_rad": [
+      0.3491,
+      -0.4241,
+      0.9634,
+      1.4539,
+      1.7942,
+      0.3246
+     ],
+     "board_share": 0.399,
+     "from_centre_mm": 200,
+     "up_mm": 390,
+     "steep_deg": 62.9,
+     "air_to_folded_arms_mm": 59
+    }
+   },
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.21
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ]
+    ]
+   },
+   "state": "start: found on paper by the overview, 29 Dec, not checked in the sim"
+  },
+  "shape": {
+   "looks": {
+    "right": {
+     "q_rad": [
+      -0.4294,
+      -0.5358,
+      0.7627,
+      -1.3683,
+      -1.9234,
+      -0.3665
+     ],
+     "board_share": 0.398,
+     "from_centre_mm": 240,
+     "up_mm": 390,
+     "steep_deg": 58.4,
+     "air_to_folded_arms_mm": 24
+    },
+    "left": {
+     "q_rad": [
+      0.4817,
+      -0.5498,
+      0.7418,
+      1.3718,
+      1.9408,
+      0.4171
+     ],
+     "board_share": 0.398,
+     "from_centre_mm": 240,
+     "up_mm": 390,
+     "steep_deg": 58.4,
+     "air_to_folded_arms_mm": 24
+    }
+   },
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.21
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ]
+    ]
+   },
+   "state": "start: found on paper by the overview, 29 Dec, not checked in the sim",
+   "note": "only players 1 and 3 play this game: the shared arm isn't needed, its looks are here in case"
+  },
+  "connect4": {
+   "looks": null,
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.21
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ]
+    ]
+   },
+   "state": "open: no look searched yet; 6 discs a player are wanted, the places are too few"
+  }
+ }
+}
