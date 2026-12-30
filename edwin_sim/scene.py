@@ -105,8 +105,9 @@ class Table:
         names = t.world.names
         e = sc.add_entity(gs.morphs.Plane(pos=(0.0, 0.0, -0.75)), surface=gs.surfaces.Default(color=L.LOOK["floor"]))
         names[e.idx] = "floor"
-        e = sc.add_entity(gs.morphs.Box(size=(L.TABLE_SIZE, L.TABLE_SIZE, L.TABLE_THICK), pos=(0, 0, -L.TABLE_THICK / 2),
-                                        fixed=True), surface=gs.surfaces.Default(color=(0.86, 0.84, 0.80)))
+        size, at, turned = getattr(L, "TABLE_BOX", None) or ((L.TABLE_SIZE, L.TABLE_SIZE), (0, 0), {})
+        e = sc.add_entity(gs.morphs.Box(size=(*size, L.TABLE_THICK), pos=(*at, -L.TABLE_THICK / 2),
+                                        fixed=True, **turned), surface=gs.surfaces.Default(color=(0.86, 0.84, 0.80)))
         names[e.idx] = "table"
         # the floor plane sits under the table's underside
         for a in L.ARM_DIRS if so else ():
@@ -127,6 +128,17 @@ class Table:
 
                 ents[a] = add_arm(gs, sc, bp, by, riser_color(name, config, t.teams, a))
             names[ents[a].idx] = f"arm {a}"
+        still = []                                           # the arm that is broken, on the table as it was built
+        for k, (bp, by, q, _) in (three_arms.still(three_arms.table_of(config)) if t.three else {}).items():
+            from edwin_sim.gen3lite_arm import add_arm
+
+            still.append((add_arm(gs, sc, bp, by, (0.45, 0.45, 0.45)), q))
+            names[still[-1][0].idx] = k
+        if t.three and three_arms.table_of(config):          # the plates they stand on
+            for bp in [L.arm_base_pose(a)[0] for a in L.ARM_DIRS] + [v[0] for v in three_arms.still(three_arms.table_of(config)).values()]:
+                e = sc.add_entity(gs.morphs.Cylinder(radius=0.05, height=float(bp[2]) - 0.001, pos=(bp[0], bp[1], bp[2] / 2), fixed=True,
+                                                     collision=False), surface=gs.surfaces.Default(color=(0.08, 0.08, 0.09)))
+                names[e.idx] = "a plate"
         n_before = len(sc.entities)
         # the game: places and pieces
         builder = getattr(scenes, "build_" + scenes.BUILDERS[name])
@@ -155,6 +167,10 @@ class Table:
             t.arms[a] = so101.Arm(t.world, e, a, bp, by, home=L.HOME_Q, camera=t.arm_camera)
             e.set_dofs_position(L.HOME_Q)
             e.control_dofs_position(L.HOME_Q)
+        for e, q in still:
+            from edwin_sim.gen3lite_arm import stand_still
+
+            stand_still(e, q)
         scenes.after_build(t)
         t.world.step(60)
         t._initial = {pid: p.pose() for pid, p in t.pieces.items()}

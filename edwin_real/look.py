@@ -30,13 +30,14 @@ STILL_WAIT = 4.0                 # s it may take to stand still
 OPEN, CLOSED = 0.0, 1.0          # Kinova's gripper
 
 
-def pose(scene: str, arm: int, side: str | None = None) -> np.ndarray:
-    """The look pose's joint angles (rad). ``side``: "right" or "left", for the arm two players share (``edwin_sim/three_arms.json``)."""
-    if side:
+def pose(scene: str, arm: int, side: str | None = None, table: str | None = None) -> np.ndarray:
+    """The look pose's joint angles (rad). ``side``: "right" or "left", for the arm two players share (``edwin_sim/three_arms.json``).
+    ``table``: "square", the table as it was built: every arm has its own there (``arm``: the table's)."""
+    if side or table:
         from edwin_sim import three_arms
 
         try:
-            return three_arms.look_q(scene, side)
+            return three_arms.look_q(scene, side or str(arm), table)
         except (KeyError, ValueError) as e:
             raise Refused(str(e.args[0])) from None
     from edwin_sim.armview import LOOK_FILE
@@ -177,9 +178,10 @@ def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:
 
 
 # ---- who has done which look pose with somebody watching the cable -----------------------------------------------------
-def board(scene: str, side: str | None = None) -> str:
-    """What a look pose is called in ``cable.json``: the board, and the side for a shared arm's: its two looks are two poses."""
-    return f"{scene} {side}" if side else scene
+def board(scene: str, side: str | None = None, table: str | None = None) -> str:
+    """What a look pose is called in ``cable.json``: the board, and the side for a shared arm's: its two looks are two poses. The square
+    table's are other poses again."""
+    return " ".join(x for x in (scene, side, table) if x)
 
 
 def _cables() -> str:

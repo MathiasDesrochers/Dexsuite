@@ -58,10 +58,10 @@ class Traj:
 
 
 class Planner:
-    def __init__(self, arm_id: int, bases: dict, home, table: Solid, fixed: dict | None = None, lean: float = 0.0):
+    def __init__(self, arm_id: int, bases: dict, home, table: Solid, fixed: dict | None = None, lean=0.0):
         """``bases``: {arm: (pos, yaw)}; ``home``: the joint pose the other arms wait in; ``fixed``: {name: Solid}; ``lean``: how
         far the hand leans outward to take a piece and to put it down (rad): from a base far from the board, straight down
-        doesn't reach (``hand``)."""
+        doesn't reach (``hand``). Several: the ones a move may take, in that order."""
         import mujoco
 
         self.mj = mujoco
@@ -69,7 +69,8 @@ class Planner:
         self.base_pos = np.asarray(bases[arm_id][0], float)
         self.base_R = G.rotz(bases[arm_id][1])
         self.base_yaw = float(bases[arm_id][1])
-        self.lean = float(lean)
+        self.leans = tuple(float(v) for v in lean) if isinstance(lean, (tuple, list)) else (float(lean),)
+        self.lean = self.leans[0]
         # outward: along the board's axis (the world's) that goes from this base over the board's middle
         self.out = round(math.atan2(-self.base_pos[1], -self.base_pos[0]) / (math.pi / 2)) * math.pi / 2
         self.home = np.asarray(home, float)
@@ -286,8 +287,11 @@ class Planner:
         return G.hand_down(yaw) if not self.lean else G.hand_leaning(yaw, self.lean, self.out)
 
     def yaws(self, yaws) -> list:
-        """Those of these yaws the hand can have: leaning, only with the fingers opening square to where it leans."""
-        return list(yaws) if not self.lean else [y for y in yaws if abs(abs(math.cos(y - self.out)) - 1.0) < 1e-3]
+        """Those of these yaws the hand can have: leaning, only with the fingers opening square to where it leans. A piece that lies up
+        to 3 degrees off is taken as if it lay straight: the fingers turn it."""
+        if not self.lean:
+            return list(yaws)
+        return [self.out + math.pi * round((y - self.out) / math.pi) for y in yaws if abs(math.sin(y - self.out)) < 0.053]
 
     def seeds(self, pos, R):
         """Starts for a pose anywhere: the arm turned toward it, elbow up, the wrist on either side."""

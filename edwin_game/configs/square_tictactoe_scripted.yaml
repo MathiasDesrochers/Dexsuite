@@ -1,0 +1,11 @@
+# The table as it was built (table: square, edwin_sim/three_arms.py): three Gen3 lite at the corners of a square of 64 cm, the board
+# turned 45 degrees inside it, the broken arm at the fourth corner. Four players: 2 and 4 share the arm between the two others.
+# The hands lean outward to reach every cell. Random players, everything in text; free.
+#   python -m edwin_game.run --config edwin_game/configs/square_tictactoe_scripted.yaml --conditions shared --games 1 --backend real   (or sim, text)
+name: square_tictactoe_scripted
+game: tictactoe
+settings: {robot: gen3_lite, arms: 3, table: square, n: 3, teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4]}
+agents: {1: {kind: random}, 2: {kind: random}, 3: {kind: random}, 4: {kind: random}}
+conditions:
+  shared: {view: {kind: world_text}}
+  own: {view: {kind: own_text}}

@@ -90,14 +90,44 @@ def nominal(arm: int = 1, height: float | None = None) -> Place:
     return Place(arm, pos if height is None else np.r_[pos[:2], height], float(yaw))
 
 
-def _told() -> dict:
+def _table() -> dict:
     from edwin_real import home_folder
 
     try:
         with open(os.path.join(home_folder(), "table.json")) as f:
-            return dict(json.load(f)["arms"])
-    except (OSError, ValueError, KeyError, TypeError):
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
         return {}
+
+
+def _told() -> dict:
+    try:
+        return dict(_table()["arms"])
+    except (ValueError, KeyError, TypeError):
+        return {}
+
+
+def square_arm(arm: int) -> int | None:
+    """Which arm of the table as it was built (``three_arms``' "square") this real one is, by where ``table.json`` says it stands.
+    None: ``table.json`` doesn't say ``"table": "square"``. There the hands lean, have other looks and other points to touch."""
+    from edwin_sim import three_arms
+
+    if _table().get("table") != "square":
+        return None
+    said = told(arm)
+    for a in three_arms.ARMS if said else ():
+        pos, yaw = three_arms.stands(a, "square")
+        if np.hypot(*(said[0] - pos)[:2]) <= MOVED and abs(math.remainder(said[1] - yaw, 2 * math.pi)) <= MOVED_TURN:
+            return a
+    raise BadMarks(f"table.json says it's the square table, and arm {arm} " + ("stands at none of its three places: "
+                   f"{', '.join(str([round(1000 * v) for v in three_arms.stands(a, 'square')[0][:2]]) for a in three_arms.ARMS)} mm" if said
+                   else "isn't in it"))
+
+
+def points(arm: int) -> tuple:
+    """The four points of the sheet this arm touches, the check last."""
+    return sheet.points(1000 * told(arm)[0] if square_arm(arm) else None)
 
 
 def told(arm: int):
@@ -132,7 +162,7 @@ def kept(arm: int, path: str | None = None):
 
 
 def on_table(mark) -> np.ndarray:
-    return np.array([*sheet.MARKS[mark], 0.0]) / 1000.0
+    return np.array([*sheet.POINTS[mark], 0.0]) / 1000.0
 
 
 def fit(base_pts, table_pts) -> tuple[np.ndarray, float]:
@@ -157,28 +187,27 @@ def lean(base_pts) -> float:
     return math.atan(float(np.hypot(k[0], k[1])))
 
 
-def solve(arm: int, touched: dict) -> Place:
-    """The place from the four marks: {mark: the fingertips in the base's frame (m)}. Raises ``BadMarks``, with the
-    likely reason, if they don't fit."""
-    if set(touched) != set(sheet.MARKS):
-        raise BadMarks(f"needs the marks {sorted(sheet.MARKS)}, has {sorted(touched)}")
-    three = [k for k in sheet.MARKS if k != sheet.CHECK]
+def solve(arm: int, touched: dict, ks: tuple = tuple(sheet.MARKS)) -> Place:
+    """The place from the four marks: {mark: the fingertips in the base's frame (m)}. ``ks``: which four, the check last (``points``).
+    Raises ``BadMarks``, with the likely reason, if they don't fit."""
+    if set(touched) != set(ks):
+        raise BadMarks(f"needs the marks {sorted(ks)}, has {sorted(touched)}")
+    three, last = list(ks[:-1]), ks[-1]
     b = {k: np.asarray(touched[k], float) for k in touched}
     for i, a in enumerate(three):
         for c in three[i + 1:]:
             seen, paper = np.linalg.norm(b[a][:2] - b[c][:2]), np.linalg.norm(on_table(a) - on_table(c))
             if abs(seen - paper) > APART:
-                raise BadMarks(f"marks {a} and {c} are {1000 * seen:.0f} mm apart for the arm and {1000 * paper:.0f} on "
+                raise BadMarks(f"{'marks' if c in sheet.MARKS else 'points'} {a} and {c} are {1000 * seen:.0f} mm apart for the arm and {1000 * paper:.0f} on "
                                "the paper: was one touched off its middle, in another order, or did the sheet move? "
                                "Check the printed ruler too")
     pos, yaw = fit([b[k] for k in three], [on_table(k) for k in three])
     p = Place(arm, pos, float(yaw))
-    off = p.to_table(b[sheet.CHECK]) - on_table(sheet.CHECK)
+    off = p.to_table(b[last]) - on_table(last)
     flat = float(np.hypot(off[0], off[1]))
     if flat > CHECK_OFF:
-        raise BadMarks(f"mark {sheet.CHECK} comes out {1000 * flat:.1f} mm from where the three others put it; the most "
+        raise BadMarks(f"{sheet.called(last)} comes out {1000 * flat:.1f} mm from where the three others put it; the most "
                        f"allowed is {1000 * CHECK_OFF:.0f}. Touch the marks again")
-    ks = list(sheet.MARKS)
     le = lean([b[k] for k in ks])
     if le > LEAN:
         raise BadMarks(f"the base leans {le / DEG:.1f} deg against the sheet: put something under it, or press the sheet "

@@ -72,6 +72,8 @@ class PaperTable(Table):
     def planner(self, arm):
         """The planner of an arm (of a player's arm, where players share one)."""
         L, arm = self.L, self.arm_of(arm)
+        if getattr(L, "leans", None):                         # the table as it was built (three_arms.py)
+            return L.planner(arm, self.solids)
         return Planner(arm, {a: L.arm_base_pose(a) for a in L.ARM_DIRS}, L.HOME_Q, table_solid(L), self.solids)
 
 

@@ -25,10 +25,10 @@ def records(path):
     return [json.loads(x) for x in open(path)]
 
 
-def cells(n):
+def cells(n, pitch=None):
     from edwin_sim import layout_gen3_lite as L
 
-    p = L.SIZES["ttt_pitch"][n]
+    p = pitch or L.SIZES["ttt_pitch"][n]
     return {f"{'ABCD'[r]}{c + 1}": ((c - (n - 1) / 2) * p, (r - (n - 1) / 2) * p) for r in range(n) for c in range(n)}
 
 
@@ -49,7 +49,7 @@ def nearest(folder, corner: bool) -> dict:
     return out
 
 
-def a_whole_game(lab, line, n, corner):
+def a_whole_game(lab, line, n, corner, who=None, pitch=None):
     """Played, ended by its rules, nobody refused, every cube on its cell, 25 mm kept."""
     lab.let_go.clear()
     r = lab.play(line)
@@ -60,9 +60,9 @@ def a_whole_game(lab, line, n, corner):
     assert end["table"] == {"agrees": True, "differences": {}, "arms_home": True}
     assert [t["reason"] for u in turns for t in u["sim"]["tries"]] == ["done"] * len(turns), "a move was refused"
     assert not [u for u in x if u["type"] == "turn" and u["result"] != "moved"]
-    who = {1: 4, 2: 2, 3: 3, 4: 2}
+    who = who or {1: 4, 2: 2, 3: 3, 4: 2}
     assert [u["sim"]["real_arm"] for u in turns] == [who[u["arm"]] for u in turns] == [a for a, _ in lab.let_go]
-    off = [1000 * np.linalg.norm(lab.tip(a, q)[:2] - cells(n)[u["move"]["to"]]) for u, (a, q) in zip(turns, lab.let_go)]
+    off = [1000 * np.linalg.norm(lab.tip(a, q)[:2] - cells(n, pitch)[u["move"]["to"]]) for u, (a, q) in zip(turns, lab.let_go)]
     near = nearest(folder / "arms", corner)
     print(f"{n}x{n}: {len(turns)} moves; cubes let go {max(off):.1f} mm off their cell at most; mm to another arm, to the broken one: {near}")
     assert max(off) < 4.0 and min(a for a, _ in near.values()) >= 1000 * others.KEEP_MARKS

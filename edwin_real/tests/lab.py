@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import os
 import shlex
 import threading
 from types import SimpleNamespace
@@ -26,13 +27,17 @@ from edwin_real.standin import StandIn
 
 DEG = M.DEG
 TOP = {"4": [0, -320, 90], "2": [-320, 0, 0], "3": [0, 320, -90], "1": [640, 320, -90]}      # arm 2 at the top end, arm 1 at its corner
+# the table as it was built, in the sheet's axes: a square of 640 mm, the board at 45 degrees, its middle 60 mm toward arm 4
+SQUARE = {"2": [60, -452.5, 45], "4": [-392.5, 0, 45], "3": [60, 452.5, -135], "1": [512.5, 0, -135]}
 OFF = {4: ([0.012, -0.009, 0.031], 1.5), 2: ([-0.014, 0.010, 0.028], -2.0), 3: ([0.008, 0.015, 0.034], 2.5)}      # m, deg
+RATE = float(os.environ.get("EDWIN_LAB_RATE", 20))      # how much faster than real the pretend arms live: less on a slow PC
 BROKEN = np.array([-6.0, 27.0, 158.0, -77.0, -17.0, -98.0]) * DEG                             # how arm 1 was left on 29 Dec 2026
 CAMERAS = {"CAM-X": 4, "CAM-Y": 2, "CAM-Z": 3}                                               # {serial: the hand it's on}
 
 
 class Lab:
-    def __init__(self, home, monkeypatch, said: dict, rate: float = 20):
+    def __init__(self, home, monkeypatch, said: dict, rate: float = RATE, kind: str | None = None, off: dict = OFF):
+        """``said``: where the arms stand (``table.json``); ``kind``: "square"; ``off``: how far each truly is from there."""
         from test_touch import Somebody, weight
 
         import edwin_real.__main__ as main
@@ -41,8 +46,9 @@ class Lab:
         self.let_go: list = []                                # [(arm, joints (rad))]: where each cube was let go
         monkeypatch.setenv("EDWIN_REAL_HOME", str(home))
         monkeypatch.setenv("EDWIN_ARM_LOGIN", "a:b")
+        self.kind = kind
         self.table(said)
-        self.true = {n: P.Place(n, P.nominal(n).pos + d, P.nominal(n).yaw + t * DEG) for n, (d, t) in OFF.items()}
+        self.true = {n: P.Place(n, P.nominal(n).pos + d, P.nominal(n).yaw + t * DEG) for n, (d, t) in off.items()}
         for n in (1, 2, 3, 4):
             seats.give("gen3_lite", f"N{n}", n)
         others.saw("N1", SimpleNamespace(q=BROKEN, grip=0.0), "2026-12-29 23:48")
@@ -137,7 +143,7 @@ class Lab:
 
     def table(self, said: dict):
         """Somebody writes where the arms stand."""
-        (self.home / "table.json").write_text(json.dumps({"arms": said}))
+        (self.home / "table.json").write_text(json.dumps({"arms": said, **({"table": self.kind} if self.kind else {})}))
 
     def picture(self, f, frames=1, wait=0):
         """What a camera sees while the hands open one by one: its own fingers large, the others' small."""

@@ -16,12 +16,27 @@ import sys
 MARKS = {1: (-110.0, -80.0), 2: (110.0, -80.0), 3: (110.0, 80.0), 4: (-110.0, 80.0)}
 CHECK = 4                                    # the mark that checks the other three
 SPOTS = {"C2": (-68.0, 0.0), "C4": (68.0, 0.0)}
+CROSSES = {5: "C4", 6: "C2"}                 # the crosses in the block's two spots, for an arm that reaches only two of the marks
+POINTS = {**MARKS, **{k: SPOTS[s] for k, s in CROSSES.items()}}
 TIP = (24.0, 13.0)                           # the closed fingertips' print, seen from above (from the gripper's meshes)
 RULER = 100.0
 PAPER = {"letter": (279.4, 215.9), "a4": (297.0, 210.0)}
 ARM_FROM_MIDDLE = 310.0                      # the base's axis to the sheet's middle, about (the marks measure it)
 
 _K = 72 / 25.4
+
+
+def points(at=None) -> tuple:
+    """The four an arm touches, in order, the check last. ``at``: where its base stands (mm from the sheet's middle), when it's too
+    far for all four marks (a hand that points straight down reaches 500 mm): the two marks nearest to it, then the two crosses."""
+    if at is None:
+        return tuple(MARKS)
+    near = sorted(MARKS, key=lambda k: (MARKS[k][0] - at[0]) ** 2 + (MARKS[k][1] - at[1]) ** 2)[:2]
+    return (*sorted(near), *CROSSES)
+
+
+def called(k: int) -> str:
+    return f"mark {k}" if k in MARKS else f"the cross in {CROSSES[k]} ({k})"
 
 
 class _Page:

@@ -60,9 +60,9 @@ def table_of(config: dict | None) -> str | None:
     return (config or {}).get("table") if is_on(config) else None
 
 
-def lean(table: str | None, arm: int) -> float:
-    """How far this arm's hand leans outward to take a piece and to put it down (rad)."""
-    return math.radians(data(table)["lean_deg"][str(arm)]) if table else 0.0
+def leans(table: str | None, arm: int) -> tuple:
+    """How far this arm's hand may lean outward to take a piece and to put it down (rad): a move takes the first that reaches both."""
+    return tuple(math.radians(v) for v in data(table)["lean_deg"][str(arm)]) if table else (0.0,)
 
 
 def _player(player: int) -> dict:
@@ -101,24 +101,36 @@ def waiting(board: str, table: str | None = None) -> dict:
 
 
 def look_q(board: str, side: str, table: str | None = None) -> np.ndarray:
-    """The shared arm's joints (rad) as it looks to its "right" or "left". On the square table also "own": the look of an arm that
-    plays for one player, the same joints for both."""
+    """The shared arm's joints (rad) as it looks to its "right" or "left". On the square table also "1" and "3": the looks of the two
+    arms that play for one player each (``look_name``)."""
     looks = _board(board, table).get("looks")
     if not looks or not looks.get(side):
         raise KeyError(f"no look to the {side} for {board} yet ({SQUARE if table else FILE})")
     return np.asarray(looks[side]["q_rad"], float)
 
 
+def look_name(player: int, table: str | None = None) -> str | None:
+    """What this player's look is called for ``look_q``; None: the look every arm of a table for four has."""
+    return look_of(player) or (str(arm_of(player)) if table else None)
+
+
 def stands(arm: int, table: str) -> tuple:
-    """((x, y, 0), yaw) of an arm's base on a table whose file says where they stand."""
+    """((x, y, z), yaw) of an arm's base on a table whose file says where they stand."""
     x, y, deg = data(table)["bases"][str(arm)]
-    return np.array([x, y, 0.0]), math.radians(deg)
+    return np.array([x, y, data(table)["base_up_mm"] / 1000]), math.radians(deg)
 
 
 def still(table: str | None) -> dict:
-    """The arms that stand there and never move: {name: ((x, y, 0), yaw, joints (rad), how far to stay from it (m))}."""
-    return {k: (np.array([*v["base"][:2], 0.0]), math.radians(v["base"][2]), np.radians(v["q_deg"]), float(v["keep_m"]))
+    """The arms that stand there and never move: {name: ((x, y, z), yaw, joints (rad), how far to stay from it (m))}."""
+    return {k: (np.array([*v["base"][:2], data(table)["base_up_mm"] / 1000]), math.radians(v["base"][2]), np.radians(v["q_deg"]), float(v["keep_m"]))
             for k, v in data(table).get("still", {}).items()} if table else {}
+
+
+@functools.lru_cache(maxsize=1)
+def _pair():
+    from edwin_real import others
+
+    return others.Pair(True)
 
 
 class Layout:
@@ -131,14 +143,31 @@ class Layout:
         if table:
             d = data(table)
             self.D_ARM = 0.4525
-            self.lean = lambda arm: lean(table, arm)
+            self.leans = lambda arm: leans(table, arm)
             self.TABLE_SIZE = float(d["table_mm"][1]) / 1000              # the planner's: at least the real one, whichever way it lies
-            self.TABLE_BOX = d["table_mm"], d["table_middle_mm"], d["table_deg"]
+            self.TABLE_BOX = (tuple(v / 1000 for v in d["table_mm"]), tuple(v / 1000 for v in d["table_middle_mm"]),      # the real one:
+                              {"euler": (0.0, 0.0, float(d["table_deg"]))})                                               # size, middle, turn
             self.SIZES = {**base.SIZES, **{k: {**base.SIZES[k], **{int(n): v for n, v in s.items()}} for k, s in d.get("sizes", {}).items()}}
             self.VIEWS = {**base.VIEWS, **{k: {n: tuple(x) if isinstance(x, list) else x for n, x in v.items()} for k, v in d.get("views", {}).items()}}
             self.arm_base_pose = lambda arm: stands(arm, table)
             self.arm_pan_xy = lambda arm: stands(arm, table)[0][:2]
             self.place_reach_ok = self._in_reach
+
+    def planner(self, arm: int, solids: dict):
+        """The square table's, for the sim: the real arms' own planner, leaning, that keeps as far from the other arms as the real
+        ones' safety check asks, and 100 mm from the one that is broken."""
+        from edwin_real import move, others
+        from edwin_real.place import Place
+
+        at = {a: Place(a, *stands(a, self._table)) for a in ARMS}
+        gone = {k: others.Seen(q, 0.0, [("", pos, yaw)], keep, True, "then") for k, (pos, yaw, q, keep) in still(self._table).items()}
+        o = others.Others(gone, (at[arm].pos, at[arm].yaw), _pair())
+        boxes, keep = o.boxes(at[arm])
+        pl = move.planner(at[arm], {a: p for a, p in at.items() if a != arm}, self.HOME_Q, others.KEEP_MARKS, ({**solids, **boxes}, keep),
+                          self.leans(arm))
+        pl.airs = (min(pl.airs),)                            # the sim plans once: with the least air the check allows
+        pl.air = pl.airs[0]
+        return pl
 
     def _in_reach(self, arm: int, xy) -> bool:
         """Every cell of its boards, and the arm's own players' waiting places: planned one by one (S22)."""

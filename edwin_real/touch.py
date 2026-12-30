@@ -25,7 +25,7 @@ import numpy as np
 from edwin_real import model, sheet
 from edwin_real.guards import Floor, Refused
 from edwin_real.paths import Path
-from edwin_real.place import BadMarks, Place, fit, on_table, solve, touch
+from edwin_real.place import BadMarks, Place, fit, on_table, points, solve, touch
 
 DEG = model.DEG
 FIRST, NEXT = 0.060, 0.015     # m over the paper when it comes to a mark: the first one, and once the table's height is known
@@ -43,9 +43,10 @@ ROOM = 0.030                   # m over what the guards keep from another arm: t
 TIP = np.array([0.0, 0.0, model.TIP_CLOSED])
 
 
-def hand_over(arm, p: Place, xy, height: float, speed: float, what: str) -> np.ndarray:
+def hand_over(arm, p: Place, xy, height: float, speed: float, what: str, lean: tuple = (0.0,)) -> np.ndarray:
     """The closed fingertips ``height`` m over a point of the table, the hand straight down, its long side along x: turned the way that
-    leaves ``ROOM`` to the other arms, else the way that leaves the most. Returns the joint pose it was asked for."""
+    leaves ``ROOM`` to the other arms, else the way that leaves the most. Returns the joint pose it was asked for. ``lean``: how far
+    the hand may lean outward (rad) if it can't get there straight, the first that goes."""
     from edwin_real import move
 
     G, _, _ = move._sim()
@@ -53,8 +54,13 @@ def hand_over(arm, p: Place, xy, height: float, speed: float, what: str) -> np.n
     if s.grip < 0.95:
         raise Refused("close the gripper first (grip close)")
     at, o = np.array([xy[0], xy[1], height + model.TIP_CLOSED]), arm.guards.others
-    planners = [move.planner_among(arm, p), *([move.planner(p)] if o else [])]        # around the others; else the guards say what's in the way
-    qs = [q for yaw in (0.0, np.pi) for q in planners[0].solutions(at, G.hand_down(yaw))]
+    planners = [move.planner_among(arm, p, lean=lean), *([move.planner(p, lean=lean)] if o else [])]        # around the others; else the
+    qs = [q for yaw in (0.0, np.pi) for q in planners[0].solutions(at, G.hand_down(yaw))]                  # guards say what's in the way
+    for v in lean if any(lean) else ():
+        if qs:
+            break
+        planners[0].lean, tip = v, np.array([xy[0], xy[1], height])
+        qs = [q for yaw in (0.0, np.pi / 2, np.pi, -np.pi / 2) for R in [planners[0].hand(yaw)] for q in planners[0].solutions(tip - R @ TIP, R)]
 
     def order(q):
         short = max(0.0, ROOM - o.spare(q, 1.0)) if o else 0.0
@@ -86,6 +92,7 @@ class Touch:
 
         self.arm, self.first, self.say, self.speed = arm, first, say, speed
         self.ik = _sim()[0].IK()
+        self.points = points(first.arm)         # the four it touches, the check last
         self.tips: dict = {}                    # {mark: where the fingertips touched it, in the base's frame (m)}
         self.mark = None                        # the one it's at
         self.q = self.at = self.R = None        # what the arm was last asked for: joints, fingertips, the hand's turn
@@ -103,9 +110,11 @@ class Touch:
 
     def over(self, mark: int):
         """Over that mark: 6 cm up for the first one, then closer."""
+        if mark not in self.points:
+            raise Refused(f"this arm doesn't touch {sheet.called(mark)}: its points are {', '.join(map(str, self.points))}")
         self.lift()
         p = self.place()
-        self.q = hand_over(self.arm, p, np.array(sheet.MARKS[mark]) / 1000, NEXT if self.tips else FIRST, self.speed, f"over mark {mark}")
+        self.q = hand_over(self.arm, p, on_table(mark)[:2], NEXT if self.tips else FIRST, self.speed, f"over {sheet.called(mark)}")
         R, pos = model.frames(self.q)
         self.R, self.at, self.mark = R[5], pos[5] + R[5] @ TIP, mark
         self.air, self.on = [(self.at[2], self._higher())], False
@@ -146,7 +155,7 @@ class Touch:
         self.tips[self.mark] = touch(self.arm)
         self.arm.log("mark", mark=self.mark, tip=self.tips[self.mark])
         self.lift()
-        return [k for k in sheet.MARKS if k not in self.tips]
+        return [k for k in self.points if k not in self.tips]
 
     def lift(self):
         """Up, away from the paper. After it, ``over`` is what comes next."""
@@ -157,7 +166,7 @@ class Touch:
 
     def done(self, keep: str) -> Place:
         """All four touched: the arm's place, kept in that file. Raises ``BadMarks`` if they don't fit together."""
-        p = solve(self.first.arm, self.tips)
+        p = solve(self.first.arm, self.tips, self.points)
         p.save(keep)
         return p
 
@@ -209,12 +218,12 @@ def _quiet(arm):
 # ---- the keyboard ------------------------------------------------------------------------------------------------------
 KEYS = {"\x1b[A": "away", "\x1b[B": "near", "\x1b[C": "right", "\x1b[D": "left", "\x1bOA": "away", "\x1bOB": "near", "\x1bOC": "right",
         "\x1bOD": "left", "\x1b[5~": "up", "\x1b[6~": "down", "+": "up", "=": "up", "-": "down", "_": "down", " ": "step", "t": "touch",
-        "\r": "here", "\n": "here", "q": "quit", "1": "1", "2": "2", "3": "3", "4": "4"}
+        "\r": "here", "\n": "here", "q": "quit", **{k: k for k in "123456"}}
 WAYS = {"right": (1, 0, 0), "left": (-1, 0, 0), "away": (0, 1, 0), "near": (0, -1, 0), "up": (0, 0, 1), "down": (0, 0, -1)}
 HELP = """The arrows move the fingertips along the sheet, the way its writing reads.
   arrows  %g mm a press        space   steps of %g or %g mm        + -     up, down
   T       down until they meet the paper      Enter   they're on the box: next mark
-  1 to 4  go to that mark                     Q       stop here (the hand goes up)      Ctrl+C  stop the arm at once"""
+  %-8sgo to that mark                     Q       stop here (the hand goes up)      Ctrl+C  stop the arm at once"""
 
 
 def words(raw: str):
@@ -250,13 +259,16 @@ class Keyboard:
 
 def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
     """The marks one after the other, by the keys. ``keys``: (word, times) pairs. None: somebody stopped before the end."""
-    say(HELP % (STEPS[0], *STEPS))
+    whole = t.points == tuple(sheet.MARKS)
+    say(HELP % (STEPS[0], *STEPS, "1 to 4" if whole else ",".join(map(str, t.points))))
+    if not whole:
+        say(f"This arm touches {', '.join(sheet.called(k) for k in t.points)}: the last one is the check")
     size = STEPS[0]
-    t.over(1)
+    t.over(t.points[0])
 
     def where():
         h = t.over_paper()
-        say(f"mark {t.mark}: " + ("on the paper. Enter if it's on the box" if t.on else "steps of %g mm" % size
+        say(f"{sheet.called(t.mark)}: " + ("on the paper. Enter if it's on the box" if t.on else "steps of %g mm" % size
             + (f", {1000 * h:.0f} mm over the paper" if h is not None else "")))
 
     where()
@@ -281,7 +293,7 @@ def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
                     except BadMarks as e:
                         say(f"NO: {e}\nType the number of a mark to touch it again, or Q")
                         continue
-                    say(f"{p}\nthe fourth mark was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. Kept in {keep}")
+                    say(f"{p}\n{'the fourth mark' if whole else sheet.called(t.points[-1])} was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. Kept in {keep}")
                     return p
                 t.over(left[0])
             else:

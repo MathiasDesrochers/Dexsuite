@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from edwin_real import guards, home_folder, model, way
+from edwin_real import guards, home_folder, model, sheet, way
 from edwin_real import place as pl
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
@@ -143,7 +143,7 @@ def parser():
     c = cmd("over", "the hand straight down over the sheet's middle, fingers closed: ready for the marks")
     c.add_argument("--height", type=float, default=120.0, help="mm between the fingertips and the table (default 120)")
     c = cmd("mark", "the closed fingertips are on this mark: read where that is. 1 starts again; the last one gives the place")
-    c.add_argument("number", type=int, choices=(1, 2, 3, 4))
+    c.add_argument("number", type=int, choices=tuple(sheet.POINTS))
     cmd("touch", "the four marks without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives "
                  "its place")
     c = cmd("hover", "the closed fingertips over a mark or a spot: is the place right?")
@@ -232,15 +232,24 @@ def the_place(a, needed: bool) -> pl.Place:
     return pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000)
 
 
+def leans_of(arm: int) -> tuple:
+    """How far this arm's hand may lean outward for a cube (rad), the first that goes: on the square table (``table.json``)."""
+    from edwin_sim import three_arms
+
+    mine = pl.square_arm(arm)
+    return three_arms.leans("square", mine) if mine else (0.0,)
+
+
 def do_mark(arm, a):
     """One mark at a time, kept in a file between two commands."""
     import json
 
-    from edwin_real import sheet
-
+    ks = pl.points(a.arm)
+    if a.number not in ks:
+        raise Refused(f"arm {a.arm} doesn't touch {sheet.called(a.number)}: its points are {', '.join(map(str, ks))}")
     k, kept = a.number, os.path.join(home_folder(), "marks.json")
     got = {}
-    if k != 1 and os.path.exists(kept):
+    if k != ks[0] and os.path.exists(kept):
         with open(kept) as f:
             d = json.load(f)
         if time.time() - d["t"] < 3600 and d["arm"] == arm.serial:
@@ -251,11 +260,11 @@ def do_mark(arm, a):
         json.dump({"t": time.time(), "arm": arm.serial, "tips": {i: v.tolist() for i, v in got.items()}}, f)
     x, y, z = 1000 * got[k]
     print(f"mark {k} read: x {x:.1f}, y {y:.1f}, z {z:.1f} mm from the base")
-    left = [i for i in sheet.MARKS if i not in got]
+    left = [i for i in ks if i not in got]
     if left:
         print(f"lift the hand, then mark {left[0]}")
         return
-    p = pl.solve(a.arm, got)
+    p = pl.solve(a.arm, got, ks)
     path = a.place or pl.default_path()
     p.save(path)
     print(f"{p}\nthe check mark was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. "
@@ -357,7 +366,14 @@ def do_pose(arm, a):
     from edwin_real import look, move
     from edwin_real import cameras as C
 
-    q, name, more = look.pose(a.board, a.arm, a.turned), look.board(a.board, a.turned), f" --turned {a.turned}" if a.turned else ""
+    mine = pl.square_arm(a.arm)
+    if mine == 2 and not a.turned:
+        raise Refused(f"two players share arm {a.arm}: say --turned right or --turned left")
+    if mine and mine != 2 and a.turned:
+        raise Refused(f"arm {a.arm} plays for one player: without --turned")
+    table = "square" if mine else None
+    q, name = look.pose(a.board, mine or a.arm, a.turned, table), look.board(a.board, a.turned, table)
+    more = f" --turned {a.turned}" if a.turned else ""
     if a.cable_ok:
         if not look.cable_seen(arm.serial, name):
             raise Refused(f"arm {a.arm} hasn't been to {a.board}'s look pose yet: do that first, watching the cable")
@@ -453,16 +469,16 @@ def run(a) -> int:
         elif w == "touch":
             return do_touch(arm, a)
         elif w == "hover":
-            from edwin_real import move, sheet
+            from edwin_real import move
 
             xy = np.array(sheet.MARKS[int(a.over)]) / 1000 if a.over in "1234" else move.places().get(a.over)
             if xy is None:
                 raise SystemExit(f"no mark or spot called {a.over}")
-            hand_over(arm, the_place(a, True), xy, a.height / 1000, a.speed, f"over {a.over}")
+            hand_over(arm, the_place(a, True), xy, a.height / 1000, a.speed, f"over {a.over}", leans_of(a.arm))
         elif w == "move":
             from edwin_real.move import Block, RealTable
 
-            t = RealTable({a.arm: arm}, {a.arm: the_place(a, False)}, {a.piece: Block(a.at, a.block / 1000)})
+            t = RealTable({a.arm: arm}, {a.arm: the_place(a, False)}, {a.piece: Block(a.at, a.block / 1000)}, lean={a.arm: leans_of(a.arm)})
             keep = os.path.join(home_folder(), "last_move.json")
             r = t.do_move(a.arm, a.piece, a.to, a.height / 1000, not a.empty, a.speed, keep)
             print(r)

@@ -97,9 +97,9 @@ def open_cameras(pretend: bool, address: str = "", need: tuple = (*ARMS, "table"
     return cams
 
 
-def pretend_places(seats: dict | None = None) -> dict:
+def pretend_places(seats: dict | None = None, table: str | None = None) -> dict:
     """The arms where the sim has them, as if the marks had said so. ``seats``: a table of three (``tables.pretend``)."""
-    return {a: _marked(p) for a, p in (tables.pretend(seats) if seats else {a: nominal(a) for a in ARMS}).items()}
+    return {a: _marked(p) for a, p in (tables.pretend(seats, table) if seats else {a: nominal(a) for a in ARMS}).items()}
 
 
 def _marked(p: Place) -> Place:
@@ -120,6 +120,7 @@ class RealMirror:
         self.game, self.album, self.cams, self.eyes, self.speed = game, album, cams, None, float(speed)
         self.has_wide = wide
         self.three, self.seats = tables.three(game.settings), _seats(game)
+        self.which = tables.table_of(game.settings)          # "square": the table as it was built
         self.arms = tuple(sorted(self.seats.values()))       # the real arms of this table, by their own numbers
         self.wide = os.path.join(out_dir, "wide", *str(getattr(game, "tag", "game")).split("/"))
         self.n_frames, self.rows, self.serials = 0, [], {}
@@ -129,17 +130,17 @@ class RealMirror:
         try:
             links, places, self.pretend = self._real(logs) if real else self._pretend(logs)
             if self.three:                                   # from the sheet's axes to the game's
-                places = tables.fit(places, self.seats)
+                places = tables.fit(places, self.seats, self.which)
             on = game.board0.on
             self.table = move.RealTable(links, places, {i: move.Block(on[i], p.size[0]) for i, p in t.pieces.items() if p.movable},
-                                        say=lambda *_: None, spots={k: tuple(p.xy) for k, p in t.places.items()})
+                                        say=lambda *_: None, spots={k: tuple(p.xy) for k, p in t.places.items()}, lean=tables.leans(game.settings))
             away = [w for w in map(self.table.away, links) if w]
             if away:
                 raise SystemExit("not started: " + "; ".join(away) + ". Each arm first: ./edwin --seat N --go home --table, then "
                                  "grip close")
             if album and real and str(getattr(game, "view_kind", "own_picture")).startswith("own"):
                 looks = {p: (self.hand(p), self.side(p)) for p in game.active_arms}
-                new = [(a, s) for a, s in looks.values() if look.cable_seen(self.serials[a], look.board(game.scene, s)) != "free"]
+                new = [(a, s) for a, s in looks.values() if look.cable_seen(self.serials[a], look.board(game.scene, s, self.which)) != "free"]
                 if new:
                     turned = "".join(f" (arm {a} also needs --turned {s})" for a, s in new if s)
                     raise SystemExit(f"not started: nobody has watched the camera's cable at this board's look pose on arm "
@@ -178,7 +179,7 @@ class RealMirror:
             s.leaves = True
         links = {a: self._st.enter_context(Arm(s.ip, ("a", "b"), guards.Guards(camera=camera, body=body), go=True, port=s.port, say=lambda *_: None,
                                                log=os.path.join(logs, f"arm{a}.jsonl"))) for a, s in st.items()}
-        return links, pretend_places(self.seats if self.three else None), st
+        return links, pretend_places(self.seats if self.three else None, self.which), st
 
     def _real(self, logs):
         """The real ones, all connected: each one's guards know where the others are, their cameras counted even if this game
@@ -195,7 +196,7 @@ class RealMirror:
             if places[a] is None:
                 raise SystemExit(f"not started: where arm {a} stands isn't known. Touch its marks first: ./edwin --seat {a} --go touch")
         if self.three:
-            tables.fit(places, self.seats)
+            tables.fit(places, self.seats, self.which)
         try:
             got = self._st.enter_context(others.together(word, go=True, logs=logs, name="game", plug=plug))
         except (ArmError, Refused) as e:
@@ -287,7 +288,7 @@ class RealMirror:
             elif kind == "own_picture":
                 rest = {k: move.solid(b, spots=self.table.spots) for k, b in self.table.blocks.items()}
                 shot, info = look.look(self.table.links[arm], self.table.planner(arm), self.table.places[arm],
-                                       look.pose(game.scene, game.arm_of(player), self.side(player)), lambda: self.cams.take(arm), rest, self.speed)
+                                       look.pose(game.scene, game.arm_of(player), self.side(player), self.which), lambda: self.cams.take(arm), rest, self.speed)
                 rgb = look.upright(shot.rgb, info["turned"])
                 if shot.began < info["stopped"]:
                     raise no(f"arm {arm}'s picture began {info['stopped'] - shot.began:.2f} s before the arm stood still")

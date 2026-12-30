@@ -31,6 +31,23 @@ def add_arm(gs, sc, pos, yaw, collar_rgb):
                          material=gs.materials.Rigid(gravity_compensation=1.0))
 
 
+def stand_still(e, q):
+    """An arm nobody drives, held in this pose, its fingers open."""
+    ja, jf = ([e.get_joint(n).dofs_idx_local[0] for n in names] for names in (G.JOINTS, G.FINGERS))
+    out = np.zeros(e.n_dofs)
+    out[ja] = q
+    out[jf] = (G.GRIP_OPEN, -G.GRIP_OPEN, G.tip_angle(G.GRIP_OPEN), G.tip_angle(G.GRIP_OPEN))
+    e.set_dofs_kp(KP, ja)
+    e.set_dofs_kv(KV, ja)
+    e.set_dofs_force_range(-G.TORQUE, G.TORQUE, ja)
+    e.set_dofs_kp(np.array([60.0]), jf[:1])
+    e.set_dofs_kv(np.array([3.0]), jf[:1])
+    e.set_dofs_position(out)
+    e.zero_all_dofs_velocity()
+    e.control_dofs_position(out[ja], ja)
+    e.control_dofs_position(out[jf[:1]], jf[:1])
+
+
 class Arm:
     n = 6              # joints, the fingers not counted
 
@@ -61,7 +78,7 @@ class Arm:
     def planner(self) -> Planner:
         if self._planner is None:
             L = self.table.L
-            self._planner = Planner(self.id, {a: L.arm_base_pose(a) for a in L.ARM_DIRS}, L.HOME_Q, table_solid(L),
+            self._planner = L.planner(self.id, self.table.solids) if getattr(L, "leans", None) else Planner(self.id, {a: L.arm_base_pose(a) for a in L.ARM_DIRS}, L.HOME_Q, table_solid(L),
                                     self.table.solids)
         return self._planner
 

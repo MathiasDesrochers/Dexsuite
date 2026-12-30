@@ -1,7 +1,7 @@
 {
  "what": "The table with three arms as it was built (table: square, with arms: 3): four arms at the corners of a square of 640 mm, the board turned 45 degrees inside it. Metres and degrees, the board's axes: arm 1 at -y, the shared arm 2 at -x, arm 3 at +y; at +x stands the arm that is broken and never moves. Read it through edwin_sim/three_arms.py.",
  "board_note": "The board's middle is not the square's: it is 60 mm from it, toward the shared arm. The broken arm's hand hangs over the table, and 100 mm are kept from it.",
- "lean_note": "How far each arm's hand leans outward to take a cube and to put it down: the same for both, else a cube lands on its edge. Nobody takes another arm's cubes, so each arm can have its own.",
+ "lean_note": "How far each arm's hand leans outward (degrees) to take a cube and to put it down: the same for both, else a cube lands on its edge. A move takes the first of these that reaches both ends. The bases are high or low on their plates, nobody has measured it: higher, the nearest cells need less lean, lower, the farthest need more. Nobody takes another arm's cubes, so each arm can have its own.",
  "arms": [
   1,
   2,
@@ -25,6 +25,8 @@
    "sees_as": 3
   }
  },
+ "base_up_mm": 45,
+ "base_up_note": "The arms stand on Kinova's plates: 30 mm for the plate, 60 with its quick connect, by Kinova's drawings; nobody has measured it. In between here. Everything is checked for 30 and for 60 too. The marks give the real one.",
  "bases": {
   "1": [
    0.06,
@@ -61,9 +63,23 @@
   }
  },
  "lean_deg": {
-  "1": 18.0,
-  "2": 10.0,
-  "3": 18.0
+  "1": [
+   16,
+   13,
+   19,
+   10
+  ],
+  "2": [
+   5,
+   8,
+   2
+  ],
+  "3": [
+   16,
+   13,
+   19,
+   10
+  ]
  },
  "sizes": {
   "ttt_pitch": {
@@ -84,6 +100,100 @@
  "table_deg": -45,
  "boards": {
   "tictactoe": {
+   "looks": {
+    "1": {
+     "q_rad": [
+      1.0635,
+      -0.3673,
+      1.1477,
+      1.5616,
+      1.5929,
+      -1.2931
+     ],
+     "board_share": 0.471,
+     "camera_mm": [
+      -80,
+      180,
+      420
+     ],
+     "pitch_deg": 70.0,
+     "turn_deg": 0.0,
+     "fingers": "high",
+     "air_mm": 187.3,
+     "air_on_the_way_mm": 197.5,
+     "to_the_broken_arm_mm": 315.9,
+     "seconds_there": 34.3
+    },
+    "right": {
+     "q_rad": [
+      -1.6397,
+      -1.0649,
+      0.3984,
+      1.9085,
+      2.022,
+      2.3826
+     ],
+     "board_share": 0.409,
+     "camera_mm": [
+      -40,
+      320,
+      320
+     ],
+     "pitch_deg": 45.0,
+     "turn_deg": 0.0,
+     "fingers": "high",
+     "air_mm": 43.0,
+     "air_on_the_way_mm": 43.4,
+     "to_the_broken_arm_mm": 317.3,
+     "seconds_there": 24.2
+    },
+    "3": {
+     "q_rad": [
+      0.2366,
+      -0.3674,
+      1.1539,
+      1.589,
+      1.5905,
+      -2.119
+     ],
+     "board_share": 0.471,
+     "camera_mm": [
+      -80,
+      180,
+      420
+     ],
+     "pitch_deg": 70.0,
+     "turn_deg": 0.0,
+     "fingers": "high",
+     "air_mm": 216.9,
+     "air_on_the_way_mm": 233.3,
+     "to_the_broken_arm_mm": 294.3,
+     "seconds_there": 41.1
+    },
+    "left": {
+     "q_rad": [
+      -0.1067,
+      -1.0622,
+      0.2313,
+      1.1449,
+      2.1153,
+      0.5048
+     ],
+     "board_share": 0.409,
+     "camera_mm": [
+      -40,
+      320,
+      320
+     ],
+     "pitch_deg": 45.0,
+     "turn_deg": 0.0,
+     "fingers": "high",
+     "air_mm": 76.6,
+     "air_on_the_way_mm": 76.2,
+     "to_the_broken_arm_mm": 305.8,
+     "seconds_there": 18.1
+    }
+   },
    "waiting": {
     "1": [
      [
@@ -164,11 +274,11 @@
      ],
      [
       -0.244,
-      -0.046
+      -0.114
      ],
      [
       -0.244,
-      -0.114
+      -0.182
      ]
     ],
     "2": [
@@ -200,11 +310,11 @@
      ],
      [
       -0.244,
-      0.046
+      0.114
      ],
      [
       -0.244,
-      0.114
+      0.182
      ]
     ],
     "4": [
@@ -227,5 +337,6 @@
     ]
    }
   }
- }
+ },
+ "looks_note": "Each player's look: \"1\" and \"3\" for the two arms that play for one player, \"right\" and \"left\" for the shared arm (players 2 and 4). camera_mm: across the board, behind its middle on the player's side, up (from the table). Found by edwin_sim/squarelooks.py, the bases 45 mm up; board_share: how much of the picture the board fills. seconds_there at the real arms' slow speed."
 }

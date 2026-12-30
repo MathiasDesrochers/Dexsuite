@@ -293,9 +293,10 @@ class Views:
         q = p.get(self.t.name, p.get("*"))
         if isinstance(q, dict):
             q = q.get(str(arm), q.get("*"))
-        side = three_arms.look_of(arm) if self.t.three else None
+        table = three_arms.table_of(self.t.config) if self.t.three else None
+        side = three_arms.look_name(arm, table) if self.t.three else None
         if side:
-            q = three_arms.look_q(self.t.name, side)
+            q = three_arms.look_q(self.t.name, side, table)
         if q is None:
             raise KeyError(f"no look pose for {self.robot} in {self.t.name} arm {arm} ({LOOK_FILE})")
         out = np.asarray(self._arm(arm).target, float).copy()

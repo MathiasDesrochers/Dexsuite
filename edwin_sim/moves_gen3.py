@@ -216,6 +216,19 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
     return None, first or "no way found"
 
 
+def plan_for(pl: Planner, t, pid, dst, piece: Solid, others: dict, **kw) -> tuple:
+    """``plan`` with what this scene's piece and place ask, by the first of the planner's leans that goes: (Plan or None, why, the
+    grasp)."""
+    first = ""
+    for pl.lean in pl.leans:
+        grasp, goal, yaws, over = spec(t, pid, dst, piece, pl.lean)
+        mv, why = plan(pl, pid, piece, others, grasp, goal, yaws, over, **kw)
+        if mv is not None:
+            return mv, "", grasp
+        first = first or why
+    return None, first, grasp
+
+
 # ====================================================================== what a scene's pieces and places ask
 def solid_of(p) -> Solid:
     """A scene piece as the planner sees it, where it is now."""
@@ -243,8 +256,8 @@ def paper(t, arm_id, src, dst, planner=None, crowded=False):
     if crowded:
         others = {f"the piece on {k}": resting(t, k) for k, p in t.places.items()
                   if k not in (src, dst) and p.kind != "column"}
-    grasp, goal, yaws, over = spec(t, pid, dst, piece)
-    mv, why = plan(planner or t.arms[arm_id].planner, pid, piece, others, grasp, goal, yaws, over, stand=stand_of(t, src))
+    planner = planner or t.arms[arm_id].planner
+    mv, why, _ = plan_for(planner, t, pid, dst, piece, others, stand=stand_of(t, src))
     return (mv.seconds, "") if mv else (None, why)
 
 
@@ -274,12 +287,13 @@ def go_above(t, arm_id, pid):
     arm, p = t.arms[arm_id], t.pieces[pid]
     piece = solid_of(p)
     src = t.piece_place(pid)
-    grasp, *_ = spec(t, pid, src, piece)
     pl = arm.planner
+    grasp, *_ = spec(t, pid, src, piece, pl.lean)
     pl.hold(None)
     pl.set_pieces({pid: piece, **around(t, pid)})
-    for y in grasp.yaws:
-        for q in pl.solutions(np.asarray(piece.pos) + [0, 0, grasp.up + LIFT], G.hand_down(y)):
+    for y in pl.yaws(grasp.yaws):
+        R = pl.hand(y)
+        for q in pl.solutions(np.asarray(piece.pos) - R[:, 2] * grasp.up + [0, 0, LIFT], R):
             way, _ = pl.connect(arm.target, q, grasp.g_open)
             tr = pl.timed([way], grasp.g_open)[0] if way is not None else None
             if tr is not None:
@@ -297,12 +311,12 @@ def stand_of(t, place) -> tuple:
     return tuple(k for k in t.solids if k.startswith(f"a chock of {place} "))
 
 
-def spec(t, pid, target, piece: Solid):
-    """(grasp, the piece's middle at its place, hand yaws there, how far above it arrives) for a cube or a disc."""
+def spec(t, pid, target, piece: Solid, lean: float = 0.0):
+    """(grasp, the piece's middle at its place, hand yaws there, how far above it arrives) for a cube or a disc. ``lean``: the hand's."""
     p, pl = t.pieces[pid], t.places[target]
     if p.kind == "cube":
         yaw = math.atan2(piece.R[1, 0], piece.R[0, 0])
-        g = cube_grasp(p.size[0], yaw, p.size[2])
+        g = cube_grasp(p.size[0], yaw, p.size[2], lean)
         return g, np.r_[pl.xy, pl.z + p.size[2] / 2 + DROP], [k * math.pi / 2 for k in range(-1, 3)], LIFT
     ax = piece.R[:, 2]
     g = disc_grasp(p.size[0], p.size[1], math.atan2(ax[1], ax[0]))
@@ -328,9 +342,8 @@ def run_move(t, arm_id, pid, target, who=None):
 
         return move_block(t, arm_id, pid, target)
     piece = solid_of(p)
-    grasp, goal, yaws, over = spec(t, pid, target, piece)
-    mv, why = plan(arm.planner, pid, piece, around(t, pid), grasp, goal, yaws, over, q_start=arm.target,
-                   stand=stand_of(t, t.piece_place(pid)))
+    mv, why, grasp = plan_for(arm.planner, t, pid, target, piece, around(t, pid), q_start=arm.target,
+                              stand=stand_of(t, t.piece_place(pid)))
     if mv is None:
         return {"ok": False, "reason": f"{who or f'arm {arm_id}'}: {pid} to {target}: {why}; refused before moving",
                 "moved": False}
