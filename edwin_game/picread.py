@@ -53,10 +53,11 @@ def _look_in_base(robot: str, scene: str, arm: int = 1) -> tuple:
 
 @functools.lru_cache(maxsize=None)
 def _shared_look_in_base(scene: str, side: str) -> tuple:
+    from edwin_sim import three_arms
     from edwin_sim.gen3lite import IK
     from edwin_sim.gen3lite_camera import camera_on_gripper
 
-    p, R = IK().fk(np.asarray(players.look_q(scene, side)))
+    p, R = IK().fk(three_arms.look_q(scene, side))
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = R, p
     return tuple(map(tuple, T @ camera_on_gripper()["T"]))

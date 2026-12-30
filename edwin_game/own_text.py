@@ -108,11 +108,11 @@ for _k in ("system", "system_picture"):
 # the sim's refusals (and the games' own), by what they say
 _REASONS = [
     (re.compile(r" is occupied by (\S+)$"), "r_occupied"), (re.compile(r" is blocked$"), "r_blocked"),
-    (re.compile(r"^column \S+ is full$"), "r_full"), (re.compile(r"^arm \d can't reach \S+ at \S+$"), "r_reach_piece"),
-    (re.compile(r"^arm \d can't reach \S+$"), "r_reach"), (re.compile(r" has already been played$"), "r_played"),
+    (re.compile(r"^column \S+ is full$"), "r_full"), (re.compile(r"^(?:arm|player) \d can't reach \S+ at \S+$"), "r_reach_piece"),
+    (re.compile(r"^(?:arm|player) \d can't reach \S+$"), "r_reach"), (re.compile(r" has already been played$"), "r_played"),
     (re.compile(r" is not on any candidate shape$"), "r_off_shape"),
     (re.compile(r" is not a place to play on in this game$"), "r_not_here"), (re.compile(r"^no place "), "r_no_place"),
-    (re.compile(r"^no piece |'s pieces$| is fixed "), "r_no_piece"),
+    (re.compile(r"^no piece |'s pieces?$| is fixed "), "r_no_piece"),
 ]
 
 

@@ -16,6 +16,7 @@ from edwin_game.dryrun import make_client
 from edwin_game.games import make_game
 from edwin_game.spend import Spender
 from edwin_game.views import build_view, real_move, refusal_for, render_text
+from edwin_sim import three_arms
 
 THREE = {"robot": "gen3_lite", "arms": 3}
 FOUR = {"robot": "gen3_lite"}
@@ -54,7 +55,7 @@ def test_two_players_play_through_arm_2_with_their_own_pieces(board):
     g = game(board)
     assert g.scene_config()["arms"] == 3 and [g.arm_of(p) for p in seats.ARMS] == [1, 2, 3, 2]
     b, four = g.board0, game(board, FOUR).board0
-    where = players.waiting(g.scene)
+    where = three_arms.waiting(g.scene)
     for p in (2, 4):
         mine = [i for i, pc in b.pieces.items() if pc.owner == p]
         assert mine and [tuple(b.places[b.on[i]].xy) for i in mine] == where[p][:len(mine)]
@@ -75,6 +76,8 @@ def test_a_player_never_moves_the_pieces_of_the_other_one_on_its_arm():
     theirs = g.supply(4)[0]
     assert g.check(2, theirs, "B2") == f"{theirs} is not one of arm 2's pieces"
     assert not g.check(2, g.supply(2)[0], "B2")
+    assert g.board.refuse(2, theirs, "B2") == f"{theirs} is not player 2's piece"           # the sim's own words
+    assert not game("tictactoe", turn_order=[2, 4, 1, 3], pieces="team").check(2, theirs, "B2")
 
 
 # ---------------------------------------------------------------------- the words
@@ -131,7 +134,7 @@ def test_refusals_speak_of_players():
         v = build_view(g, 2, {"kind": kind})
         assert "arm" not in refusal_for(g, v, g.check(2, g.supply(2)[0], to), g.supply(2)[0], to)
         assert "arm" not in refusal_for(g, v, g.check(2, "X1", "B2"), "X1", "B2")
-        assert "arm" not in refusal_for(g, v, "arm 2 can't reach B2", "O1", "B2")
+        assert "reach" in refusal_for(g, v, "player 2 can't reach B2", "O1", "B2")
 
 
 # ---------------------------------------------------------------------- each player's own side

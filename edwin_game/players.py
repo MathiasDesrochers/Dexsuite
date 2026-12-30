@@ -3,7 +3,8 @@ With ``arms: 3`` (in a game's settings and in its scene's config) three Gen3 lit
 have arms 1 and 3, players 2 and 4 share arm 2, which turns to its right for one and to its left for the other.
 
 Everywhere in a game ``arm``, ``owner``, ``agents``, ``teams`` and ``turn_order`` mean the player. Only what drives a motor
-or takes a picture asks ``arm_of``. The numbers are ``edwin_sim/three_arms.json``'s.
+or takes a picture asks ``arm_of``. The numbers are ``edwin_sim/three_arms.json``'s
+(``edwin_sim/three_arms.py``).
 
 Also here: the words for a player. ``view.calls_them: arm | player`` picks how a prompt calls the ones around the table
 (default ``arm``; with ``arms: 3``, ``player``, the only one that is true there). ``player`` works with four arms too, so the
@@ -13,67 +14,35 @@ the others are 'your teammate' and 'an opponent'.
 
 from __future__ import annotations
 
-import functools
-import json
-import os
 import re
 
-FILE = os.path.join(os.path.dirname(__file__), "..", "edwin_sim", "three_arms.json")
+from edwin_sim import three_arms
+
 CALLS = ("arm", "player")
 
 
 # ---------------------------------------------------------------------- who has which arm
-@functools.lru_cache(maxsize=1)
-def numbers() -> dict:
-    with open(os.path.normpath(FILE)) as f:
-        return json.load(f)
-
-
 def shared(config: dict | None) -> bool:
     """Is it the table with three arms? ``config``: a game's settings or a scene's config."""
-    n = (config or {}).get("arms")
-    if n in (None, 4):
-        return False
-    if n != 3:
-        raise ValueError(f"arms: {n} (3: two players share arm 2; 4, the default: an arm each)")
-    if (config.get("robot") or "so_101") != "gen3_lite":
+    on = three_arms.is_on(config)
+    if on and config.get("robot") != "gen3_lite":
         raise ValueError("arms: 3 is the Gen3 lite's table: say robot: gen3_lite")
-    return True
-
-
-def _of(player: int) -> dict:
-    p = numbers()["players"].get(str(player))
-    if p is None:
-        raise ValueError(f"no player {player}: players are 1 to 4")
-    return p
+    return on
 
 
 def arm_of(player: int, config: dict | None) -> int:
     """The arm that moves this player's pieces and takes its pictures."""
-    return int(_of(player)["arm"]) if shared(config) else int(player)
+    return three_arms.arm_of(player) if shared(config) else int(player)
 
 
 def look_of(player: int, config: dict | None) -> str | None:
     """``right`` or ``left``: which way the shared arm turns for this player's picture; None for an arm of its own."""
-    return _of(player).get("look") if shared(config) else None
+    return three_arms.look_of(player) if shared(config) else None
 
 
 def seat_of(player: int, config: dict | None) -> int:
     """The side of the table this player is told it from: where its picture is taken from."""
-    return int(_of(player).get("sees_as", _of(player)["arm"])) if shared(config) else int(player)
-
-
-def waiting(scene: str) -> dict[int, list]:
-    """{player: [(x, y), ...]} of the pieces of the players who share an arm."""
-    return {int(p): [tuple(xy) for xy in v] for p, v in numbers()["boards"][scene]["waiting"].items()}
-
-
-def look_q(scene: str, side: str) -> list[float]:
-    """The shared arm's joint angles when it looks at this board for one of its players."""
-    looks = numbers()["boards"][scene].get("looks")
-    if not looks or not looks.get(side):
-        raise ValueError(f"no look to the {side} for {scene} yet (edwin_sim/three_arms.json)")
-    return [float(q) for q in looks[side]["q_rad"]]
+    return three_arms.sees_as(player) if shared(config) else int(player)
 
 
 # ---------------------------------------------------------------------- the words
