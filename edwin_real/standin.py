@@ -77,7 +77,8 @@ class _No(Exception):
 
 class StandIn:
     def __init__(self, q=None, rate: float = 1.0, block: float | None = None, firmware: str = "2.3.4",
-                 model_id: int = 2, drift: float = 0.0, serial: str = "STAND-IN", ip: str = "127.0.0.1", port: int = 0):
+                 model_id: int = 2, drift: float = 0.0, serial: str = "STAND-IN", ip: str = "127.0.0.1", port: int = 0,
+                 retract=None):
         from kortex_api.autogen.messages import ControlConfig_pb2 as G
 
         self.q = np.array(model.RETRACT if q is None else q, float) / DEG           # deg
@@ -100,6 +101,7 @@ class StandIn:
         self.sessions_closed = 0
         self.stopped_alone = 0                   # times it stopped by itself: the PC went silent
         self.slowest_z = np.inf
+        self.retract = np.array(model.RETRACT if retract is None else retract, float)     # rad: its own Retract
         self.muted = False
         self.hurry = 1.0                         # a pose to go to is reached this many times faster than asked
         self.jumpy = 1.0                         # every third speed reading is this many times the truth
@@ -300,7 +302,7 @@ class StandIn:
     def _do_ReadAllActions(self, conn, req, ans):
         from kortex_api.autogen.messages import Base_pb2 as B
 
-        for i, (n, q) in enumerate((("Home", model.HOME), ("Retract", model.RETRACT))):
+        for i, (n, q) in enumerate((("Home", model.HOME), ("Retract", self.retract))):
             a = ans.action_list.add()
             a.name, a.handle.identifier, a.handle.action_type = n, i + 1, B.REACH_JOINT_ANGLES
             for j in range(6):

@@ -460,6 +460,18 @@ def test_out_of_the_fold_with_a_jumpy_speed_reading(arm_on):
         assert r.sent and s.q[2] == pytest.approx(140.2, abs=0.1) and not {"Stop", "ApplyEmergencyStop"} & set(s.calls)
 
 
+@pytest.mark.parametrize("firmware", ["2.1.1", "2.3.4"])
+def test_a_retract_right_at_the_limit_stops_short_of_it(arm_on, firmware):
+    """The first real arm's own Retract has its elbow at 150 deg, its limit; the guards stay 3 deg off."""
+    said, own = [], np.array([-3, 21, 150, -88, -40, -87]) * DEG
+    with arm_on(q=M.HOME, said=said, firmware=firmware, retract=own) as (s, arm):
+        r = arm.retract()
+        assert r.sent and s.q[2] == pytest.approx(146.9, abs=0.2) and np.allclose(np.delete(s.q * DEG, 2), np.delete(own, 2), atol=0.2 * DEG)
+        assert any("joint 3 is at 150 deg there, its limit; stopping 3 short" in x for x in said)
+        arm.home()
+        assert np.allclose(s.q * DEG, M.HOME, atol=0.2 * DEG)
+
+
 def test_the_serial_number_is_the_bases(arm_on):
     """The first real arm calls itself L31-...-P000000: four arms would have had one name."""
     with arm_on(serial="WO1-0") as (s, arm):
