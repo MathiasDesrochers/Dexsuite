@@ -7,7 +7,8 @@ pose, takes its picture and comes home. The moves are fixed (``GAMES``), no rule
 players. For each move: how far off its spot the piece ended, what the arm or its piece touched, whether anything else moved.
 For each look: which cells of the board aren't seen (``armview``'s rule: half of the patch a piece stands on), which are cut by
 the picture's edge (a corner of the cell is outside: "the whole board" means none), what was touched, and which way up the picture is for its
-player (0 degrees: the seat it is told to see from is exactly at the bottom). ``result.json`` has it all.
+player (0 degrees: the seat it is told to see from is exactly at the bottom). ``result.json`` has it all, written after each move. ``--start 6``: the game goes on after its first 6 moves, the pieces put where they
+belong (a run that was stopped by the launcher's time limit).
 """
 
 from __future__ import annotations
@@ -117,12 +118,19 @@ def look(t, views, player, out, pictures):
     return r
 
 
-def play(t, views, game, folder, looks=True, pictures=False, say=print):
-    res = {"looks": [], "moves": []}
+def after(t, moves) -> dict:
+    """{piece: place} once these moves of a game are played, each player's pieces taken in their order."""
+    mine = {p: [k for k, q in t.pieces.items() if q.owner == p and q.movable] for p in t.players}
+    return {mine[player].pop(0): to for player, to in moves}
+
+
+def play(t, views, game, folder, looks=True, pictures=False, say=print, res=None, keep=lambda: None, start=0):
+    res = {} if res is None else res
+    res.update(looks=[], moves=[])
     pics = folder if pictures else None
-    for player, to in game:
+    for player, to in game[start:]:
         if looks:
-            res["looks"].append(look(t, views, player, res["looks"], pics))
+            res["looks"].append(look(t, views, player, res["looks"] + [None] * start, pics))
             say(json.dumps(res["looks"][-1]), flush=True)
         at = where(t)
         piece = next((p for p, q in t.pieces.items() if q.owner == player and str(at.get(p)).startswith("s")), None)
@@ -137,6 +145,7 @@ def play(t, views, game, folder, looks=True, pictures=False, say=print):
                              "reason": r["reason"], "ended": ended, "off_mm": round(off, 3),
                              "touched": sorted(w.seen), "looked": w.looked, "held": w.held, "sim_s": r["sim_s"]})
         say(json.dumps(res["moves"][-1]), flush=True)
+        keep()
     return res
 
 
@@ -159,6 +168,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--config", default="{}")
+    ap.add_argument("--start", type=int, default=0, help="go on after this many moves of the game")
     ap.add_argument("--no-looks", action="store_true", help="moves only (no picture is drawn)")
     ap.add_argument("--pictures", action="store_true", help="keep every picture")
     a = ap.parse_args()
@@ -170,16 +180,26 @@ def main():
                     **json.loads(a.config))
     print(f"built, {time.time() - t0:.0f} s", flush=True)
     res = {"scene": a.scene, "seed": a.seed, "config": a.config, "numbers": three_arms.data()["boards"][a.scene].get("state")}
+    file = os.path.join(a.out, f"result{f'_from{a.start}' if a.start else ''}.json")
+
+    def keep():
+        res["wall_s"] = round(time.time() - t0, 1)
+        with open(file, "w") as f:
+            json.dump(res, f, indent=1)
+
     try:
-        if not a.no_looks:        # both sides of the shared arm, on the board as built: each board, whoever plays it
+        if a.start:
+            from edwin_sim.viewcheck import put
+
+            put(t, after(t, GAMES[a.scene][:a.start]))
+            t.world.step(40)
+        elif not a.no_looks:        # both sides of the shared arm, on the board as built: each board, whoever plays it
             res["shared_looks"] = [look(t, views, p, [], None) for p in three_arms.PLAYERS if three_arms.look_of(p)]
             print(json.dumps(res["shared_looks"]), flush=True)
-        res.update(play(t, views, GAMES[a.scene], a.out, not a.no_looks, a.pictures))
+        play(t, views, GAMES[a.scene], a.out, not a.no_looks, a.pictures, res=res, keep=keep, start=a.start)
         res["verdict"] = verdict(res)
     finally:                      # what was measured is kept even if an arm gets stuck
-        res["wall_s"] = round(time.time() - t0, 1)
-        with open(os.path.join(a.out, "result.json"), "w") as f:
-            json.dump(res, f, indent=1)
+        keep()
     print(json.dumps({"scene": a.scene, **res["verdict"], "wall_s": res["wall_s"]}))
 
 
