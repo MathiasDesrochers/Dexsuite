@@ -403,7 +403,8 @@ def test_each_of_the_two_looks_is_watched_by_itself(tmp_path, monkeypatch, capsy
     assert "--turned right --cable-ok" in capsys.readouterr().out
     assert main(["--camera", "pose", "tictactoe4", "--turned", "right", "--cable-ok"]) == 0
     assert [look.cable_seen("STAND-IN", x) for x in ("tictactoe4 right", "tictactoe4 left", "tictactoe4")] == ["free", "", ""]
-    assert main(["--camera", "--go", "pose", "connect4", "--turned", "left"]) == 1
+    assert main(["--camera", "--go", "pose", "jenga", "--turned", "left"]) == 1          # no three-arm table for this one
+    assert "jenga" in capsys.readouterr().out
 
 
 # ---- the air, by another ruler than the planner's ----------------------------------------------------------------------------
