@@ -40,7 +40,9 @@ LINE = 0.003           # m: a piece ends at most this far off its spot
 class Watch:
     """What an arm touches, and what its piece touches, every 5 steps of the sim."""
 
-    def __init__(self, t, arm, piece=None):
+    def __init__(self, t, arm, piece=None, to=None):
+        racked = to is not None and t.places[to].kind == "column"
+        self.under = {k for k, pl in where(t).items() if racked and pl == to}       # a disc lands on those: no fault
         self.t, self.arm, self.piece, self.seen = t, t.arms[arm], piece, set()
         self.looked, self.held = 0, 0          # times looked, times its own piece was in the fingers (must not be 0)
 
@@ -53,7 +55,7 @@ class Watch:
         self.held += any(x.split(" - ", 1)[1].split(" (")[0] == self.piece for x in now)
         self.seen |= {x for x in now if x.split(" - ", 1)[1].split(" (")[0] != self.piece}
         for x in w.touching(self.t.pieces[self.piece].ent) if self.piece else ():
-            if x.split(" - ", 1)[1].split(" (")[0] in self.t.pieces:
+            if x.split(" - ", 1)[1].split(" (")[0] in set(self.t.pieces) - self.under:
                 self.seen.add(f"{self.piece} - {x.split(' - ', 1)[1]}")
 
     def __enter__(self):
@@ -137,7 +139,7 @@ def play(t, views, game, folder, looks=True, pictures=False, say=print, res=None
         if piece is None:
             res["moves"].append({"player": player, "arm": t.arm_of(player), "to": to, "ok": False, "reason": "no piece left"})
             continue
-        with Watch(t, t.arm_of(player), piece) as w:
+        with Watch(t, t.arm_of(player), piece, to) as w:
             r = t.do_move(player, piece, to)
         ended = where(t).get(piece)
         off = 1000 * float(np.linalg.norm(t.pieces[piece].pose()[0][:2] - t.places[to].xy))       # from the piece itself
