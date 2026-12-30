@@ -133,8 +133,8 @@ def slow_part(d: str) -> str:
 
 
 WHAT_TO_DO = {
-    "cable": "the cable between the hub and this camera: push both ends in; then turn the USB-C plug over; then another "
-             "cable, a USB 3 one (many USB-C cables aren't)",
-    "hub": "the hub itself is on a slow link: its cable into a blue socket of the PC, pushed in, and that cable a USB 3 one",
-    "pc": "into a blue socket of the PC; if it is: push both ends in, turn the USB-C plug over, then another cable, a USB 3 one",
+    "cable": "the cable from the hub to this camera: push both ends in, turn the USB-C plug over; still slow: another cable, "
+             "a USB 3 one (many USB-C cables aren't)",
+    "hub": "the hub itself is slow: its own cable into a blue socket of the PC, pushed in; still slow: another cable, a USB 3 one",
+    "pc": "into a blue socket of the PC, both ends pushed in, the USB-C plug turned over; still slow: another cable, a USB 3 one",
 }

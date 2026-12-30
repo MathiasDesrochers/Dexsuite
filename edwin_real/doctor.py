@@ -329,7 +329,7 @@ def _camera(f, found: list, running: dict, trial) -> Line:
         other = [x for x in found if x is not f and x.slow and x.hub == f.hub]
         text += f": gives a picture, on a slow USB link ({f.speed} Mb/s)" + (
             f"\n{'':<20} {' and '.join(x.serial for x in other)} too, on the same hub: they can't film together" if other else "")
-        return Line("NO", what, text, camfind.WHAT_TO_DO[f.slow_part] + ("" if seat else f". And {_camera_seat(f)}"))
+        return Line("NO", what, text, camfind.WHAT_TO_DO[f.slow_part] + ("" if seat else f"\n{'':<20} -> {_camera_seat(f)}"))
     if seat is None:
         kind = seats.free("camera")
         if not (set(kind) - {seats.TABLE} if f.realsense else seats.TABLE in kind):
@@ -402,7 +402,9 @@ def show(lines: list[Line], say=print) -> int:
     bad, new = sum(x.mark == "NO" for x in lines), sum(x.mark == "NEW" for x in lines)
     there = sum(x.mark in ("OK", "NEW") and x.what.startswith(("Gen3", "SO-101")) for x in lines)
     say("")
+    cams = sum(x.what.startswith("camera") and x.text != "none plugged in" and "not plugged in" not in x.text for x in lines)
     say(f"{there} robot{'s' * (there != 1)} answering"
+        + (f", {cams} camera{'s' * (cams != 1)}" if cams else "")
         + (f", {new} without a seat yet" if new else "")
         + (f". {bad} thing{'s' * (bad != 1)} to fix: the lines with NO." if bad else ". Nothing to fix.") + " Nothing moved.")
     return 1 if bad else 0
