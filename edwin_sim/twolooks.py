@@ -59,7 +59,7 @@ def table(scene, waiting):
     try:
         L.corner_slots = lambda *a, **k: slots
         L.ARM_DIRS[4] = L.ARM_DIRS[SHARED]     # a disc's flat side turns to the arm that takes it
-        L.C4["supply_slots"] = {k: v for k, v in order.items() if k in "13"}
+        L.C4["supply_slots"] = {}              # filled in the order given
         t = PaperTable(scene)
     finally:
         L.corner_slots, L.ARM_DIRS[4], L.C4["supply_slots"] = today, dirs, order
@@ -70,7 +70,11 @@ def planner(t, arm):
     from edwin_sim.gen3lite_arm import table_solid
     from edwin_sim.gen3lite_plan import Planner
 
-    return Planner(arm, {a: L.arm_base_pose(a) for a in ARMS}, L.HOME_Q, table_solid(L), t.solids)
+    pl = Planner(arm, {a: L.arm_base_pose(a) for a in ARMS}, L.HOME_Q, table_solid(L), t.solids)
+    # MuJoCo sorts whole bodies by their own margin first, and the planner only sets its shapes': without this it can
+    # miss a part that is near but doesn't touch (found by S16: 14 % of the poses 2 to 60 mm from another arm)
+    np.maximum.at(pl.m.body_margin, pl.m.geom_bodyid, pl.m.geom_margin)
+    return pl
 
 
 def everything(t):
@@ -133,15 +137,16 @@ class Air:
     """How far the arm of a planner is from everything that stands around it, but the table under it. Its base doesn't
     count: it never moves."""
 
-    def __init__(self, pl, home):
+    def __init__(self, pl, home, kinds=("arm", "piece", "fixed")):
         self.pl = pl
         pl._pose(home, GRIP_CLOSED)
         self.me = [g for g, w in pl.what.items() if w == "me" and pl.m.geom_contype[g] and pl.link[g] != "base_link"]
-        around = [g for g, w in pl.what.items() if w in ("arm", "piece", "fixed") and pl.d.geom_xpos[g][2] > -1.0]
+        around = [g for g, w in pl.what.items() if w in kinds and pl.d.geom_xpos[g][2] > -1.0]
         self.around = []
         for g in around:
             pts = hull_points(pl.m, pl.d, g)
             c = pts.mean(0)
+            self.ids = getattr(self, "ids", []) + [g]
             self.around.append((pl.link[g], pts, c, float(np.linalg.norm(pts - c, axis=1).max())))
 
     def __call__(self, q, g=GRIP_OPEN, far=FAR):
@@ -161,6 +166,19 @@ class Air:
             if v < best[0]:
                 best = (v, f"{pl.link[a]} - {self.around[i][0]}")
         return best
+
+
+    def fast(self, q, g, far):
+        """The same by MuJoCo's own distance, for the many poses of a path: ``far`` at most."""
+        pl = self.pl
+        pl._pose(np.asarray(q, float), g)
+        x, r = pl.d.geom_xpos, pl.m.geom_rbound
+        out = far
+        for a in self.me:
+            for b in self.ids:
+                if np.linalg.norm(x[a] - x[b]) - r[a] - r[b] < out:
+                    out = min(out, pl.mj.mj_geomDistance(pl.m, pl.d, a, b, out, None))
+        return out
 
 
 # ====================================================================== a camera place, on one side
@@ -428,15 +446,32 @@ def main_look(a, say):
 # ====================================================================== the checks
 def _moves(job):
     scene, waiting, arm, owner, slots = job
-    from edwin_sim.moves_gen3 import paper
+    from edwin_sim.moves_gen3 import plan, resting, spec, stand_of
 
     t = table(scene, waiting)
     pl, rows = planner(t, arm), []
+    air = Air(pl, np.asarray(L.HOME_Q, float), ("arm",))
+    pid = next(k for k, p in t.pieces.items() if p.movable)
     board = [k for k, p in t.places.items() if p.kind != "slot"]
     for s in slots:
         for b in board:
-            sec, why = paper(t, arm, s, b, pl, True)
-            rows.append({"player": owner, "arm": arm, "from": s, "to": b, "s": sec and round(sec, 1), "why": why[:240]})
+            piece = resting(t, s)
+            others = {f"the piece on {k}": resting(t, k) for k, p in t.places.items() if k not in (s, b) and p.kind != "column"}
+            grasp, goal, yaws, over = spec(t, pid, b, piece)
+            mv, why = plan(pl, pid, piece, others, grasp, goal, yaws, over, stand=stand_of(t, s))
+            row = {"player": owner, "arm": arm, "from": s, "to": b, "s": mv and round(mv.seconds, 1), "why": why[:240]}
+            if mv:                             # the planner's yes, measured again: the least air to the two folded arms
+                least, worst = 0.05, None
+                for tr, g in ((mv.to_piece, grasp.g_open), (mv.carry, grasp.g_hold), (mv.back, grasp.g_open)):
+                    last = None
+                    for q in tr.q:
+                        if last is None or np.max(np.abs(q - last)) > 0.06:
+                            last, v = q, air.fast(q, g, least)
+                            if v < least:
+                                least, worst = v, (q, g)
+                true = air(*worst, 0.08) if worst else (0.05, "nothing near")
+                row.update(air_mm=round(1000 * true[0], 1), nearest=true[1], air_fast_mm=round(1000 * least, 1))
+            rows.append(row)
     return rows
 
 
@@ -478,7 +513,8 @@ def main_check(a, say):
             mine = [r for r in rows if r["player"] == owner]
             bad = [r for r in mine if r["s"] is None]
             say(f"player {owner} (arm {mine[0]['arm']}): {len(mine) - len(bad)}/{len(mine)} moves planned, "
-                f"{len({r['from'] for r in mine})} places, longest {max((r['s'] for r in mine if r['s']), default=0)} s"
+                f"{len({r['from'] for r in mine})} places, longest {max((r['s'] for r in mine if r['s']), default=0)} s, "
+                f"least air to a folded arm {min(((r['air_mm'], r['nearest'], r['from'], r['to']) for r in mine if r['s']), default=None)} (50 = more)"
                 + (f"; places that fail: {({s: sum(r['from'] == s for r in bad) for s in sorted({r['from'] for r in bad})})}" if bad else ""))
             for r in bad[:6]:
                 say(f"   {r['from']} -> {r['to']}: {r['why'][:150]}")
