@@ -24,42 +24,77 @@
   }
  },
  "players_note": "look: which way the shared arm turns before it takes this player's picture. sees_as: the seat whose picture this one looks like (turned right, its camera stands on arm 1's side and sees the board as arm 1 does; turned left, as arm 3 does).",
+ "waiting_note": "Each player's places in the order they are filled. Players 2's are on the shared arm's LEFT and 4's on its right: turned right, the camera sees the pile across the board best, and the other way round (S17). Air: to the folded arms, a piece on every place and the rack; the arm's own fixed base doesn't count.",
  "boards": {
   "tictactoe": {
    "looks": {
     "right": {
      "q_rad": [
-      -0.1798,
-      -0.3403,
-      1.2898,
-      -1.4504,
-      -1.5359,
-      -0.1868
+      -0.2045,
+      -0.2038,
+      1.4669,
+      -1.4508,
+      -1.4963,
+      -0.2149
      ],
      "board_share": 0.429,
-     "from_centre_mm": 160,
+     "from_centre_mm": 165,
      "up_mm": 340,
-     "steep_deg": 64.8,
-     "air_to_folded_arms_mm": 120
+     "steep_deg": 64.1,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 118,
+     "nearest": "upper_wrist_link - arm 1",
+     "air_on_the_way_mm": 118,
+     "seconds_there": 6.8
     },
     "left": {
      "q_rad": [
-      0.2391,
-      -0.3526,
-      1.2723,
-      1.4521,
-      1.5464,
-      0.2443
+      0.2707,
+      -0.2171,
+      1.4509,
+      1.4529,
+      1.5069,
+      0.2802
      ],
      "board_share": 0.429,
-     "from_centre_mm": 160,
+     "from_centre_mm": 165,
      "up_mm": 340,
-     "steep_deg": 64.8,
-     "air_to_folded_arms_mm": 119
+     "steep_deg": 64.1,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 120,
+     "nearest": "the camera - arm 3",
+     "air_on_the_way_mm": 120,
+     "seconds_there": 4.8
     }
    },
    "waiting": {
     "2": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ],
+     [
+      -0.21,
+      0.21
+     ]
+    ],
+    "4": [
      [
       -0.21,
       -0.142
@@ -76,67 +111,79 @@
       -0.278,
       -0.346
      ]
-    ],
-    "4": [
-     [
-      -0.21,
-      0.142
-     ],
-     [
-      -0.21,
-      0.21
-     ],
-     [
-      -0.21,
-      0.278
-     ],
-     [
-      -0.21,
-      0.346
-     ],
-     [
-      -0.278,
-      0.346
-     ]
     ]
    },
-   "state": "start: found on paper by the overview, 29 Dec, not checked in the sim"
+   "state": "S17, 30 Dec: found and checked on paper (edwin_sim/twolooks.py check), not in the sim"
   },
   "tictactoe4": {
    "looks": {
     "right": {
      "q_rad": [
-      -0.4625,
-      -0.5428,
-      0.939,
-      -1.3003,
-      -1.789,
-      -0.4206
+      -0.2683,
+      -0.2292,
+      1.313,
+      -1.4528,
+      -1.6315,
+      -0.2631
      ],
-     "board_share": 0.423,
-     "from_centre_mm": 240,
-     "up_mm": 340,
-     "steep_deg": 54.8,
-     "air_to_folded_arms_mm": 15
+     "board_share": 0.459,
+     "from_centre_mm": 184,
+     "up_mm": 370,
+     "steep_deg": 63.5,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 86,
+     "nearest": "the camera - arm 1",
+     "air_on_the_way_mm": 86,
+     "seconds_there": 6.9
     },
     "left": {
      "q_rad": [
-      0.3491,
-      -0.4241,
-      0.9634,
-      1.4539,
-      1.7942,
-      0.3246
+      0.3327,
+      -0.2426,
+      1.2965,
+      1.4551,
+      1.642,
+      0.3267
      ],
-     "board_share": 0.399,
-     "from_centre_mm": 200,
-     "up_mm": 390,
-     "steep_deg": 62.9,
-     "air_to_folded_arms_mm": 59
+     "board_share": 0.459,
+     "from_centre_mm": 184,
+     "up_mm": 370,
+     "steep_deg": 63.5,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 87,
+     "nearest": "the camera - arm 3",
+     "air_on_the_way_mm": 72,
+     "seconds_there": 5.4
     }
    },
    "waiting": {
     "2": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ],
+     [
+      -0.21,
+      0.21
+     ]
+    ],
+    "4": [
      [
       -0.21,
       -0.142
@@ -153,31 +200,9 @@
       -0.278,
       -0.346
      ]
-    ],
-    "4": [
-     [
-      -0.21,
-      0.142
-     ],
-     [
-      -0.21,
-      0.21
-     ],
-     [
-      -0.21,
-      0.278
-     ],
-     [
-      -0.21,
-      0.346
-     ],
-     [
-      -0.278,
-      0.346
-     ]
     ]
    },
-   "state": "start: found on paper by the overview, 29 Dec, not checked in the sim"
+   "state": "S17, 30 Dec: found and checked on paper (edwin_sim/twolooks.py check), not in the sim"
   },
   "shape": {
    "looks": {
