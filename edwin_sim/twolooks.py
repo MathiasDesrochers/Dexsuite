@@ -130,12 +130,13 @@ def gap(A, B, n=300):
 
 
 class Air:
-    """How far the arm of a planner is from everything that stands around it, but the table under it."""
+    """How far the arm of a planner is from everything that stands around it, but the table under it. Its base doesn't
+    count: it never moves."""
 
     def __init__(self, pl, home):
         self.pl = pl
         pl._pose(home, GRIP_CLOSED)
-        self.me = [g for g, w in pl.what.items() if w == "me" and pl.m.geom_contype[g]]
+        self.me = [g for g, w in pl.what.items() if w == "me" and pl.m.geom_contype[g] and pl.link[g] != "base_link"]
         around = [g for g, w in pl.what.items() if w in ("arm", "piece", "fixed") and pl.d.geom_xpos[g][2] > -1.0]
         self.around = []
         for g in around:
@@ -314,8 +315,8 @@ class Side:
 # ====================================================================== the search
 def grid(at=None, fine=False):
     if at is None:
-        ax = [np.arange(0.08, 0.441, 0.04), np.arange(-0.12, 0.121, 0.04), np.arange(0.30, 0.701, 0.04),
-              np.arange(35.0, 90.1, 5.0), (-6.0, 0.0, 6.0)]
+        ax = [np.arange(0.08, 0.441, 0.02), np.arange(-0.12, 0.121, 0.04), np.arange(0.30, 0.701, 0.02),
+              np.arange(35.0, 90.1, 2.5), (-6.0, 0.0, 6.0)]
     else:
         st = (0.01, 0.01, 0.01, 2.5, 3.0) if fine else (0.02, 0.02, 0.02, 2.5, 3.0)
         n = (1, 1, 1, 1, 1) if fine else (1, 1, 1, 2, 1)
@@ -350,11 +351,14 @@ def _work(job):
 
 def _finish(job):
     side, at, looks = job
-    s, last = _side(side), "no pose"
-    for k in looks[:4]:
+    s, last, ways = _side(side), "no pose", []
+    for k in looks[:6]:                        # as good as the most air (10 mm): the one it reaches soonest
+        if ways and k["air"] < ways[0][0]["air"] - 0.010:
+            break
         go, last = s.trip(k["q"])
-        if go is None:
-            continue
+        if go is not None:
+            ways.append((k, go))
+    for k, go in sorted(ways, key=lambda v: v[1][0]):
         seen = s.places_seen(k["q"], at)
         return dict(k, at=at, seconds_there=go[0], seconds_back=go[1], air_on_the_way=go[2][0], nearest_on_the_way=go[2][1],
                     places_seen=seen, board_points_behind_folded_arms=s.arms_in_front(k["q"], at)), ""
