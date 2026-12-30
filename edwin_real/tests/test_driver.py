@@ -111,6 +111,28 @@ def test_the_arms_own_no_counts_too(arm_on, monkeypatch):
         assert "ExecuteWaypointTrajectory" not in s.calls
 
 
+def test_a_path_too_fast_for_the_arm_is_slowed_a_little(arm_on, monkeypatch):
+    """It draws its own curve between our points, a bit sharper than ours: its own check decides how much slower."""
+    b = M.HOME + np.array([30, 0, 20, 0, 0, 0]) * DEG
+    with arm_on(q=M.HOME) as (s, arm):
+        seconds, real = arm.prepare(line(M.HOME, b), 4.0, M.HOME)[0].seconds, s._problems
+
+        def strict(times):
+            def f(w):
+                slow = sum(x.angular_waypoint.duration for x in w.waypoints[1:]) >= times * seconds - 1e-3
+                return real(w) if slow else [("Invalid Acceleration - Provided Waypoints Lead to Go Over Maximum Acceleration", 3, 2)]
+            monkeypatch.setattr(s, "_problems", f)
+
+        strict(1.10)
+        r = arm.go_to(b, 4.0)
+        assert r.sent and r.planned_s == pytest.approx(1.12 * seconds, rel=0.01) and np.allclose(s.q * DEG, b, atol=0.1 * DEG)
+        strict(1.8)
+        s.calls.clear()
+        with pytest.raises(Refused, match="Over Maximum"):
+            arm.go_to(M.HOME, 4.0)
+        assert "ExecuteWaypointTrajectory" not in s.calls
+
+
 def test_another_robot_or_firmware(arm_on):
     with pytest.raises(ArmError, match="isn't a Gen3 lite"):
         with arm_on(model_id=1):
@@ -489,6 +511,22 @@ def test_an_arm_driven_by_hand_isnt_moved(arm_on, monkeypatch):
             with pytest.raises(ArmError, match="driven by hand"):
                 f()
         assert not (MOVES | {"PlayPreComputedJointTrajectory", "ExecuteAction"}) & set(s.calls) and np.allclose(s.q * DEG, M.HOME)
+
+
+def test_its_own_move_isnt_somebody_driving(arm_on, monkeypatch):
+    """Firmware 2.3.4 says "manually controlled" for 2.4 s after each path and 6.5 s after the gripper: no waiting for that,
+    unless the arm isn't where its own move left it."""
+    with arm_on(q=M.HOME) as (s, arm):
+        arm.joint(6, 5)
+        s.driven = True
+        for f in (lambda: arm.joint(6, 5), lambda: arm.gripper(0.5), lambda: arm.joint(6, -10)):
+            t = time.time()
+            f()
+            assert time.time() - t < 4
+        monkeypatch.setattr("edwin_real.driver.JUST_LEFT", 2.0)
+        s.q[0] += 1.0
+        with pytest.raises(ArmError, match="driven by hand"):
+            arm.joint(6, 5)
 
 
 def test_the_serial_number_is_the_bases(arm_on):

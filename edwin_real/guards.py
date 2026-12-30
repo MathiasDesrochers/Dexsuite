@@ -67,7 +67,7 @@ class Guards:
         for i, pts in enumerate(model.outline(self.camera)):
             if i == 0:
                 continue
-            w = p[:, i, None, :] + np.einsum("nij,kj->nki", R[:, i], pts)
+            w = p[:, i, None, :] + pts @ R[:, i].swapaxes(1, 2)
             h.append(self.floor.height(w).min(axis=1))
         h = np.stack(h, axis=1)
         k = h.argmin(axis=1)

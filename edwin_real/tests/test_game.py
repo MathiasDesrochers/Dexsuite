@@ -90,6 +90,16 @@ def test_a_missed_cube_is_tried_again(mirror):
     assert r["ok"] and r["agrees"] and [x["ok"] for x in r["tries"]] == [False, True] and "nothing" in r["tries"][0]["reason"]
 
 
+def test_how_fast_the_arms_go_is_asked_once(mirror, monkeypatch, tmp_path):
+    seen, real = [], mirror.table.do_move
+    monkeypatch.setattr(mirror.table, "do_move", lambda *a, speed: seen.append(speed) or real(*a, speed=speed))
+    mirror.speed = 3.0
+    mv, want = first(mirror)
+    assert mirror.play(1, mv.piece, mv.to, want)["ok"] and seen == [3.0]
+    with pytest.raises(ValueError, match="speed goes from"):
+        G.opener(False, False, str(tmp_path), speed=5)
+
+
 def test_a_fault_on_the_way_stops_the_game(mirror):
     import threading
     import time

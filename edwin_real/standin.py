@@ -71,6 +71,9 @@ def _api():
 NOT_IN_2_1 = {"GetFirmwareBundleVersions", "ValidateWaypointList", "ExecuteWaypointTrajectory"}
 
 
+_OVER = "Invalid {} - Provided Waypoints Lead to Go Over Maximum {} on Segment ({})."       # the real arm's words
+
+
 class _No(Exception):
     """The stand-in refuses a call, as the arm would."""
 
@@ -351,8 +354,14 @@ class StandIn:
                 out.append(("duration too short", i, 0))
                 continue
             v = np.abs(a[i] - a[i - 1]) / d
-            if (v > model.SPEED / DEG).any():
-                out.append(("joint speed over its limit", i, int((v - model.SPEED / DEG).argmax())))
+            if (v > 1.001 * model.PATH_SPEED / DEG).any():
+                out.append((_OVER.format(*["Speed"] * 2, i), i, int((v / model.PATH_SPEED).argmax())))
+        d = np.array([x.angular_waypoint.duration for x in w.waypoints])
+        if len(a) > 1 and d.min() >= 0.01:                    # from one point to the next, at rest before the first and after the last
+            v = np.vstack([np.zeros(6), np.diff(a, axis=0) / d[1:, None], np.zeros(6)])
+            for i, g in enumerate(np.diff(v, axis=0) / (0.5 * (d + np.r_[d[1:], d[-1]]))[:, None]):
+                if (np.abs(g) > 1.001 * model.PATH_ACCEL / DEG).any():
+                    out.append((_OVER.format(*["Acceleration"] * 2, i), i, int((np.abs(g) / model.PATH_ACCEL).argmax())))
         return out
 
     def _do_ValidateWaypointList(self, conn, req, ans):

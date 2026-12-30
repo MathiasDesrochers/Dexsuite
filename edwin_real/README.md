@@ -4,8 +4,9 @@ The LLM asks for one thing, `do_move(arm, piece, place)`. This package does it o
 and the sim's names. Everything also runs on stand-in arms, local servers that speak Kinova's protocol. It also runs the
 table's five cameras: one on each arm's hand, a wide one over the table.
 
-**First move of a real arm: 29 Dec 2026,** one joint by 22 degrees, on firmware 2.1.1. Everything else still ran on stand-ins
-only; what only a real arm can tell is listed at the end.
+**On real arms since 29 Dec 2026.** Three of them, around one table, play the game's whole moves in the air: 15 cm over the
+table, without a block, 35 to 41 s each at `--speed 4`. Not yet on real arms: the marks, a block, a game, a look with the camera
+on. What only a real arm can tell is listed at the end.
 
 ## On franka2, the robots' PC
 Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`:
@@ -18,7 +19,11 @@ cd ~/edwin-coord
 ./edwin look 3             # arm 3's camera, one picture (or 'look table')
 ./edwin cameras            # keeps the five on, and gives their pictures to games and other PCs
 ./edwin --seat 1 read      # one real arm, reading only
-./edwin --seat 1 --go home # moves it
+./edwin --seat 1 --go home --table     # to where the arms of a game wait. 'grip close' first: open fingers don't fit there
+./edwin --seat 1 --go retract          # folds it: the pose to switch it off from, it has no brakes
+./edwin --seat 1 --go holder           # turns its hand so that the side its camera goes on faces up
+./edwin --go match         # which camera is on which arm? Each hand opens its fingers in turn, and the cameras get their seats
+./edwin pages              # each arm's own web page at its own address: they all have the same one by USB
 ./edwin old <command>      # the same with Kinova's older API
 ./edwin update             # our latest code, the two environments, then doctor
 ./edwin test [old]         # the tests
@@ -33,9 +38,10 @@ isn't public and isn't in this repo: `requirements.txt` has its fingerprint. The
 work with firmware 2.3.x and 2.1.x: with another one the code reads the arm and refuses to move it.
 
 - **2.1.x** doesn't know waypoint lists. It gets the whole path instead, a row per millisecond, as Kinova's own ROS driver
-  did then (tried on a stand-in only).
+  did then (one small move on a real arm; the others were updated to 2.3.4 since).
 - **An arm resting folded past a joint limit,** as it does once switched off, takes no path that starts there. It's given
-  the end pose only, one joint at a time, and stopped if it goes too fast: `joint 3 -22` first (done on a real arm).
+  the end pose only, one joint at a time, and stopped if it goes too fast. `home`, `retract`, `joints` and `holder` do that first
+  by themselves; by hand it's `joint 3 -22`.
 
 ## Use
 ```
@@ -47,7 +53,15 @@ python -m edwin_real --seat 1 --go home           # moves
 ```
 In the order they are used at an arm: `read`, `joint 6 5`, `home`, `grip open`, `grip close`, `zone on`, `over`, `mark 1` to
 `mark 4`, `zone off`, `hover C2`, `move --height 150 --empty`, `move --empty`, `move`. Also `stop` (from another
-terminal), `clear`, `retract`, `home --table`, `replay <file>`. `python -m edwin_real <command> --help` for each.
+terminal), `clear`, `retract`, `home --table`, `joints x 20 90 x x x` (six angles, x stays), `holder`, `replay <file>`.
+`python -m edwin_real <command> --help` for each.
+
+**Several arms around one table:** before one moves, the others are read, and its path is refused if it comes within 6 to 10 cm
+of where one of them is; an arm that doesn't answer is taken where it was last seen. For that it must know where they stand: by
+their marks, or before those by `table.json` in the home folder, `{"arms": {"1": [x mm, y mm, facing deg], ...}}`, the
+table's middle at 0, 0. Without either, each is tried at every place the sim has. **Whoever moves an arm changes that file.**
+`--alone` leaves the check out. The camera counts only as designed (`edwin_sim/gen3lite_camera.json`): one put on the other side
+of the hand isn't seen, and the wrist crushes it when it folds.
 
 The arm's login is never in this repo: `EDWIN_ARM_LOGIN` (`user:password`), or `login.txt` in the home folder, or typed.
 The home folder (`EDWIN_REAL_HOME`, else `~/edwin-real`) also keeps the seats, each arm's place, the logs and the last move.
@@ -57,7 +71,7 @@ The home folder (`EDWIN_REAL_HOME`, else `~/edwin-real`) also keeps the seats, e
 python -m edwin_game.run --config edwin_game/configs/gen3_tictactoe_scripted.yaml --games 1 --backend real
 ```
 plays it on four stand-in arms. `--real-arms --go` instead: on the four real ones, only with somebody next to them; without
-`--go` it refuses. One arm moves at a time. Before each move the three others are read: home, still, fingers closed, no
+`--go` it refuses. `--arm-speed 4`: four times the slow speed they start with. One arm moves at a time. Before each move the three others are read: home, still, fingers closed, no
 fault, or nobody moves. No camera checks the board yet: where a cube is, is what the arm says it did. Cubes only, no discs.
 
 With `edwin_game/configs/play_tictactoe_seer.yaml --conditions own` instead, each agent decides from its own arm's picture:
@@ -96,10 +110,13 @@ with Arm(ip, login=(user, word), guards=guards.make(), go=True) as arm:
 
 ## What it holds to
 - No `--go`, no command: nothing that moves the arm, its gripper or its settings.
-- Slow: 10 deg/s per joint and 50 mm/s at the hand; `--speed` up to 4 times that, still under Kinova's own limits.
+- Slow: 10 deg/s per joint and 50 mm/s at the hand; `--speed` up to 4 times that, or what the arm accepts in a path if that's
+  less: 29 deg/s for joints 1 to 3 and 21 deg/s2 for the elbow (`model.PATH_SPEED`, `PATH_ACCEL`: asked on three arms, lower than
+  Kinova's tables). It speeds up and slows down gently: the arm refuses a sudden change long before those.
 - Before a path is sent: it starts where the arm is; no jump; 3 deg inside every joint limit; nothing but the base closer
-  than 50 mm to the table; the arm doesn't hit itself; speeds and accelerations. Then the arm's own check of it. During a
-  `move`, and only once the four marks have said where the table is, the 50 mm become 5.
+  than 50 mm to the table; the arm doesn't hit itself, nor another arm; speeds and accelerations. Then the arm's own check of
+  it. During a `move`, and only once the four marks have said where the table is, the 50 mm become 5.
+- If the straight way to a pose doesn't pass, it goes by a pose between, found by trying (`way.py`).
 - While it moves, 20 times a second: a fault, off its path, too low: stopped.
 - Ctrl+C, an error, a crash: the arm is stopped and the session closed. The program killed or the cable out: the arm is
   told, when we connect, to stop by itself after 1 s without news.
@@ -114,19 +131,19 @@ its four marks, driven there with the Xbox pad; three give the base's place and 
 `python -m edwin_real.place` says how good that is with 1 mm of noise on every reading.
 
 ## Files
-`driver.py` the arm · `guards.py` what a path must pass · `paths.py` joint-path files and their slowing down · `model.py`,
-`shape.py`, `body.py` the arm on paper · `place.py`, `sheet.py` the marks · `move.py` the move · `standin.py` the stand-in ·
+`driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it · `way.py` a pose between · `paths.py`
+joint-path files and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `pages.py` the arms' web pages · `place.py`, `sheet.py` the marks · `move.py` the move · `standin.py` the stand-in ·
 `draw.py` a move in pictures · `game.py` a game on four arms · `usb.py` one plug per arm · `seats.py` who sits where ·
 `doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
-arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
+arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `whose.py` which camera is on which arm · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
 
 ## Not known until a real arm says
-- How far it goes on after a normal stop: Kinova's release notes say "significantly far". `joint 1 20 --stop-after 1` measures
-  it, with `--quick` for the emergency stop.
+Known since 30 Dec 2026, from three arms: a normal stop at 10 deg/s takes 0.15 s and half a degree; they stay within 0.8 deg of
+their path and end within 0.23 deg; four by USB get along on one PC, and so does Kinova's 2.9.1. Not known:
+- How far one goes on after a normal stop at `--speed 4`. `joint 1 20 --stop-after 1` measures it, with `--quick` for the
+  emergency stop.
 - That it holds its pose after an emergency stop from here or from the pad's RB, and that it stops by itself when the
   cable comes out.
-- By USB on Linux: the first real arm came up as planned (driver `rndis_host`, its plug named, its address answers). Not known:
-  how four behave together, and that Kinova's 2.9.1 gets along with a Gen3 lite.
 - What the camera's cable does at the look poses: they bend joint 5 to 117-135 degrees.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
-- How well it follows a path, and where its fingertips really are: the model's arm is perfect, a real one isn't.
+- Where its fingertips really are: the model's arm is perfect, a real one isn't.

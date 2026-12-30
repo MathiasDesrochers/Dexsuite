@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from edwin_real import guards, home_folder, model
+from edwin_real import guards, home_folder, model, way
 from edwin_real import place as pl
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
@@ -109,6 +109,8 @@ def parser():
     c.add_argument("--test", type=float, metavar="MINUTES", help="film them all for so long, count what's missing, end")
     c.add_argument("--pretend", action="store_true", help="five pretend cameras")
     c.add_argument("--port", type=int, default=8791)
+    cmd("match", "which camera is on which arm: the arms open their fingers one after the other, and each camera that sees its "
+                 "own gets that arm's seat. Needs --go")
     c = cmd("light", "find one exposure and white balance for the four arms' cameras, and hold it. They must see the table")
     c = cmd("pose", "go to the arm's look pose for this board, slowly, and back: somebody watches the camera's cable")
     c.add_argument("board", help="the board: tictactoe, tictactoe4, connect4, shape")
@@ -125,7 +127,9 @@ def parser():
     c = cmd("home", "go to Kinova's Home")
     c.add_argument("--table", action="store_true", help="where the arms of a table for four wait, folded back. Its base must "
                    "be clamped: the weight hangs behind it")
-    cmd("retract", "fold up: Kinova's Retract")
+    cmd("retract", "fold up: Kinova's Retract. The pose to switch it off from: it has no brakes")
+    cmd("holder", "the hand level, the side its camera goes on facing up, where the other arms are farthest: to put the "
+                  "camera's holder on or take it off")
     c = cmd("grip", "the gripper: open, close, or a width in mm")
     c.add_argument("to")
     cmd("stop", "stop the arm, from another terminal")
@@ -155,7 +159,7 @@ def parser():
     return p
 
 
-MOVES = {"joint", "joints", "home", "retract", "grip", "over", "hover", "move", "replay", "pose"}      # these look at the other arms
+MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "hover", "move", "replay", "pose"}      # these look at the other arms
 
 
 @contextlib.contextmanager
@@ -164,7 +168,7 @@ def connected(a, say=print):
     logs = os.path.join(home_folder(), "logs")
     os.makedirs(logs, exist_ok=True)
     log = os.path.join(logs, time.strftime("%Y%m%d-%H%M%S-") + a.what + ("" if a.ip or a.seat else "-standin") + ".jsonl")
-    g = guards.make(camera=a.camera)
+    g = guards.make(camera=a.camera or a.what == "holder")
     kw = dict(go=a.go, log=log, say=say, undo_dir=os.path.join(home_folder(), "undo"))
     if a.ip or a.seat:
         word = login()
@@ -295,6 +299,22 @@ def look_around(a) -> int:
     return doctor.show(doctor.look(kept_login()))
 
 
+def match(a) -> int:
+    from edwin_real import camfind, camlook, others, whose
+
+    if not a.go:
+        raise ArmError("match: the arms open their fingers for it. Not without --go")
+    found = [f for f in camfind.find() if f.realsense]
+    if not found:
+        raise CameraError("no RealSense is plugged in")
+    with others.together(login(), go=True, logs=os.path.join(home_folder(), "logs"), name="match") as links:
+        its = whose.match(links, found, lambda f: camlook.first(f, camlook.WARM_ALL))
+    print(*whose.give_seats(its), sep="\n")
+    left = [n for n in links if n not in its]
+    print(f"not sure of arm {', '.join(map(str, left))}: './edwin look all' shows the pictures" if left else "every arm has its camera")
+    return 1 if left else 0
+
+
 def cameras(a) -> int:
     """``look``, ``cameras`` and ``light``: no arm in any of them."""
     from edwin_real import camlook, camtest
@@ -371,6 +391,8 @@ def run(a) -> int:
         return look_around(a)
     if a.what in ("look", "cameras", "light"):
         return cameras(a)
+    if a.what == "match":
+        return match(a)
     if a.what == "pages":
         from edwin_real import pages
 
@@ -393,16 +415,22 @@ def run(a) -> int:
             to = arm.read().q.copy()
             for k, x in enumerate(a.angles):
                 to[k] = to[k] if x is None else x * DEG
-            arm.go_to(to, a.speed, "to that joint pose")
+            way.go(arm, to, a.speed, "to that joint pose")
         elif w == "home":
             if a.table:
                 from edwin_real.move import table_home
 
-                arm.go_to(table_home(), a.speed, "to where the table's arms wait")
+                way.go(arm, table_home(), a.speed, "to where the table's arms wait")
             else:
-                arm.home(a.speed)
+                way.go(arm, arm.named_pose("Home"), a.speed, "to Home")
         elif w == "retract":
-            arm.retract(a.speed)
+            way.go(arm, arm.named_pose("Retract"), a.speed, "to Retract")
+        elif w == "holder":
+            from edwin_real import look
+
+            way.go(arm, lambda q, grip: look.collar_way(q, arm.guards, grip, a.speed), a.speed, "to where its camera is put on")
+            print("the holder's camera half goes on top, whatever its plate says about joint 6: that one is turned now. Once it's on "
+                  "and plugged in: 'look all' first, its picture must be upright. Then 'match', and --camera with every command")
         elif w == "grip":
             arm.gripper({"open": 0.0, "close": 1.0}[a.to] if a.to in ("open", "close") else model.grip_for(float(a.to) / 1000))
         elif w == "stop":

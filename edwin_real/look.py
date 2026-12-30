@@ -20,6 +20,11 @@ from edwin_real.guards import Refused
 from edwin_real.paths import Path
 
 FOV_V = 42.0                     # degrees, a D435i's colour camera (the sim's number)
+# To put the camera's collar on: the hand level, 34 cm in front of the base and 38 cm up, pointing away from it, the side the
+# camera goes on facing up. Joint 1 then turns the whole arm to the side with the most room.
+COLLAR = np.array([15.0, -5.0, 114.0, -61.0, 32.0, -115.0]) * model.DEG
+TURNS = (90, -90, 110, -110, 70, -70, 130, -130, 50, -50, 0)          # deg, the first ones out of the table's middle
+ROOM = 0.30                      # m to the nearest other arm: more than that is no better
 SETTLE = 0.3                     # s the arm is given to stop shaking
 STILL_WAIT = 4.0                 # s it may take to stand still
 OPEN, CLOSED = 0.0, 1.0          # Kinova's gripper
@@ -133,6 +138,30 @@ def stands_still(link) -> dict:
         time.sleep(0.05)
     return {"stopped": int(1000 * time.time()) / 1000}      # to the ms, never later than it was: a picture that began right
                                                             # after the stop would else look older than it
+
+
+def collar_way(now, guards, grip: float = 1.0, speed: float = 1.0) -> list:
+    """The joint poses (rad) to go through (``way.find``), up to the one in which somebody puts the camera's collar on this hand
+    or takes it off: ``COLLAR``, turned to the side where the other arms are farthest. ``guards`` must count the camera: it's
+    there on the way back. Once it's on, its picture is upright in this pose; if it isn't, the camera is on the wrong side of
+    the hand. Raises ``Refused`` if no side has a way there."""
+    from edwin_real.way import find
+
+    if not guards.camera:
+        raise Refused("this pose is checked with the camera on the hand: add --camera")
+    sides = []
+    for turn in TURNS:
+        q = COLLAR + np.array([turn, 0, 0, 0, 0, 0]) * model.DEG
+        if abs(q[0]) <= model.LIMIT[0] - guards.joint_margin:
+            near = [x for x, _ in guards.others.nearest(q, grip).values()] if guards.others is not None else []
+            sides.append((-round(min([ROOM, *near]), 3), len(sides), q))
+    why = ""
+    for _, _, q in sorted(sides, key=lambda x: x[:2]):
+        try:
+            return find(now, q, guards, grip, speed, patience=8.0)
+        except Refused as e:
+            why = why or str(e)
+    raise Refused(f"no way to a pose for the camera's collar: {why}")
 
 
 def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:

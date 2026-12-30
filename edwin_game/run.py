@@ -436,6 +436,8 @@ def main(argv=None):
                     help="real backend: the cameras are on the arms and over the table, also when no agent asks for a picture; "
                          "with an address: ask the cameras' program there")
     ap.add_argument("--film", action="store_true", help="real backend: every camera films the run, into <run>/film")
+    ap.add_argument("--arm-speed", type=float, default=1.0, help="real backend: how fast the arms go, 1 (slow) to 4 (right under "
+                                                                 "what they accept)")
     ap.add_argument("--out", default=os.path.expanduser("~/edwin-coord/runs/agents"))
     ap.add_argument("--budget-usd", type=float, default=0.0)
     ap.add_argument("--ledger-cap-usd", type=float, default=5.0, help="cap on the ledger's total (S2: $5)")
@@ -480,7 +482,7 @@ def main(argv=None):
     if a.backend == "real":
         from edwin_real.game import opener
 
-        ctx.real = opener(a.real_arms, a.go, out_dir, a.cameras or "", a.film)
+        ctx.real = opener(a.real_arms, a.go, out_dir, a.cameras or "", a.film, a.arm_speed)
     if any(wants_pictures(c) for c in conds.values()):
         if a.backend == "text":
             camera = ctx.pictures = FastPictures(ctx.picture_dir)

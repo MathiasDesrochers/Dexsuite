@@ -1,6 +1,7 @@
 """A path that comes near another arm of the table is refused; one that goes away from it isn't."""
 
 import json
+import time
 
 import numpy as np
 import pytest
@@ -86,6 +87,24 @@ def test_away_is_fine_and_nearer_is_not(pair):
     way = [x for x in np.linspace(0, 1, 40)]
     g = [o.nearest(OVER + s * (away - OVER), 1.0)[3][0] for s in way]
     assert (o.check(line(OVER, away), 1.0) == []) == (min(g) >= g[0] - others.SLACK)
+
+
+def test_what_isnt_worked_out_is_far(pair):
+    """Far from the other arm, poses are skipped: only those that can't be too near. The rest are as if none was."""
+    rng, skipped = np.random.default_rng(5), 0
+    for _ in range(12):
+        it = seen(rng.uniform(-1, 1, 6) * model.LIMIT, ["on its left", "opposite", "on its right"][int(rng.integers(3))])
+        o = others.Others({2: it}, pair=pair)
+        p = line(rng.uniform(-1, 1, 6) * model.LIMIT, rng.uniform(-1, 1, 6) * model.LIMIT)
+        gone = np.r_[0.0, np.cumsum(np.abs(np.diff(p.q, axis=0)) @ others.LEVER)]
+        rows = np.unique(np.linspace(0, len(p.q) - 1, 60).astype(int))
+        poses = [(p.q[i], 1.0, "") for i in rows]
+        every, some = (np.array([x[0] for x in o._gaps(it, it.where[0], poses, g, others.KEEP_OFF)]) for g in (None, gone[rows]))
+        far = np.isinf(some)
+        assert np.allclose(every[~far], some[~far], atol=1e-4)
+        assert (every[far] >= min(every[0] - others.SLACK, others.KEEP_OFF)).all()
+        skipped += far.sum()
+    assert skipped > 100
 
 
 def test_one_that_is_off_is_given_more_room(pair):
@@ -182,3 +201,33 @@ def test_looking_around(tmp_path, monkeypatch):
     others.saw("D", State(TUCK), "2026-12-29 23:48")
     assert others.around(("u", "p"), 2).arms[4].when == "2026-12-29 23:48"
     assert json.load(open(tmp_path / "last_seen.json"))["D"]["grip"] == 1.0
+
+
+def test_all_connected_together(tmp_path, monkeypatch):
+    """Two pretend arms at once, a third one off: each one's guards know the two others, and read the connected one again."""
+    from edwin_real import doctor, driver, seats
+    from edwin_real.standin import StandIn
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    for n, s in ((1, "A"), (3, "C"), (4, "D")):
+        seats.give("gen3_lite", s, n)
+    others.saw("D", State(TUCK), "2026-12-29 23:48")
+    monkeypatch.setattr(doctor, "gen3_serials", lambda login: {"A": "arm0", "C": "arm1"})
+    q = move.table_home()
+    with StandIn(q=q, rate=10, serial="A") as a, StandIn(q=q, rate=10, serial="C") as c:
+        port, real = {"A": a.port, "C": c.port}, driver.Arm
+        for x in (a, c):
+            x.grip = x._grip_to = 1.0
+        monkeypatch.setattr(driver, "Arm", lambda ip, login, g, plug, expect, **kw: real("127.0.0.1", login, g, port=port[expect], expect=expect, **kw))
+        with others.together(("u", "p"), go=True, say=lambda *_: None, logs=str(tmp_path)) as links:
+            assert set(links) == {1, 3} and set(links[1].guards.others.arms) == {3, 4} and links[1].guards.others.arms[4].off
+            assert links[1].joint(6, 5).sent
+            c.q = np.degrees(OVER)                                              # somebody put arm 3 over the middle since
+            assert not links[1].guards.others.check(line(q, q + [0, 0, 0, 0, 0, 0.1]), 1.0)
+            assert np.allclose(links[1].guards.others.arms[3].q, OVER, atol=1e-3)
+            c.path = (np.array([0.0, 40.0]), np.vstack([c.q, c.q + [40, 0, 0, 0, 0, 0]]), 0.0)                 # and now it turns
+            time.sleep(0.2)
+            with pytest.raises(guards.Refused, match="arm 3 is moving"):
+                links[1].joint(6, 5)
+            c.path = None
+        assert json.load(open(tmp_path / "last_seen.json"))["A"]["q_deg"][5] == pytest.approx(np.degrees(q[5]) + 5, abs=0.2)

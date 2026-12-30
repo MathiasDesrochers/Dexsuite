@@ -73,6 +73,23 @@ def test_a_base_on_its_plate(home):
     assert main(["--go", "--base-height", "35", "zone", "on"]) == 0
 
 
+def test_poses_by_name_and_by_angles(home, capsys):
+    """Fold, wait, fold again (not straight: the hand would go through the arm), a pose in angles, the holder's pose."""
+    assert main(["--go", "--speed", "4", "home", "--table"]) == 1 and "Close the gripper first" in capsys.readouterr().out
+    assert main(["--go", "grip", "close"]) == 0
+    assert main(["--go", "--speed", "4", "home", "--table"]) == 0 and np.allclose(at(home), move.table_home(), atol=0.3 * DEG)
+    assert "not straight" in capsys.readouterr().out
+    assert main(["--go", "--speed", "4", "retract"]) == 0 and np.allclose(at(home), M.RETRACT, atol=0.3 * DEG)
+    assert main(["--go", "--speed", "4", "joints", "20", "x", "120", "x", "x", "-60"]) == 0
+    want = M.RETRACT.copy()
+    want[[0, 2, 5]] = np.array([20, 120, -60]) * DEG
+    assert np.allclose(at(home), want, atol=0.3 * DEG)
+    put(home, M.RETRACT)
+    assert main(["--go", "--speed", "4", "holder"]) == 0
+    R, _ = M.frames(at(home))
+    assert R[5][2, 0] > 0.999 and "it must be upright" in capsys.readouterr().out
+
+
 def test_marks_out_of_order_or_stale(home, capsys):
     assert main(["mark", "2"]) == 1 and "must be closed" in capsys.readouterr().out
     assert not (home / "place.json").exists()

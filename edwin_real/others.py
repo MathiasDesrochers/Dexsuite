@@ -9,6 +9,7 @@ off, and an arm without power sinks: it's taken where it was last seen, and kept
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -27,7 +28,9 @@ KEEP_TOLD = 0.100       # m: the same where somebody said where they stand: that
 KEEP_OFF = 0.100        # m: the same for one that doesn't answer
 SLACK = 0.003           # m: an arm that starts nearer than that may go away, or stay as near
 FAR = 0.5               # m: beyond this it doesn't matter how far
-STEP = 0.015            # m: about how far the hand goes between two checked poses
+STEP = 0.015            # m: no part of the arm goes much farther than this between two checked poses
+LEVER = np.array([0.81, 0.81, 0.53, 0.30, 0.28, 0.14])      # m: no part of the arm, its camera included, is ever farther than this
+#                                                            from the axis of each joint (from 20,000 poses, a little added)
 
 
 @dataclass
@@ -148,21 +151,24 @@ class Pair:
 
 @dataclass
 class Others:
-    """What the guards ask (``Guards.others``). ``arms``: {number: Seen}; ``me``: (base position, yaw) of this arm."""
+    """What the guards ask (``Guards.others``). ``arms``: {number: Seen}; ``me``: (base position, yaw) of this arm.
+    ``links``: {number: driver.Arm} of the arms this program is connected to: they are read again at every question."""
 
     arms: dict
     me: tuple = field(default_factory=lambda: _sim_place(1))
     pair: Pair = field(default_factory=Pair)
+    links: dict = field(default_factory=dict)
 
     def check(self, p, grip: float) -> list[str]:
         """Why this path comes too near another arm, for each arm it does."""
-        turn = np.abs(np.diff(p.q, axis=0)).sum(axis=1).sum() if len(p.q) > 1 else 0.0
-        n = int(np.clip(math.ceil(0.76 * turn / STEP) + 1, 2, len(p.q))) if len(p.q) > 1 else 1
-        rows = np.unique(np.linspace(0, len(p.q) - 1, n).astype(int))
-        return self._no([(p.q[i], grip, f"at {p.t[i]:.1f} s") for i in rows])
+        self.refresh(self.links)
+        gone = np.r_[0.0, np.cumsum(np.abs(np.diff(p.q, axis=0)) @ LEVER)]          # no part of the arm has gone farther than this
+        rows = np.unique(np.r_[0, np.searchsorted(gone, np.arange(STEP, gone[-1], STEP)), len(p.q) - 1])
+        return self._no([(p.q[i], grip, f"at {p.t[i]:.1f} s") for i in rows], gone[rows])
 
     def gripper(self, q, now: float, to: float) -> list[str]:
         """The same for the fingers opening or closing where the arm is."""
+        self.refresh(self.links)
         return self._no([(q, x, "with its fingers there") for x in np.linspace(now, to, 5)])
 
     def refresh(self, links: dict):
@@ -184,22 +190,28 @@ class Others:
             out[k] = min(r)
         return out
 
-    def _gaps(self, s, where, poses):
+    def _gaps(self, s, where, poses, gone=None, keep: float = 0.0):
+        """How near each pose is: [(m, my part, its part)]. With ``gone``, how far any part of this arm may have gone by each
+        pose: where it can't have come nearer than ``keep`` (or than it was at the start) it isn't worked out, and says inf."""
         self.pair.put("me ", *self.me)
         self.pair.put("it ", where[1], where[2], s.q, s.grip)
-        out = []
-        for q, grip, _ in poses:
+        out, last, room = [], 0, -1.0
+        for i, (q, grip, _) in enumerate(poses):
+            if gone is not None and i < len(poses) - 1 and gone[i] - gone[last] < room:
+                out.append((np.inf, "", ""))
+                continue
             self.pair.put("me ", q=q, grip=grip)
             out.append(self.pair.gap())
+            last, room = i, out[-1][0] - min(out[0][0] - SLACK, keep) - 0.002
         return out
 
-    def _no(self, poses) -> list[str]:
+    def _no(self, poses, gone=None) -> list[str]:
         no = []
         with self.pair._one:
             for k, s in self.arms.items():
                 keep, worst = max(s.keep, KEEP_OFF if s.off else 0.0), None
                 for w in s.where:
-                    g = self._gaps(s, w, poses)
+                    g = self._gaps(s, w, poses, gone, keep)
                     far = np.array([x[0] for x in g])
                     bad = far < min(far[0] - SLACK, keep)
                     if bad.any():
@@ -286,8 +298,6 @@ def around(login, me: int, camera: bool = True) -> Others | None:
     """The other arms that have a seat, read now, all at once. None: there are none. Raises ``Refused`` if one is moving,
     or doesn't answer and was never seen."""
     from edwin_real import seats
-    from edwin_real.guards import Refused
-    from edwin_real.place import told
 
     serial = {n: seats.serial_at("gen3_lite", n) for n in seats.seats_for("gen3_lite") if n != me}
     serial = {n: s for n, s in serial.items() if s}
@@ -297,6 +307,46 @@ def around(login, me: int, camera: bool = True) -> Others | None:
     t = [threading.Thread(target=lambda n=n, s=s: got.update({n: _read(login, s)}), daemon=True) for n, s in serial.items()]
     [x.start() for x in t]
     [x.join(20.0) for x in t]
+    return _as_they_are(me, serial, got, Pair(camera))
+
+
+@contextlib.contextmanager
+def together(login, go: bool = False, camera: bool = True, say=print, logs: str | None = None, name: str = "together"):
+    """Every arm that has a seat and answers, connected for as long as this lasts: {number: driver.Arm}. Each one's guards know
+    the others: those are read again before each of its moves; one that doesn't answer is where it was last seen."""
+    from edwin_real import doctor, guards, seats, usb
+    from edwin_real.driver import Arm, ArmError
+
+    serial = {n: s for n in seats.seats_for("gen3_lite") if (s := seats.serial_at("gen3_lite", n))}
+    plug, links = doctor.gen3_serials(login), {}
+    pair = Pair(camera)
+    if logs:
+        os.makedirs(logs, exist_ok=True)
+    with contextlib.ExitStack() as st:
+        for n, s in serial.items():
+            if s in plug:
+                log = os.path.join(logs, time.strftime(f"%Y%m%d-%H%M%S-{name}-arm{n}.jsonl")) if logs else None
+                links[n] = st.enter_context(Arm(usb.ARM_IP, login, guards.make(camera=camera), go=go, plug=plug[s], expect=s, say=say,
+                                                log=log, undo_dir=os.path.join(home_folder(), "undo")))
+        now = {n: a.read() for n, a in links.items()}
+        for n, a in links.items():
+            rest = {k: s for k, s in serial.items() if k != n}
+            if rest:
+                a.guards.others = _as_they_are(n, rest, now, pair)
+                a.guards.others.links = {k: x for k, x in links.items() if k != n}
+        try:
+            yield links
+        finally:
+            for a in links.values():
+                with suppress(ArmError):
+                    saw(a.serial, a.read())
+
+
+def _as_they_are(me: int, serial: dict, got: dict, pair: Pair) -> Others:
+    """What this arm's guards need: ``serial``: {number: serial} of the others, ``got``: {number: state} of those that answered."""
+    from edwin_real.guards import Refused
+    from edwin_real.place import told
+
     mine, where = standing(me, serial)
     keep = KEEP if _measured(me) or not told(me) else KEEP_TOLD
     arms = {}
@@ -313,7 +363,7 @@ def around(login, me: int, camera: bool = True) -> Others | None:
             raise Refused(f"arm {n} has a seat, doesn't answer and was never seen here: where it is isn't known. If nothing "
                           "of it is within reach, say so with --alone")
         arms[n] = Seen(np.array(old["q_deg"]) * DEG, old["grip"], where[n], keep, True, old["when"])
-    return Others(arms, mine, Pair(camera))
+    return Others(arms, mine, pair)
 
 
 def _read(login, serial: str):

@@ -272,7 +272,7 @@ def _hand_moves(q, camera):
     """How far the fastest point of the hand goes at each step (m)."""
     R, pos = model.frames(q)
     pts = model.outline(camera)[5]
-    w = pos[:, 5, None, :] + np.einsum("nij,kj->nki", R[:, 5], pts)
+    w = pos[:, 5, None, :] + pts @ R[:, 5].swapaxes(1, 2)
     return np.linalg.norm(np.diff(w, axis=0), axis=2).max(axis=1)
 
 

@@ -659,13 +659,14 @@ class Arm:
         return self.follow(line(self.read().q, q, what), speed, what)
 
     def home(self, speed: float = 1.0) -> Report:
-        return self._named("Home", model.HOME, speed)
+        return self.go_to(self.named_pose("Home"), speed, "to Home")
 
     def retract(self, speed: float = 1.0) -> Report:
-        return self._named("Retract", model.RETRACT, speed)
+        return self.go_to(self.named_pose("Retract"), speed, "to Retract")
 
-    def _named(self, name, ours, speed):
-        q = self.named.get(name)
+    def named_pose(self, name: str) -> np.ndarray:
+        """The arm's own Home or Retract (rad), kept off the joints' limits."""
+        q, ours = self.named.get(name), {"Home": model.HOME, "Retract": model.RETRACT}[name]
         if q is None:
             raise ArmError(f"this arm has no pose called {name}")
         off = float(np.abs(wrap(q - ours)).max())
@@ -676,7 +677,7 @@ class Arm:
             j = int(np.argmax(np.abs(q) - top))
             self.say(f"note: its joint {j + 1} is at {q[j] / DEG:.0f} deg there, its limit; stopping {self.guards.joint_margin / DEG:.0f} short of that")
             q = np.clip(q, 0.2 * DEG - top, top - 0.2 * DEG)
-        return self.go_to(q, speed, f"to {name}")
+        return q
 
     def joint(self, number: int, degrees: float, speed: float = 1.0, stop_after: float | None = None,
               quick: bool = False) -> Report:

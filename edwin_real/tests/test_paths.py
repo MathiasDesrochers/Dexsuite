@@ -74,3 +74,24 @@ def test_pace_keeps_the_speeds_and_the_shape(speed):
 def test_never_faster_than_the_file():
     p = line(M.HOME, M.HOME + [10 * DEG, 0, 0, 0, 0, 0])
     assert pace(Path(np.linspace(0, 30, len(p.q)), p.q), Caps.slow(4)).seconds >= 30
+
+
+@pytest.mark.parametrize("speed", (1.0, 2.0, 4.0))
+def test_a_straight_way_starts_and_stops_gently(speed):
+    """The real arms refuse a sudden change from speeding up to slowing down long before their limits (30 Dec 2026)."""
+    rng, cap = np.random.default_rng(2), Caps.slow(speed)
+    for _ in range(20):
+        a, b = (rng.uniform(-0.6, 0.6, 6) * M.LIMIT for _ in range(2))
+        p = pace(line(a, b), cap)
+        dt = np.diff(p.t)[:, None]
+        acc = np.diff(np.diff(p.q, axis=0) / dt, axis=0) / dt[1:] / cap.accel
+        assert np.allclose(p.q[[0, -1]], [a, b]) and np.abs(acc).max() < 1.02
+        assert np.abs(np.diff(acc, axis=0)).max() < 0.3 and np.abs(acc[[0, -1]]).max() < 0.3, "a jolt"
+
+
+def test_the_arms_own_limits_are_kept():
+    """What its own check of a path allows is less than Kinova's tables."""
+    for speed in (1.0, 2.5, 4.0):
+        cap = Caps.slow(speed)
+        assert (cap.joint < M.PATH_SPEED).all() and (cap.accel < 0.95 * M.PATH_ACCEL).all()
+    assert (M.PATH_SPEED[:5] < M.SPEED[:5]).all() and (M.PATH_ACCEL < M.ACCEL).all()

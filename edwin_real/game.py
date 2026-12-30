@@ -27,6 +27,7 @@ import time
 from edwin_real import guards, home_folder, look, move
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
+from edwin_real.paths import Caps
 from edwin_real.place import Place, nominal
 from edwin_real.webcam import CameraError
 
@@ -34,10 +35,11 @@ ARMS = (1, 2, 3, 4)
 RATE = 20                       # how much faster than real time the pretend arms live
 
 
-def opener(real: bool, go: bool, out_dir: str, cameras: str = "", film: bool = False):
+def opener(real: bool, go: bool, out_dir: str, cameras: str = "", film: bool = False, speed: float = 1.0):
     """What ``edwin_game.run`` calls for each game: f(game, album) -> the table. Refuses real arms without a go, before
     anything is connected. ``cameras``: "" (only if a game asks for pictures), "yes", or the address of the cameras'
-    program. ``film``: every camera films the whole run, into ``<run>/film``."""
+    program. ``film``: every camera films the whole run, into ``<run>/film``. ``speed``: the arms', 1 (slow) to 4."""
+    Caps.slow(speed)                                         # refuses a speed out of its range
     if real and not go:
         raise SystemExit("real arms: not without --go, and only with somebody next to them")
     kept: dict = {}
@@ -47,7 +49,7 @@ def opener(real: bool, go: bool, out_dir: str, cameras: str = "", film: bool = F
             kept["cams"] = open_cameras(not real, cameras)
             if film:
                 kept["cams"].film(os.path.join(out_dir, "film"))
-        return RealMirror(game, real, out_dir, album, kept.get("cams"))
+        return RealMirror(game, real, out_dir, album, kept.get("cams"), speed)
 
     return table
 
@@ -83,14 +85,14 @@ def _marked(p: Place) -> Place:
 class RealMirror:
     """The same face as ``edwin_game.sim.SimMirror``."""
 
-    def __init__(self, game, real: bool, out_dir: str, album=None, cams=None):
+    def __init__(self, game, real: bool, out_dir: str, album=None, cams=None, speed: float = 1.0):
         """``album``: ``edwin_game.pictures.Album``, if the agents decide from pictures. ``cams``: the table's cameras; then
         every arm has its camera on its hand, for the guards too."""
         t = game.board0.t
         odd = sorted({p.kind for p in t.pieces.values() if p.movable} - {"cube"})
         if odd:
             raise SystemExit(f"the real arms only take cubes so far, not a {odd[0]} ({game.scene})")
-        self.game, self.album, self.cams, self.eyes = game, album, cams, None
+        self.game, self.album, self.cams, self.eyes, self.speed = game, album, cams, None, float(speed)
         self.wide = os.path.join(out_dir, "wide", *str(getattr(game, "tag", "game")).split("/"))
         self.n_frames, self.rows, self.serials = 0, [], {}
         self._st = contextlib.ExitStack()
@@ -164,7 +166,7 @@ class RealMirror:
             if arm in self.pretend:                          # the pretend fingers meet a cube, unless told to miss it
                 self.pretend[arm].block = None if len(tries) < fail_tries else self.table.blocks[piece].side
             try:
-                r = self.table.do_move(arm, piece, to)
+                r = self.table.do_move(arm, piece, to, speed=self.speed)
             except (ArmError, Refused) as e:                 # half-way: nobody knows where the piece is
                 self.table.blocks[piece].at = None
                 r = {"ok": False, "reason": f"{type(e).__name__}: {e}", "crashed": True}
@@ -229,7 +231,7 @@ class RealMirror:
             elif kind == "own_picture":
                 rest = {k: move.solid(b, spots=self.table.spots) for k, b in self.table.blocks.items()}
                 shot, info = look.look(self.table.links[arm], self.table.planner(arm), self.table.places[arm], look.pose(game.scene, arm),
-                                       lambda: self.cams.take(arm), rest)
+                                       lambda: self.cams.take(arm), rest, self.speed)
                 rgb = look.upright(shot.rgb, info["turned"])
                 if shot.began < info["stopped"]:
                     raise no(f"arm {arm}'s picture began {info['stopped'] - shot.began:.2f} s before the arm stood still")
