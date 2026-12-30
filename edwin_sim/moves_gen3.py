@@ -235,9 +235,10 @@ def paper(t, arm_id, src, dst, planner=None, crowded=False):
 
 def reachable(t, arm_id, place):
     """(ok, why), on paper: a piece of the scene brought to ``place`` from one of the arm's own slots (an own slot, or
-    another arm's: taken from there to the board), every other place taken."""
+    another arm's: taken from there to the board), every other place taken. ``arm_id``: a player, where players share an arm."""
     pl = t.places[place]
     own = [k for k, p in t.places.items() if p.kind == "slot" and p.owner == arm_id and k != place]
+    arm_id = t.arm_of(arm_id)
     board = [k for k, p in t.places.items() if p.kind in ("spot", "cell", "column") and not p.blocked]
     ends = board if pl.kind == "slot" else own
     base = t.arms[arm_id].pan_axis()
@@ -303,7 +304,8 @@ def spec(t, pid, target, piece: Solid):
     return g, np.r_[pl.xy, z], [G.wrap(a + math.pi / 2), G.wrap(a - math.pi / 2)], over
 
 
-def run_move(t, arm_id, pid, target):
+def run_move(t, arm_id, pid, target, who=None):
+    """``arm_id``: the arm that moves; ``who``: how a refusal names who asked ("player 4"), the arm if not said."""
     arm = t.arms[arm_id]
     p = t.pieces[pid]
     if p.kind == "block":
@@ -315,7 +317,8 @@ def run_move(t, arm_id, pid, target):
     mv, why = plan(arm.planner, pid, piece, around(t, pid), grasp, goal, yaws, over, q_start=arm.target,
                    stand=stand_of(t, t.piece_place(pid)))
     if mv is None:
-        return {"ok": False, "reason": f"arm {arm_id}: {pid} to {target}: {why}; refused before moving", "moved": False}
+        return {"ok": False, "reason": f"{who or f'arm {arm_id}'}: {pid} to {target}: {why}; refused before moving",
+                "moved": False}
     before = {a: x.q() for a, x in t.arms.items()}
     others0 = t.others_snapshot(pid)
 

@@ -48,6 +48,7 @@ a free machine: `until ~/edwin-coord/run.sh true 2>/dev/null; do sleep 60; done`
 | `seats.py` | An arm's own words: `own_name`, `real_place`, `describe`, for every place, piece and board, from where the arm sits |
 | `own_text.py` | The rules, the turn's message and the refusals told from an arm's own side; every sentence can be replaced from a config |
 | `views.py` | What each agent sees per turn: board, history, its pieces, its legal moves (shuffled with its own seed or not), candidate plans, its secret goal. `hide: teammate_first` is the baseline (the board as if the teammate's first move hadn't happened) |
+| `players.py` | Players and arms (`arms: 3`: two players share one), and the players' words |
 | `agents/` | One interface, `act(view) -> Action` and `retry(view, refused, reason)`. Scripted: `random`, `list_first`, `first_shape`, `planner`, `follower`, `list_reader` (`scripted.py`), and `seer` (`seer.py`), which decides only from its picture. `claude` (`claude.py`): the Anthropic SDK |
 | `spend.py` | Prices (with their source), the API key file, the ledger, the budget |
 | `run.py` | The runner: config -> games -> one JSONL log per game, `summary.json`, `summary.md`, the measure |
@@ -93,6 +94,7 @@ Settings per game (all in each game's `DEFAULTS`):
 - `team_build`: `teams`, `turn_order`, `plans` (explicit) or `plan_shape` + `plan_variants` + `plans_overlap` +
   `plans_reach_all`, `blocked`, `random_blocked`, `secret`, `moves` (default: the plan's size), `only_plan_cells`,
   `completion_bonus`, `off_plan_cost`, `cubes_per_arm`, `pieces` (own | team), `list_pieces` (next | all).
+- All: `robot`, `arm_camera`, and `arms: 3` (below).
 - `tictactoe`: `n` (3 or 4), `teams`, `turn_order`, `win_length`, `blocked`, `start` (`{"B2": "A"}`: placed before
   turn 0, and on the sim before the game), `pieces_per_arm`, `max_turns`.
 - `connect4`: `teams`, `turn_order`, `win_length`, `discs_per_arm`, `start` (`[["c4", "A"], ...]`), `plans`
@@ -194,6 +196,22 @@ python -m edwin_game.picturecheck same <live run> ... --work <folder>      # liv
 python -m edwin_game.picturecheck leaks <run> ...              # a shared name in an own view?
 python -m edwin_game.page --out page.html
 ```
+
+## Three arms, four players
+
+`settings: {robot: gen3_lite, arms: 3}`: four LLMs on three arms. A **player** is one LLM, an **arm** the motors. Players 1
+and 3 (team A, across from each other) have an arm each; players 2 and 4 (team B) share arm 2, which turns right to look
+for one and left for the other. They stay two agents, with their own memory, pieces and picture. The numbers (looks,
+waiting places) are in `edwin_sim/three_arms.json`. Without the setting nothing changes, not a letter.
+
+- **In the code and the logs** `arm`, `owner`, `agents`, `teams` and `turn_order` mean the player. A turn also has `robot_arm`
+  (the arm that moved) and `look` (right, left or none); the setup has `robot_arms`.
+- **The words:** `view.calls_them: arm | player`. `player` is the only choice with `arms: 3`, and works with four arms too, so
+  that the two tables can be played with the same words. A prompt then says "You are one of four players around a table";
+  the others are 'your teammate' and 'an opponent', never a side of the table. No prompt says that two players share an arm.
+- **Own view:** players 2 and 4 are told the table from the side their picture is taken from: 2 as player 1 is, 4 as player 3.
+- **What words can't hide:** the shared picture from straight above shows three arms.
+- `configs/three_<board>_scripted.yaml` (text), `three_<board>_seer.yaml` (pictures, free), `three_tictactoe_haiku.yaml` (PAID).
 
 ## A fair test
 

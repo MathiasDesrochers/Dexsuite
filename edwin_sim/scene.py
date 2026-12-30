@@ -6,6 +6,7 @@
     t.do_move(2, "R1", "C3")            # {"ok", "reason", "state_after"}
     t = Table.build("shape", robot="gen3_lite")     # the same on 4 Kinova Gen3 lite instead of 4 SO-101
     t = Table.build("shape", arm_camera=False)      # the SO-101 without the camera on its gripper (so101_camera.py)
+    t = Table.build("tictactoe", robot="gen3_lite", arms=3)     # three arms, four players: 2 and 4 share arm 2 (three_arms.py)
 
 Pieces are known by id and their poses come from the sim (state-based, no vision). Places are the spots, cells,
 columns or slots a move can involve. Moves run one at a time: the other three arms wait at home.
@@ -21,7 +22,7 @@ import time
 import numpy as np
 
 from edwin_sim import layout as L
-from edwin_sim import so101, so101_camera
+from edwin_sim import so101, so101_camera, three_arms
 from edwin_sim.robots import layout_of, reach_path, robot_of
 from edwin_sim.world import World
 
@@ -66,6 +67,12 @@ class Table:
         self.config = config
         self.robot = robot_of(config)    # "so_101" (default) or "gen3_lite"
         self.L = layout_of(self.robot)
+        self.three = three_arms.is_on(config)    # three arms for four players: 2 and 4 share arm 2
+        if self.three:
+            if self.robot != "gen3_lite":
+                raise ValueError(f"arms: 3 is for the gen3_lite, not the {self.robot}")
+            self.L = three_arms.Layout(self.L, name)
+        self.players = list(three_arms.PLAYERS) if self.three else list(self.L.ARM_DIRS)
         self.arm_camera = so101_camera.on(config)    # the SO-101's gripper carries its D435i
         self.solids: dict = {}           # name -> the scene's fixed parts, for the Gen3 lite's planner
         self.path: dict | None = None    # the last move's joint path (Gen3 lite), as written to ``paths``
@@ -184,6 +191,27 @@ class Table:
             d = json.load(open(path))
             self.reach = {(int(r["arm"]), r["place"]): bool(r["reachable"]) for r in d["rows"]}
             self.no_take = {(int(r["arm"]), r["place"]) for r in d["rows"] if r.get("take_back") is False}
+            if self.three:
+                self._reach_here(d["rows"])
+
+    def _reach_here(self, rows):
+        """The four-arm table's reach, for the places of this one: the same spot on the table is the same answer, whatever
+        its name here. A spot that table doesn't have is left to the layout's radius."""
+        at = {r["place"]: (r["x"], r["y"]) for r in rows}
+        was = {k: three_arms.same_place(p.xy, at) for k, p in self.places.items()}
+        arms = list(self.L.ARM_DIRS)
+        self.reach, self.no_take = (
+            {(a, k): self.reach[(a, w)] for k, w in was.items() for a in arms if (a, w) in self.reach},
+            {(a, k) for k, w in was.items() for a in arms if (a, w) in self.no_take})
+
+    # ------------------------------------------------------------------ players and arms
+    def arm_of(self, player: int) -> int:
+        """The arm that plays for ``player``: the same number, but for player 4 of a three-arm table (arm 2)."""
+        return three_arms.arm_of(player) if self.three else player
+
+    def who(self, player: int) -> str:
+        """How a refusal names who asked: "arm 2", or "player 4" where players share an arm."""
+        return f"{'player' if self.three else 'arm'} {player}"
 
     # ------------------------------------------------------------------ helpers
     def add_piece(self, gs, sc, pid, kind, color, size, pos, euler=(0, 0, 0), owner=None, team=None, rho=650.0,
@@ -262,11 +290,17 @@ class Table:
             places.append({"id": plid, "kind": pl.kind, "pos": [round(float(pl.xy[0]), 4), round(float(pl.xy[1]), 4),
                                                                 round(pl.z, 4)],
                            "owner": pl.owner, "blocked": pl.blocked, "occupied_by": occ})
-        return {"scene": self.name, "t_sim_s": round(self.world.t * self.world.dt, 2), "arms": arms,
-                "pieces": pieces, "places": places}
+        out = {"scene": self.name, "t_sim_s": round(self.world.t * self.world.dt, 2), "arms": arms,
+               "pieces": pieces, "places": places}
+        if self.three:       # who plays with which arm: for the script, never for an LLM
+            out["players"] = [{"id": p, "arm": self.arm_of(p), "look": three_arms.look_of(p),
+                               "team": next((k for k, v in self.teams.items() if p in v), None)} for p in self.players]
+        return out
 
     # ------------------------------------------------------------------ the move call
     def can_reach(self, arm: int, place_id: str) -> bool:
+        """Can this player's arm put a piece there? (``arm``: a player where players share an arm.)"""
+        arm = self.arm_of(arm)
         if self.reach is not None and (arm, place_id) in self.reach:
             return self.reach[(arm, place_id)]
         return self.L.place_reach_ok(arm, self.places[place_id].xy)
@@ -274,11 +308,13 @@ class Table:
     def can_take(self, arm: int, place_id: str) -> bool:
         """Can the arm pick a piece up there? As ``can_reach``, but for the few places it can only put one down (the SO-101
         with its camera, near a neighbour)."""
-        return self.can_reach(arm, place_id) and (arm, place_id) not in self.no_take
+        return self.can_reach(arm, place_id) and (self.arm_of(arm), place_id) not in self.no_take
 
     def do_move(self, arm: int, piece: str, target: str) -> dict:
-        from edwin_sim import scenes
-
+        """``arm``: who moves. On a three-arm table that is a player, 1 to 4, and what comes back and is logged has both:
+        ``player``, and ``arm``, the one that moved."""
+        if self.three:
+            return self._player_moves(arm, piece, target)
         t0 = self.world.t
         gen3 = self.robot != "so_101" and arm in self.arms
         if gen3:
@@ -292,7 +328,22 @@ class Table:
                          "error_m": res.get("error_m"), "sim_s": res["sim_s"]})
         return res
 
-    def _keep_path(self, arm, piece, target, res):
+    def _player_moves(self, player: int, piece: str, target: str) -> dict:
+        t0 = self.world.t
+        arm = self.arm_of(player) if player in self.players else None
+        if arm is not None:
+            self.arms[arm].start_path()
+        res = self._do_move(player, piece, target)
+        res["sim_s"] = round((self.world.t - t0) * self.world.dt, 2)
+        res.update(player=player, arm=arm)
+        if arm is not None:
+            self._keep_path(arm, piece, target, res, player)
+        res["state_after"] = self.get_state()
+        self.log.append({"player": player, "arm": arm, "piece": piece, "to": target, "ok": res["ok"],
+                         "reason": res["reason"], "error_m": res.get("error_m"), "sim_s": res["sim_s"]})
+        return res
+
+    def _keep_path(self, arm, piece, target, res, player=None):
         """The move's joint path, for the real arm: ``self.path``, and a file in ``self.paths`` if that is set."""
         from edwin_sim import gen3lite as G
 
@@ -306,6 +357,8 @@ class Table:
                      "t_s": [round(t - t0, 3) for t, _, _ in a.path],
                      "q_rad": [[round(float(x), 5) for x in q] for _, q, _ in a.path],
                      "grip": [round((G.GRIP_OPEN - g) / span, 4) for _, _, g in a.path]}
+        if player is not None:
+            self.path["player"] = player
         q = np.array([q for _, q, _ in a.path])
         res["qd_max"] = np.round(np.max(np.abs(np.diff(q, axis=0)), axis=0) / self.world.dt, 3).tolist() if len(q) > 1 else []
         # what the joints did in the sim: the fastest each went, the farthest from 0, and how far off the path
@@ -320,8 +373,9 @@ class Table:
     def _do_move(self, arm, piece, target):
         from edwin_sim import scenes
 
-        if arm not in self.arms:
-            return {"ok": False, "reason": f"no arm {arm}: arms are 1 to 4", "moved": False}
+        if arm not in self.players:
+            return {"ok": False, "reason": f"no {self.who(arm)}: {'players' if self.three else 'arms'} are 1 to 4",
+                    "moved": False}
         if piece not in self.pieces:
             return {"ok": False, "reason": f"no piece {piece}", "moved": False}
         p = self.pieces[piece]
@@ -334,7 +388,7 @@ class Table:
         why = scenes.refuse(self, arm, piece, target)
         if why:
             return {"ok": False, "reason": why, "moved": False}
-        return scenes.run_move(self, arm, piece, target)
+        return scenes.run_move(self, arm, piece, target)     # the scene asks which arm that is
 
     # ------------------------------------------------------------------ motion pieces shared by the scenes
     def others_snapshot(self, exclude: str):

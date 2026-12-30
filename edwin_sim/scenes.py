@@ -40,13 +40,18 @@ def _supply(t, gs, sc, n_per_arm, colour_of, prefix_of, team_of=None):
         for k, xy in enumerate(sl):
             sid = f"s{a}_{k + 1}"
             t.places[sid] = so101_place(sid, "slot", xy, owner=a)
-            tint = tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35)
+            tint = tuple(0.6 * np.array(L.COLORS[colour_of(a)]) + 0.35) if _plays(t, a) else None
             t.add_marker(gs, sc, xy, (m, m), color=L.LOOK["slot"] or tint)
-        for k in range(min(n_per_arm, len(sl))):
+        for k in range(min(n_per_arm, len(sl)) if _plays(t, a) else 0):
             xy = sl[k]
             pid = f"{prefix_of(a)}{_count(t, prefix_of(a)) + 1}"
             t.add_piece(gs, sc, pid, "cube", colour_of(a), (L.CUBE, L.CUBE, L.CUBE), (xy[0], xy[1], L.CUBE / 2 + 2e-4),
                         owner=a, team=team_of(a) if team_of else None)
+
+
+def _plays(t, seat):
+    """On a three-arm table a player that no team has gets no pieces: the shape game is players 1 and 3 alone."""
+    return not t.three or t.config.get("teams") is None or any(seat in v for v in t.teams.values())
 
 
 def _count(t, prefix):
@@ -181,7 +186,7 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
     # chocks: along the disc's axis, thick, high, their middle's distance from the disc's
     ch = c.get("chock", (0.016, 0.004, 0.006, r + 0.004))
     for a, sl in slots.items():
-        axis_x = abs(L.ARM_DIRS[a][1]) > 0.5          # arms 1 and 3 reach along y: disc axis along x
+        axis_x = abs(L.ARM_DIRS[t.arm_of(a)][1]) > 0.5          # arms 1 and 3 reach along y: disc axis along x
         if getattr(L, "DISCS_FACE_ARM", False):       # a quarter turn: the disc's flat side to its arm
             axis_x = not axis_x
         for k, xy in enumerate(sl):
@@ -195,7 +200,9 @@ def build_connect4(t, gs, sc, discs_per_arm=6, **_):
                 sc.add_entity(gs.morphs.Box(size=size, pos=(p[0], p[1], ch[2] / 2), fixed=True),
                               surface=gs.surfaces.Default(color=(0.4, 0.4, 0.4)))
         fill = (c.get("supply_slots") or {}).get(str(a), range(len(sl)))
-        for k in list(fill)[:min(discs_per_arm, len(sl))]:
+        if t.three and a != t.arm_of(a) or len(sl) < len(fill):       # the shared arm's places are listed in their order
+            fill = range(len(sl))
+        for k in list(fill)[:min(discs_per_arm, len(sl)) if _plays(t, a) else 0]:
             xy = sl[k]
             pref = "X" if team[a] == "A" else "O"
             pid = f"{pref}{_count(t, pref) + 1}"
@@ -374,6 +381,9 @@ def piece_free(t, pid):
 def refuse(t, arm, pid, target):
     p = t.pieces[pid]
     pl = t.places[target]
+    why = not_yours(t, arm, pid)
+    if why:
+        return why
     if p.kind == "block":
         return jenga_refuse(t, arm, pid, target)
     if pl.kind == "column" and p.kind != "disc":
@@ -399,10 +409,21 @@ def refuse(t, arm, pid, target):
     if src is None:
         return f"{pid} is not on a known place"
     if not t.can_take(arm, src):
-        return f"arm {arm} can't reach {pid} at {src}"
+        return f"{t.who(arm)} can't reach {pid} at {src}"
     if not t.can_reach(arm, target):
-        return f"arm {arm} can't reach {target}"
+        return f"{t.who(arm)} can't reach {target}"
     return ""
+
+
+def not_yours(t, player, pid):
+    """On a three-arm table, why this player may not move that piece, or ''. Two players share an arm there, so what the
+    arm reaches doesn't say whose piece it is. ``pieces: team`` in the scene's config: a teammate's piece may be moved too."""
+    owner = t.pieces[pid].owner
+    if not t.three or owner is None or owner == player:
+        return ""
+    if t.config.get("pieces") == "team" and any(player in v and owner in v for v in t.teams.values()):
+        return ""
+    return f"{pid} is not {t.who(player)}'s piece"
 
 
 # ====================================================================== scripted motions
@@ -847,10 +868,11 @@ def _lift_to(pts, zreq, slope=1.0):
 
 
 def run_move(t, arm_id, pid, target):
+    """``arm_id``: who asked for the move (a player, where players share an arm)."""
     if t.robot == "gen3_lite":
         from edwin_sim import moves_gen3
 
-        return moves_gen3.run_move(t, arm_id, pid, target)
+        return moves_gen3.run_move(t, t.arm_of(arm_id), pid, target, t.who(arm_id))
     p = t.pieces[pid]
     if p.kind == "cube":
         return move_cube(t, arm_id, pid, target)

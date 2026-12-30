@@ -139,7 +139,7 @@ class Board:
     def refuse(self, arm: int, piece: str, to: str) -> str:
         """'' if the sim would try the move; else the sim's reason, word for word."""
         if arm not in ARMS:
-            return f"no arm {arm}: arms are 1 to 4"
+            return f"no {self.t.who(arm)}: {'players' if self.t.three else 'arms'} are 1 to 4"
         if piece not in self.t.pieces:
             return f"no piece {piece}"
         p = self.t.pieces[piece]
@@ -148,6 +148,9 @@ class Board:
         if to not in self.t.places:
             return f"no place {to}"
         pl = self.t.places[to]
+        why = scenes.not_yours(self.t, arm, piece)
+        if why:
+            return why
         if p.kind == "block":
             return "Jenga blocks have no text game"
         if pl.kind == "column" and p.kind != "disc":
@@ -171,9 +174,9 @@ class Board:
         if src is None:
             return f"{piece} is not on a known place"
         if not self.t.can_take(arm, src):
-            return f"arm {arm} can't reach {piece} at {src}"
+            return f"{self.t.who(arm)} can't reach {piece} at {src}"
         if not self.t.can_reach(arm, to):
-            return f"arm {arm} can't reach {to}"
+            return f"{self.t.who(arm)} can't reach {to}"
         return ""
 
     def apply(self, piece: str, to: str):

@@ -28,6 +28,11 @@
 # both projects at once there, "but whats out for RAM". A BlindGrasp job then neither refuses nor stops ours, but ours
 # stays small: one of ours at a time, 4 GB of memory, 20 minutes, two of the processor's cores. It starts only with 24 GB
 # of memory available and 4 GB of the graphics card free, and it's stopped as soon as under 16 GB or 2 GB are left.
+# The same without the graphics card:  EDWIN_BESIDE=cpu ~/edwin-coord/run.sh <command>
+# For planning and physics while a training fills the card (Mathias, 30 Dec: "share the compute with blptl agent", which "have
+# compute priority"). The job can't see the card: CUDA is hidden, drawing goes through Mesa on the processor (tried: 4 arm pictures in 21 s). Two of
+# ours at a time, 4 GB and two cores each, 20 minutes. All the memory caps given on the machine, this one included, must fit
+# in EDWIN_CAPS_GB (59, abu's rule). Stopped as soon as under 16 GB of memory are left.
 # To stop ours and keep it off:  rm ~/edwin-coord/beside
 # Settings, which can only make it stricter: EDWIN_MAX_MIN (30), EDWIN_MEM_CAP_MB (6144), EDWIN_MIN_MEM_GB (12),
 # EDWIN_MIN_DISK_GB (8), EDWIN_POLL_S (30), EDWIN_SLOTS (the machine's), EDWIN_ALSO_YIELD_TO (one more folder treated like ~/blindgrasp, for tests);
@@ -35,7 +40,7 @@
 set -u
 E=$HOME/edwin-coord
 [ $# -ge 1 ] || { echo "usage: $0 <command> [args]" >&2; exit 2; }
-for v in EDWIN_MAX_MIN EDWIN_MEM_CAP_MB EDWIN_MIN_MEM_GB EDWIN_MIN_DISK_GB EDWIN_POLL_S EDWIN_SLOTS EDWIN_MIN_CARD_MB EDWIN_KEEP_CARD_MB EDWIN_KEEP_MEM_GB; do
+for v in EDWIN_MAX_MIN EDWIN_MEM_CAP_MB EDWIN_MIN_MEM_GB EDWIN_MIN_DISK_GB EDWIN_POLL_S EDWIN_SLOTS EDWIN_MIN_CARD_MB EDWIN_KEEP_CARD_MB EDWIN_KEEP_MEM_GB EDWIN_CAPS_GB; do
   case "${!v:-1}" in *[!0-9]*|0) echo "run.sh: $v must be a whole number above 0" >&2; exit 2 ;; esac
 done
 atmost()  { [ "$1" -le "$2" ] && echo "$1" || echo "$2"; }
@@ -47,15 +52,20 @@ MINDISK=$(atleast "${EDWIN_MIN_DISK_GB:-8}" 8)
 POLL=$(atmost "${EDWIN_POLL_S:-30}" 30)
 SLOTS=$(tr -dc 0-9 < "$E/slots" 2>/dev/null); SLOTS=$(atmost "$(atleast "${SLOTS:-1}" 1)" 5)
 SLOTS=$(atmost "${EDWIN_SLOTS:-$SLOTS}" "$SLOTS")
-BESIDE=0; pin=()
-if [ "${EDWIN_BESIDE:-0}" = 1 ]; then
+BESIDE=0; CARD=1; pin=()
+if [ "${EDWIN_BESIDE:-0}" = 1 ] || [ "${EDWIN_BESIDE:-0}" = cpu ]; then
   [ -e "$E/beside" ] || { echo "run.sh: not beside a training on this machine (no $E/beside): not started" >&2; exit 70; }
   BESIDE=1; SLOTS=1
+  [ "$EDWIN_BESIDE" != cpu ] || { CARD=0; SLOTS=2; }
   CAP=$(atmost "$CAP" 4096); MAXMIN=$(atmost "$MAXMIN" 20); MINMEM=$(atleast "$MINMEM" 24); POLL=$(atmost "$POLL" 5)
   MINCARD=$(atleast "${EDWIN_MIN_CARD_MB:-4000}" 4000)
   KEEPCARD=$(atleast "${EDWIN_KEEP_CARD_MB:-2000}" 2000); KEEPMEM=$(atleast "${EDWIN_KEEP_MEM_GB:-16}" 16)
-  pin=(taskset -c "$(lscpu -p=CPU,CORE | awk -F, '!/^#/{a[$2]=a[$2] "," $1; if($2>m) m=$2} END{print substr(a[m] a[m-1], 2)}')")
+  CAPSGB=$(atmost "${EDWIN_CAPS_GB:-59}" 59)
 fi
+# Two cores of the machine, both threads of each, from its last ones: slot 1 the last two, slot 2 the two before.
+two_cores() { lscpu -p=CPU,CORE | awk -F, -v s="$1" '!/^#/{a[$2]=a[$2] "," $1; if($2>m) m=$2} END{k=m-2*(s-1); print substr(a[k] a[k-1], 2)}'; }
+caps_given() {   # MB, all the memory caps of the running jobs of this user, ours included
+  cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/app.slice/"*/memory.max 2>/dev/null | grep -v max | awk '{s+=$1} END{printf "%d", s/1048576}'; }
 mem_left()  { awk '/^MemAvailable:/{printf "%d", $2/1048576}' /proc/meminfo; }                                       # GB
 card_left() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | sort -n | head -1 | tr -dc 0-9; }  # MB
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -134,6 +144,15 @@ mem=$(mem_left)
 want=$(( MINMEM + 6 * taken ))
 [ "$mem" -ge "$want" ] || { say "$mem GB of memory available (wants $want with $taken other run(s) of ours on): not started"; exit 71; }
 if [ "$BESIDE" = 1 ]; then
+  pin=(taskset -c "$(two_cores "$slot")")
+  caps=$(caps_given)
+  [ $(( ${caps:-0} + CAP )) -le $(( CAPSGB * 1024 )) ] || { say "$(( ${caps:-0} / 1024 )) GB of memory caps are given already (at most $CAPSGB with ours): not started"; exit 71; }
+fi
+if [ "$BESIDE" = 1 ] && [ "$CARD" = 0 ]; then
+  export CUDA_VISIBLE_DEVICES="" NVIDIA_VISIBLE_DEVICES=none LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+  # Mesa lists the card's own slot first (it can't draw there: the job crashes), its software one second
+  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json EGL_DEVICE_ID=1 EDWIN_NO_CARD=1
+elif [ "$BESIDE" = 1 ]; then
   card=$(card_left)
   [ "${card:-0}" -ge "$MINCARD" ] || { say "${card:-no} MB of the graphics card free (wants $MINCARD): not started"; exit 74; }
 fi
@@ -147,7 +166,7 @@ mkdir -p "$E/logs/mem"
 CURVE=$E/logs/mem/$U.tsv
 END=$(mktemp "$E/logs/mem/.end_XXXXXX")
 printf 's\tjob_mb\twith_file_cache_mb\n' > "$CURVE"
-say "start $U | slot $slot of $SLOTS | $mem GB available, $disk GB of disk free | cap $CAP MB, $MAXMIN min$([ "$BESIDE" = 0 ] || echo " | beside a training: $card MB of the card free, cores ${pin[2]}") | $*"
+say "start $U | slot $slot of $SLOTS | $mem GB available, $disk GB of disk free | cap $CAP MB, $MAXMIN min$([ "$BESIDE" = 0 ] || echo " | beside a training: $([ "$CARD" = 1 ] && echo "$card MB of the card free" || echo "no card"), cores ${pin[2]}") | $*"
 t0=$(date +%s)
 # In the scope: the command, then the scope's own peak and cap-kill count. RuntimeMaxSec is only the backstop for a
 # launcher that died. From systemd 253 on (abu), a scope is stopped whole when the kernel kills one of its processes,
@@ -180,7 +199,7 @@ while kill -0 "$job" 2>/dev/null; do
   if [ "$now" -ge "$next_look" ]; then
     next_look=$(( now + POLL ))
     if [ "$BESIDE" = 1 ]; then
-      found=""; m=$(mem_left); c=$(card_left)
+      found=""; m=$(mem_left); c=$KEEPCARD; [ "$CARD" = 0 ] || c=$(card_left)
       [ -e "$E/beside" ] || { why=room; say "$E/beside is gone: stopping ours"; stop_job; break; }
       if [ "${m:-0}" -lt "$KEEPMEM" ] || [ "${c:-0}" -lt "$KEEPCARD" ]; then
         why=room; say "${m:-?} GB of memory and ${c:-?} MB of the card left (keeps $KEEPMEM and $KEEPCARD): stopping ours"; stop_job; break; fi

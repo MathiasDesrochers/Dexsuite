@@ -329,10 +329,10 @@ def board_px(t, look) -> list:
 
 
 def drive_check(views, t, res):
-    """The four arms really look: what each touches, how near its joints come to the limits, the time."""
+    """The arms really look, once per seat: what each touches, how near its joints come to the limits, the time."""
     res["look_seconds"], res["look_touches"], res["look_limit_deg"] = {}, {}, {}
-    for n, arm in t.arms.items():
-        seen, near = set(), [180.0]
+    for n in t.players:
+        arm, seen, near = t.arms[t.arm_of(n)], set(), [180.0]
 
         def watch(step, arm=arm):
             if step % 5 == 0:
@@ -388,9 +388,9 @@ def main():
            "missed": {}, "others_supply_seen": [], "text_wrong": [], "names_wrong": [], "board_px": {}, "partly": {},
            "unused_slots_not_seen": {}, "world_not_seen": {}}
     start = {t.piece_place(p) for p in t.pieces if t.pieces[p].movable}
-    slots = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p in start] for n in t.arms}
-    unused = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p not in start] for n in t.arms}
-    for n in t.arms:
+    slots = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p in start] for n in t.players}
+    unused = {n: [p for p, pl in t.places.items() if pl.kind == "slot" and pl.owner == n and p not in start] for n in t.players}
+    for n in t.players:
         for p in t.places:
             try:
                 back = seats.real_place(a.scene, n, seats.own_name(a.scene, n, p, t.config), t.config)
@@ -405,7 +405,7 @@ def main():
         wrong = {p: found[p] for p in board if found[p] != board[p]}
         if wrong:
             res["text_wrong"].append(f"board {k}: put wrong: {wrong}")
-        for n in t.arms:
+        for n in t.players:
             look = views.look(n, drive=False)
             need = [p for p, pl in t.places.items() if pl.kind in BOARD_KINDS] + list(board) + slots[n] \
                 + [p for p, pc in t.pieces.items() if pc.owner == n and p not in board and pc.movable]
@@ -416,7 +416,7 @@ def main():
                     m[0] += 1
                     m[1] = round(min(m[1], s), 2)
             res["unused_slots_not_seen"][str(n)] = [p for p in unused[n] if p not in look.seen]
-            other = [p for m in t.arms if m != n for p in slots[m]]
+            other = [p for m in t.players if m != n for p in slots[m]]
             res["others_supply_seen"].append([n, sum(p in look.seen for p in other), len(other)])
             text = views.own_text(look)
             res["text_wrong"] += [f"board {k}, arm {n}: {b}" for b in
