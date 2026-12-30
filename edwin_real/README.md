@@ -4,7 +4,7 @@ The LLM asks for one thing, `do_move(arm, piece, place)`. This package does it o
 and the sim's names. Everything also runs on stand-in arms, local servers that speak Kinova's protocol. It also runs the
 table's five cameras: one on each arm's hand, a wide one over the table.
 
-**First move of a real arm: 29 Dec 2026,** one joint by 22 degrees, on firmware 2.2.1. Everything else still ran on stand-ins
+**First move of a real arm: 29 Dec 2026,** one joint by 22 degrees, on firmware 2.1.1. Everything else still ran on stand-ins
 only; what only a real arm can tell is listed at the end.
 
 ## On franka2, the robots' PC
@@ -30,9 +30,9 @@ four arms at the same address work and none becomes the PC's way to the internet
 ## Install elsewhere
 Python 3.11 or 3.12, in an environment of its own: see `requirements.txt`. Kinova's API is `kortex_api` 2.9.1.dev1, which
 isn't public and isn't in this repo: `requirements.txt` has its fingerprint. The code also runs with the public 2.3.0. Both
-work with firmware 2.3.x and 2.2.x: with another one the code reads the arm and refuses to move it.
+work with firmware 2.3.x and 2.1.x: with another one the code reads the arm and refuses to move it.
 
-- **2.2.x** doesn't know waypoint lists. It gets the whole path instead, a row per millisecond, as Kinova's own ROS driver
+- **2.1.x** doesn't know waypoint lists. It gets the whole path instead, a row per millisecond, as Kinova's own ROS driver
   did then (tried on a stand-in only).
 - **An arm resting folded past a joint limit,** as it does once switched off, takes no path that starts there. It's given
   the end pose only, one joint at a time, and stopped if it goes too fast: `joint 3 -22` first (done on a real arm).

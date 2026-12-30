@@ -376,12 +376,12 @@ def test_two_arms_at_once_keep_their_own_news(make_guards):
 
 # ---- older firmware: the lab's first arm, 29 Dec 2026 -------------------------------------------------------------------
 FOLDED = np.array([4.7, 21.7, 162.2, -90.2, -22.8, -89.3]) * DEG         # how it was found: switched off, folded on itself
-OLD = dict(firmware="2.2.1")
+OLD = dict(firmware="2.1.1")
 
 
 def test_older_firmware_is_known_and_moves(arm_on):
     with arm_on(q=M.HOME, **OLD) as (s, arm):
-        assert (arm.firmware, arm.older, arm.known_firmware, arm.serial) == ("2.2.1", True, True, "STAND-IN")
+        assert (arm.firmware, arm.older, arm.known_firmware, arm.serial) == ("2.1.1", True, True, "STAND-IN")
         r = arm.joint(6, 12)
         assert r.sent and r.end_off_deg < 0.5 and s.q[5] == pytest.approx(12, abs=0.05) and r.points > 1000
         assert "PlayPreComputedJointTrajectory" in s.calls and not {"ValidateWaypointList", "ExecuteWaypointTrajectory"} & set(s.calls)
@@ -425,7 +425,7 @@ def test_a_stop_on_older_firmware(arm_on):
         assert r.sent and "Stop" in s.calls and 5 < s.q[0] < 55 and arm.read().still
 
 
-@pytest.mark.parametrize("firmware", ["2.2.1", "2.3.4"])
+@pytest.mark.parametrize("firmware", ["2.1.1", "2.3.4"])
 def test_an_arm_folded_by_its_own_weight_only_unfolds(arm_on, firmware):
     with arm_on(q=FOLDED, rate=1, firmware=firmware) as (s, arm):          # at its real speed: the 5 s are checked
         for j, d in ((6, 5), (3, 3), (4, 10)):               # it would stay on itself, fold more, or press harder

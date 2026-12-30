@@ -67,8 +67,8 @@ def _api():
         (GF.uidGetToolConfiguration, E, G.ToolConfiguration), (GF.uidSetToolConfiguration, G.ToolConfiguration, E))}
 
 
-# What the lab's first arm (firmware 2.2.1) answered UNSUPPORTED_METHOD to, 29 Dec 2026
-NOT_IN_2_2 = {"GetFirmwareBundleVersions", "ValidateWaypointList", "ExecuteWaypointTrajectory"}
+# What the lab's first arm (firmware 2.1.1) answered UNSUPPORTED_METHOD to, 29 Dec 2026
+NOT_IN_2_1 = {"GetFirmwareBundleVersions", "ValidateWaypointList", "ExecuteWaypointTrajectory"}
 
 
 class _No(Exception):
@@ -243,7 +243,7 @@ class StandIn:
 
     def _do_GetFirmwareVersion(self, conn, req, ans):
         a, b, c = (int(x) for x in self.firmware.split(".")[:3])
-        ans.firmware_version = 0x80000001 | a << 24 | b << 16 | c << 8
+        ans.firmware_version = 0x82000000 | a << 16 | b << 8 | c
 
     def _do_PlayPreComputedJointTrajectory(self, conn, req, ans):
         """As Kinova's driver of that time describes it: a row per millisecond from where the arm is; it says when it has
@@ -331,7 +331,7 @@ class StandIn:
         if np.abs(off).max() > 1.0:
             out.append(("the first point isn't where the arm is", 0, int(np.abs(off).argmax())))
         a = (a + 180) % 360 - 180
-        for i, j in np.argwhere(np.abs(a) > model.LIMIT / DEG)[:3]:        # not even where it rests: seen on firmware 2.2.1
+        for i, j in np.argwhere(np.abs(a) > model.LIMIT / DEG)[:3]:        # not even where it rests: seen on firmware 2.1.1
             out.append(("joint position over its limit", int(i), int(j)))
         for i in range(1, len(a)):
             d = w.waypoints[i].angular_waypoint.duration
@@ -455,7 +455,7 @@ class _Conn:
                 a.header.message_info = f.header.message_info
                 a.header.service_info = f.header.service_info
                 info = T.changeFrameType(F.MSG_FRAME_RESPONSE, T.changeHeaderVersion(1))
-                if uid not in self.arm._api or (self.arm.firmware.startswith("2.2.") and self.arm._api[uid][0] in NOT_IN_2_2):
+                if uid not in self.arm._api or (self.arm.firmware.startswith("2.1.") and self.arm._api[uid][0] in NOT_IN_2_1):
                     a.header.frame_info = T.changeErrorCode(E.ERROR_PROTOCOL_SERVER, info)
                     err = F.Error()
                     err.error_code, err.error_sub_code = E.ERROR_PROTOCOL_SERVER, E.UNSUPPORTED_METHOD

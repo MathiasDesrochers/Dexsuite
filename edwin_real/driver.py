@@ -48,7 +48,7 @@ STILL = 0.5 * DEG            # rad/s: slower than this is standing still
 AT_GOAL = 0.5 * DEG
 STOP_PATIENCE = 1.5          # s a normal stop may take before the quick one
 FIRMWARE = ("2.3.",)         # the Gen3 lite's (Kinova's table for kortex_api 2.3.0; 2.9.1 is newer than that table)
-OLDER = ("2.2.",)            # the lab's first arm has 2.2.1: no waypoint lists. It takes a path whole, a row per millisecond, as
+OLDER = ("2.1.",)            # the lab's first arm has 2.1.1: no waypoint lists. It takes a path whole, a row per millisecond, as
 #                              Kinova's own ROS driver of that time sent them to the Gen3 lite (ros_kortex 2.2.2)
 NEAR_PATH = 0.3 * DEG        # that smoothed path may leave the checked one by this much
 ZONE_NAME = "edwin_real table"
@@ -229,8 +229,8 @@ class Arm:
         except ArmError as e:
             if "UNSUPPORTED_METHOD" not in str(e):
                 raise
-            v = self._ask(self.device.GetFirmwareVersion, 0).firmware_version          # 0x82020101: 2.2.1
-            self.firmware = f"{v >> 24 & 0x7f}.{v >> 16 & 0xff}.{v >> 8 & 0xff}"
+            v = self._ask(self.device.GetFirmwareVersion, 0).firmware_version          # 0x82020101: build 0x82 of 2.1.1
+            self.firmware = f"{v >> 16 & 0xff}.{v >> 8 & 0xff}.{v & 0xff}"
         self.older = self.firmware.startswith(OLDER)
         self.known_firmware = self.older or self.firmware.startswith(FIRMWARE)
         self.named = self._named_poses()
