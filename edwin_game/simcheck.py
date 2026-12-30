@@ -36,7 +36,7 @@ GAMES = {
 def sim_refuse(t, arm, piece, to) -> str:
     """edwin_sim's own answer before moving: Table._do_move's checks, then scenes.refuse."""
     if arm not in ARMS:
-        return f"no arm {arm}: arms are 1 to 4"
+        return f"no {t.who(arm)}: {'players' if t.three else 'arms'} are 1 to 4"
     if piece not in t.pieces:
         return f"no piece {piece}"
     if not t.pieces[piece].movable:
@@ -131,11 +131,12 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--games", default=",".join(GAMES))
     ap.add_argument("--robot", default=None, help="the scenes' robot (so_101 if not given)")
+    ap.add_argument("--arms", type=int, default=None, help="3: two players share an arm (gen3_lite)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     res = []
     for key in a.games.split(","):
-        r = check_game(key, dict(GAMES[key], **({"robot": a.robot} if a.robot else {})), a.positions, a.seed)
+        r = check_game(key, dict(GAMES[key], **({"robot": a.robot} if a.robot else {}), **({"arms": a.arms} if a.arms else {})), a.positions, a.seed)
         print(json.dumps({k: v for k, v in r.items() if k not in ("mismatches", "legal_list_mismatches")}
                          | {"mismatches": len(r["mismatches"]), "legal_list_mismatches": len(r["legal_list_mismatches"])}),
               flush=True)

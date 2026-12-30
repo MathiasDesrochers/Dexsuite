@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import random
 
-from edwin_game import own_text, seats
+from edwin_game import own_text, players, seats
 from edwin_game.agents import make_agent
 from edwin_game.agents.claude import ROBOTS
 from edwin_game.games import make_game
@@ -59,10 +59,10 @@ def truth(game, view: dict) -> list[tuple]:
         team = arm = lambda x: x                                                                     # noqa: E731
     else:
         b = game.board_json(game.board)
-        team, arm = "team {}".format, "arm {}".format
+        team, arm = "team {}".format, (view.get("calls_them", "arm") + " {}").format
     if "columns" in b:
         return [(c, team(t)) for c, discs in b["columns"].items() for t in discs]
-    return [(c, team(v["team"]) if "team" in v else arm(v["arm"])) for c, v in b["cells"].items() if v["piece"]]
+    return [(c, team(v["team"]) if "team" in v else arm(v.get("arm", v.get("player")))) for c, v in b["cells"].items() if v["piece"]]
 
 
 def question(game, view: dict, settings: dict | None = None, qid: str = "") -> dict:
@@ -71,7 +71,9 @@ def question(game, view: dict, settings: dict | None = None, qid: str = "") -> d
     unknown = set(s) - set(DEFAULTS)
     if unknown:
         raise ValueError(f"read_check: unknown {sorted(unknown)}")
-    own, rack = is_own(view), bool(game.board.cols)
+    own, rack, calls = is_own(view), bool(game.board.cols), view.get("calls_them", "arm")
+    if calls == "player":
+        s["system"] = players.in_players(s["system"], view["players"])
     teams = any(p.team is not None for p in game.board.pieces.values())
     if own:
         names, _ = own_text.split_words(view["_meta"]["arm"], view["own_words"], view["arm_numbers"])
@@ -81,7 +83,7 @@ def question(game, view: dict, settings: dict | None = None, qid: str = "") -> d
         number = view["_meta"]["arm"] if view["arm_numbers"] else None
     else:
         form = "c<number>" if rack else "<row letter><column number>"
-        whose = [f"team {t}" for t in game.teams] if teams else [f"arm {a}" for a in game.active_arms]
+        whose = [f"team {t}" for t in game.teams] if teams else [f"{calls} {a}" for a in game.active_arms]
         number = view["arm"]
     item = {"type": "object", "additionalProperties": False, "required": ["place", "whose"], "properties": {
         "place": {"type": "string", "description": s["place"].format(form=form)},
@@ -91,7 +93,7 @@ def question(game, view: dict, settings: dict | None = None, qid: str = "") -> d
         "properties": {"pieces": {"type": "array", "items": item}}}}
     robot = ROBOTS.get(view["robot"], view["robot"])
     return {"id": qid, "tool": tool, "picture": view["picture"], "truth": truth(game, view),
-            "system": s["system"].format(arm_is=f"arm {number}, " if number else "", robot=robot, rules=view["rules"]),
+            "system": s["system"].format(arm_is=f"{calls} {number}, " if number else "", robot=robot, rules=view["rules"]),
             "text": "\n".join([*board_lines(view), "", s["question"].format(columns=s["columns"] if rack else "")])}
 
 

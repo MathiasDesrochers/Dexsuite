@@ -204,7 +204,7 @@ def check_leaks(folders) -> dict:
             row = out.setdefault(f"{setup['scene']} {kind}", {"messages": 0, "refusals": 0, "with_a_shared_name": 0})
             for k, q in enumerate(sent(r)):
                 said = texts(q, (r.get("picture") or {}).get("path"))
-                found = sorted({x for s in said for x in seats.shared_names(s) + re.findall(r"arm_?\d", s)})
+                found = sorted({x for s in said for x in seats.shared_names(s) + re.findall(r"(?:arm|player)_?\d", s)})
                 row["messages"] += 1
                 row["refusals"] += any(b.get("type") == "tool_result" for m in q["messages"] if isinstance(m["content"], list)
                                        for b in m["content"])

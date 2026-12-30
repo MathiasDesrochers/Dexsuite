@@ -27,6 +27,7 @@ import math
 import os
 import time
 
+from edwin_game import players
 from edwin_game.pictures import PictureError
 
 LIVE_DEFAULTS = {"arm_retries": 1, "view": None, "every": 12, "fps": 25, "res": [1280, 720], "fail_move": None,
@@ -132,12 +133,12 @@ class SimMirror:
     def touches(self, arm: int, piece: str | None):
         """What ``arm`` touches meanwhile besides ``piece``, and which other pieces ``piece`` touches; empty if not watched."""
         out: set = set()
-        world = self.tab.world
+        world, moves = self.tab.world, players.arm_of(arm, getattr(self.tab, "config", None))
 
         def look(step):
             if step % 5:
                 return
-            for line in world.touching(self.tab.arms[arm].ent):
+            for line in world.touching(self.tab.arms[moves].ent):
                 if line.split(" - ", 1)[1].split(" (")[0] != piece:
                     out.add(line)
             for line in world.touching(self.tab.pieces[piece].ent) if piece else ():

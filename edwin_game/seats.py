@@ -17,6 +17,7 @@ needs no change.
 - Connect Four: the rack stands on the table's diagonal; columns counted from the arm's left. Arms 1 and 3 match by a
   half turn, 2 and 4 too. Arms 1 and 2 are mirror images: arm 1 has the rack's left end nearest, arm 2 its right end.
   Two arms on the same face of the rack (1 and 4, 2 and 3) count the columns alike.
+- With ``arms: 3`` (``players.py``) a player who shares an arm is told the table from the side its picture is taken from.
 - Supply slots: counted nearest first, then from the arm's left.
 - Pieces: an arm's own are 'cube 1', 'cube 2'... in the order it uses them.
 
@@ -31,6 +32,7 @@ import re
 
 import numpy as np
 
+from edwin_game import players
 from edwin_game.board import ARMS, Board, natural, stand_in
 
 SEATS = {1: (0.0, -1.0), 2: (-1.0, 0.0), 3: (0.0, 1.0), 4: (1.0, 0.0)}      # where each arm sits, from the centre
@@ -39,7 +41,8 @@ GRID_KINDS = ("spot", "cell")
 WORDS = {
     # the arms
     "you": "you", "across": "the arm across from you", "left": "the arm on your left", "right": "the arm on your right",
-    "your_team": "your team", "other_team": "the other team",
+    "your_team": "your team", "other_team": "the other team", "both_opponents": "your two opponents",
+    "json_who": "arm",                                                      # the board's JSON: the key for whose piece it is
     # the places
     "cell": "row {row}, column {col}",
     "column": "column {col}",
@@ -110,7 +113,7 @@ class _Book:
         self.w = w = {**WORDS, **words}
         t = stand_in(scene, config)
         self.arm, self.table = arm, t
-        f, left = _axes(arm)
+        f, left = _axes(players.seat_of(arm, config))       # the side it sees the table from
         ahead = {p: round(float(np.dot(pl.xy, f)), 6) for p, pl in t.places.items()}
         aside = {p: round(float(np.dot(pl.xy, left)), 6) for p, pl in t.places.items()}
         self.name: dict[str, str] = {}
@@ -144,8 +147,10 @@ class _Book:
             for k, pid in enumerate(sorted((i for i, pc in t.pieces.items() if pc.owner == a and pc.movable), key=natural)):
                 key = "own_piece" if a == arm else "other_piece"
                 self.piece[pid] = w[key].format(kind=t.pieces[pid].kind, k=k + 1, arm=w[_side(arm, a)])
-        self.place = self._back(self.name)
-        self.real_piece = self._back(self.piece)
+        # two others may go by one name ('an opponent'): then what is theirs has no way back, and none is needed
+        alike = [a for a in ARMS if a != arm and sum(w[_side(arm, a)] == w[_side(arm, b)] for b in ARMS) > 1]
+        self.place = self._back({p: n for p, n in self.name.items() if t.places[p].kind != "slot" or t.places[p].owner not in alike})
+        self.real_piece = self._back({p: n for p, n in self.piece.items() if t.pieces[p].owner not in alike})
         self.team = next((k for k, v in t.teams.items() if arm in v), None)
 
     @staticmethod
@@ -270,7 +275,7 @@ def _key(bk: _Book, b: Board, used: set) -> str:
     says = {"m_empty": "empty", "m_blocked": "blocked", "m_unseen": "not in view",
             "m_you": w["your_piece"].format(kind=kind), "m_your_team": w["your_team"], "m_other_team": w["other_team"]}
     says.update({"m_" + s: w["a_piece_of"].format(kind=kind, arm=w[s]) for s in ("across", "left", "right")})
-    return ", ".join(f"{w[m]} {says[m]}" for m in MARKS if m in used)
+    return ", ".join(dict.fromkeys(f"{w[m]} {says[m]}" for m in MARKS if m in used))
 
 
 def describe(scene: str, arm: int, board, config: dict | None = None, visible=None, words: dict | None = None,
@@ -327,13 +332,13 @@ def own_json(scene: str, arm: int, board, config: dict | None = None, words: dic
         cells[bk.name[p]] = {"blocked": b.places[p].blocked, "piece": b.pieces[pid].kind if pid else None}
         if any(pc.team is not None for pc in b.pieces.values()):
             cells[bk.name[p]]["team"] = team(pid) if pid else None
-        cells[bk.name[p]]["arm"] = w[_side(arm, b.pieces[pid].owner)] if pid else None
+        cells[bk.name[p]][w["json_who"]] = w[_side(arm, b.pieces[pid].owner)] if pid else None
     return {"cells": cells}
 
 
 # ---------------------------------------------------------------------- no shared name slips through
 _SHARED = re.compile(r"\b[A-E][1-5]\b|\bc[1-7]\b|\bs[1-4]_\d+\b|\b[Aa]rms? [1-4]\b|\b(?:red|blue|green|yellow|tile_|[XO])\d+\b"
-                     r"|\btile_\w+|\b[Rr]ows? [A-E]\b|\b[Tt]eam [AB]\b|\"arm\": ?[1-4]\b")
+                     r"|\btile_\w+|\b[Rr]ows? [A-E]\b|\b[Tt]eam [AB]\b|\"(?:arm|player)\": ?[1-4]\b|\b[Pp]layers? [1-4]\b")
 
 
 def shared_names(text: str) -> list[str]:
