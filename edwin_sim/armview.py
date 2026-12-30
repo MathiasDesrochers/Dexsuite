@@ -20,6 +20,9 @@ What a picture shows is read from the picture, never from the known positions (r
 - **a Connect Four column is seen** when every one of its cells is, on the side of the rack the camera is on, and with
   them every disc in it. See-through walls count as see-through.
 
+**Three arms, four players** (``arms: 3``, ``three_arms.py``): every ``arm`` below is then a player, 1 to 4. ``look(2)`` turns
+arm 2 to its right and ``look(4)`` turns the same arm to its left; each picture is its player's own.
+
 Nothing here goes to an LLM by itself.
 """
 
@@ -31,6 +34,7 @@ import os
 
 import numpy as np
 
+from edwin_sim import three_arms
 from edwin_sim.gen3lite_camera import camera_on_gripper
 
 FOV_H, FOV_V, RES = 69.0, 42.0, (1920, 1080)
@@ -275,9 +279,13 @@ class Views:
     def camera_pose(self, arm: int):
         """(4, 4): the arm's camera now, from its gripper's pose in the sim."""
         link, turn = MOUNTS[self.robot]
-        ln = self.t.arms[arm].ent.get_link(link)
+        ln = self._arm(arm).ent.get_link(link)
         num = lambda v: v.cpu().numpy().reshape(-1).astype(float)
         return rigid(quat_mat(num(ln.get_quat())), num(ln.get_pos())) @ rigid(turn, np.zeros(3)) @ camera_on_gripper()["T"]
+
+    def _arm(self, arm: int):
+        """The sim's arm that looks for ``arm`` (a player, where players share one)."""
+        return self.t.arms[self.t.arm_of(arm)]
 
     def look_q(self, arm: int) -> np.ndarray:
         """The look pose's joints, the gripper as it is now."""
@@ -285,9 +293,12 @@ class Views:
         q = p.get(self.t.name, p.get("*"))
         if isinstance(q, dict):
             q = q.get(str(arm), q.get("*"))
+        side = three_arms.look_of(arm) if self.t.three else None
+        if side:
+            q = three_arms.look_q(self.t.name, side)
         if q is None:
             raise KeyError(f"no look pose for {self.robot} in {self.t.name} arm {arm} ({LOOK_FILE})")
-        out = np.asarray(self.t.arms[arm].target, float).copy()
+        out = np.asarray(self._arm(arm).target, float).copy()
         out[: len(q)] = q
         return out
 
@@ -296,12 +307,12 @@ class Views:
         arms: (there, back, the step at which the fingers open)."""
         from edwin_sim.moves_gen3 import around
 
-        a, pl = self.t.arms[arm], self.t.arms[arm].planner
+        a, pl = self._arm(arm), self._arm(arm).planner
         pl.hold(None)
         pl.set_pieces(around(self.t, None))
         trip, why = look_trip(pl, a.home, q)
         if trip is None:
-            raise RuntimeError(f"arm {arm} can't get to its look pose and back: {why}")
+            raise RuntimeError(f"{self.t.who(arm)} can't get to its look pose and back: {why}")
         return trip
 
     # ------------------------------------------------------------------ the picture
@@ -311,7 +322,7 @@ class Views:
         the moment of the picture."""
         from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN, tip_angle
 
-        a = self.t.arms[arm]
+        a = self._arm(arm)
         q, t0 = self.look_q(arm), self.t.world.t
         if drive and self.robot != "so_101":
             there, back, open_at = self._ways(arm, q)
@@ -322,7 +333,7 @@ class Views:
                     a.grip(GRIP_CLOSED, wait=False)
                     ok, why = a.run(tr)
                 if not ok:
-                    raise RuntimeError(f"arm {arm} on its way {'to' if shoot else 'back from'} its look pose: {why}")
+                    raise RuntimeError(f"{self.t.who(arm)} on its way {'to' if shoot else 'back from'} its look pose: {why}")
                 if shoot:
                     shot = self._shoot(arm)
                     if on_shot:
@@ -492,6 +503,9 @@ class Views:
             state, at = self.t.get_state(), where(self.t)
             for p in state["pieces"]:                       # get_state gives no place for a disc in the rack
                 p["on"] = p["on"] or at.get(p["id"])
+            if self.t.three:                                # who shares an arm stays out of what an LLM reads
+                state["players"] = [{"id": p["id"], "team": p["team"]} for p in state["players"]]
+                del state["arms"]
             return dict(out, text=json.dumps(state))
         stamp, last = self._last.get(arm, (None, None))
         if stamp != self._stamp():
