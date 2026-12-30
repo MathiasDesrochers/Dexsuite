@@ -146,6 +146,7 @@ class Air:
         for g in around:
             pts = hull_points(pl.m, pl.d, g)
             c = pts.mean(0)
+            self.ids = getattr(self, "ids", []) + [g]
             self.around.append((pl.link[g], pts, c, float(np.linalg.norm(pts - c, axis=1).max())))
 
     def __call__(self, q, g=GRIP_OPEN, far=FAR):
@@ -165,6 +166,19 @@ class Air:
             if v < best[0]:
                 best = (v, f"{pl.link[a]} - {self.around[i][0]}")
         return best
+
+
+    def fast(self, q, g, far):
+        """The same by MuJoCo's own distance, for the many poses of a path: ``far`` at most."""
+        pl = self.pl
+        pl._pose(np.asarray(q, float), g)
+        x, r = pl.d.geom_xpos, pl.m.geom_rbound
+        out = far
+        for a in self.me:
+            for b in self.ids:
+                if np.linalg.norm(x[a] - x[b]) - r[a] - r[b] < out:
+                    out = min(out, pl.mj.mj_geomDistance(pl.m, pl.d, a, b, out, None))
+        return out
 
 
 # ====================================================================== a camera place, on one side
@@ -447,13 +461,16 @@ def _moves(job):
             mv, why = plan(pl, pid, piece, others, grasp, goal, yaws, over, stand=stand_of(t, s))
             row = {"player": owner, "arm": arm, "from": s, "to": b, "s": mv and round(mv.seconds, 1), "why": why[:240]}
             if mv:                             # the planner's yes, measured again: the least air to the two folded arms
-                least = (0.05, "nothing near")
+                least, worst = 0.05, None
                 for tr, g in ((mv.to_piece, grasp.g_open), (mv.carry, grasp.g_hold), (mv.back, grasp.g_open)):
                     last = None
                     for q in tr.q:
-                        if last is None or np.max(np.abs(q - last)) > 0.08:
-                            last, least = q, min(least, air(q, g, least[0]), key=lambda v: v[0])
-                row.update(air_mm=round(1000 * least[0], 1), nearest=least[1])
+                        if last is None or np.max(np.abs(q - last)) > 0.06:
+                            last, v = q, air.fast(q, g, least)
+                            if v < least:
+                                least, worst = v, (q, g)
+                true = air(*worst, 0.08) if worst else (0.05, "nothing near")
+                row.update(air_mm=round(1000 * true[0], 1), nearest=true[1], air_fast_mm=round(1000 * least, 1))
             rows.append(row)
     return rows
 
