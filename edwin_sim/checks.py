@@ -26,7 +26,7 @@ from edwin_sim import scenes
 def candidates(t, arm, rng):
     pieces = []
     for pid, p in t.pieces.items():
-        if not p.movable or scenes.piece_free(t, pid):
+        if not p.movable or scenes.piece_free(t, pid) or scenes.not_yours(t, arm, pid):
             continue
         src = t.piece_place(pid)
         if src is None or not t.can_take(arm, src):
@@ -86,7 +86,7 @@ def main():
     resets = 0
     while done < a.n and tries < a.n * 5:
         tries += 1
-        arm = rng.choice(sorted(t.arms))
+        arm = rng.choice(t.players)           # an arm, or a player where players share one
         c = candidates(t, arm, rng)
         if c is None:
             idle += 1

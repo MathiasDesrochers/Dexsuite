@@ -22,6 +22,8 @@ import queue
 import threading
 import time
 
+from edwin_game import players
+
 HIDDEN_Z = -0.015           # m: a mark that isn't used waits inside the table's top (30 mm thick)
 MARK_H = 0.0012             # m: a target's violet mark, just over the grey one it covers
 
@@ -47,8 +49,16 @@ class Album:
             path = os.path.join(where, f"turn_{game.turn:02d}_{k}.png")
         Image.fromarray(rgb).save(path, compress_level=3)
         self.info[path] = {"path": os.path.abspath(path), "sha256": fingerprint(path), "game": getattr(game, "tag", None),
-                           "turn": game.turn, "arm": arm, "kind": kind, "board": played(game.board), **more}
+                           "turn": game.turn, "arm": arm, **taken_by(game, arm, kind), "kind": kind, "board": played(game.board), **more}
         return path
+
+
+def taken_by(game, arm: int, kind: str) -> dict:
+    """With ``arms: 3``, for the log: which arm took this player's picture, turned which way."""
+    settings = getattr(game, "settings", None)
+    if kind != "own_picture" or not players.shared(settings):
+        return {}
+    return {"robot_arm": players.arm_of(arm, settings), "look": players.look_of(arm, settings)}
 
 
 def fingerprint(path: str) -> str:

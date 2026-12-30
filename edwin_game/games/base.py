@@ -11,6 +11,7 @@ import copy
 import random
 from dataclasses import dataclass
 
+from edwin_game import players
 from edwin_game.board import Board, natural
 
 TEAMS_DEFAULT = {"A": [1, 3], "B": [2, 4]}
@@ -68,11 +69,16 @@ class Game:
         raise NotImplementedError
 
     def robot_config(self) -> dict:
-        """The ``robot`` and ``arm_camera`` settings for the scene's config; nothing for one that isn't set (the SO-101,
-        its camera on its gripper: it reaches a little less than the bare arm)."""
+        """The ``robot``, ``arms`` and ``arm_camera`` settings for the scene's config; nothing for one that isn't set (the
+        SO-101, its camera on its gripper: it reaches a little less than the bare arm). ``arms: 3``: ``players.py``."""
         s = self.settings
         return {**({"robot": s["robot"]} if s.get("robot") else {}),
-                **({"arm_camera": bool(s["arm_camera"])} if s.get("arm_camera") is not None else {})}
+                **({"arm_camera": bool(s["arm_camera"])} if s.get("arm_camera") is not None else {}),
+                **({"arms": 3, **({"pieces": "team"} if s.get("pieces") == "team" else {})} if players.shared(s) else {})}
+
+    def arm_of(self, player: int) -> int:
+        """The arm that plays for this player (``arm`` everywhere else in a game is the player)."""
+        return players.arm_of(player, self.settings)
 
     def place_start(self) -> list[Move]:
         return []
@@ -221,7 +227,8 @@ class Game:
         return b
 
     def setup_record(self) -> dict:
-        return {"game": self.name, "scene": self.scene, "scene_config": self.scene_config(), "seed": self.seed,
+        return {**({"robot_arms": {a: self.arm_of(a) for a in self.active_arms}} if players.shared(self.settings) else {}),
+                "game": self.name, "scene": self.scene, "scene_config": self.scene_config(), "seed": self.seed,
                 "settings": self.settings, "teams": self.teams, "turn_order": self.order,
                 "plans": self.plans(), "secret": {a: self.secret_plan(a) for a in self.active_arms},
                 "setup_moves": [m.call() for m in self.setup_moves], "board_text": self.render(self.board)}

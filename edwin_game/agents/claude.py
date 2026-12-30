@@ -34,7 +34,7 @@ import time
 
 from edwin_game.agents.base import Action, BaseAgent
 from edwin_game.spend import BudgetExceeded  # noqa: F401  (raised through act/retry to the runner)
-from edwin_game import own_text
+from edwin_game import own_text, players
 from edwin_game.views import is_own, render_text
 
 TOOLS_JSON = os.path.join(os.path.dirname(__file__), "..", "..", "edwin_sim", "tools.json")
@@ -75,6 +75,8 @@ def system_prompt(view: dict, arm: int) -> str:
         template = own_text.with_every_place(template)
     if view.get("past_untold") and not view.get("system"):
         template = own_text.without_past(template)
+    if view.get("calls_them") == "player" and not view.get("system"):
+        template = players.in_players(template, view["players"])
     fields = {"arm": arm, "rules": view["rules"], "piece": "", "refusal_rule": "", "robot": robot}
     if blind:
         fields.update(piece=blind["piece_name"], refusal_rule=blind[f"{blind['refusal']}_rule"])
@@ -89,8 +91,9 @@ WHY = {"type": "string", "description": "One short sentence on why you chose thi
                                         "ever sees it."}
 
 
-def do_move_tool(arm: int, text: str = "sim", why: bool = False, number: bool = True) -> dict:
-    """The move call. ``number`` False: no ``arm`` in it (an arm's own view has no shared number)."""
+def do_move_tool(arm: int, text: str = "sim", why: bool = False, number: bool = True, calls: str = "arm") -> dict:
+    """The move call. ``number`` False: no ``arm`` in it (an arm's own view has no shared number). ``calls``: the view's
+    ``calls_them``; ``player`` makes that field ``player``."""
     tools = json.load(open(os.path.normpath(TOOLS_JSON)))
     t = copy.deepcopy(next(x for x in tools if x["name"] == "do_move"))
     schema = t["input_schema"]
@@ -108,6 +111,13 @@ def do_move_tool(arm: int, text: str = "sim", why: bool = False, number: bool = 
     if why:
         schema["properties"]["why"] = dict(WHY)
         schema["required"] = list(schema["required"]) + ["why"]
+    if calls == "player":
+        schema["properties"] = {("player" if k == "arm" else k): v for k, v in schema["properties"].items()}
+        schema["required"] = ["player" if k == "arm" else k for k in schema["required"]]
+        for v in schema["properties"].values():
+            v["description"] = players.in_players(v["description"])
+        if number:
+            schema["properties"]["player"]["description"] = f"Your number: player {arm}."
     return {"name": "do_move", "description": desc, "input_schema": schema, "strict": True}
 
 
@@ -228,8 +238,9 @@ class ClaudeAgent(BaseAgent):
         c = calls[0]
         self.last_tool_id = c["id"]
         inp = c.get("input") or {}
-        if str(inp.get("arm", self.arm)).strip() != str(self.arm):          # another arm's number, or no number at all
-            return Action(None, None, note=note, llm=llm, failure=f"called do_move for arm {inp.get('arm')}")
+        who = view.get("calls_them", "arm")
+        if str(inp.get(who, self.arm)).strip() != str(self.arm):            # another arm's number, or no number at all
+            return Action(None, None, note=note, llm=llm, failure=f"called do_move for {who} {inp.get(who)}")
         extra = {"why": str(inp["why"])} if inp.get("why") else {}
         return Action(str(inp.get("piece")), str(inp.get("to")), note=note, llm=llm, extra=extra)
 
@@ -237,7 +248,7 @@ class ClaudeAgent(BaseAgent):
     def act(self, view) -> Action:
         self.system = system_prompt(view, self.arm)
         self.tool = do_move_tool(self.arm, view.get("tool_text", "sim"), self.say_why,
-                                 number=not is_own(view) or view["arm_numbers"])
+                                 number=not is_own(view) or view["arm_numbers"], calls=view.get("calls_them", "arm"))
         self.last_tool_id = None
         self.messages = [{"role": "user", "content": user_content(render_text(view), view.get("picture"))}]
         return self.call(view)

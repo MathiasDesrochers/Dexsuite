@@ -369,6 +369,7 @@ def main():
     ap.add_argument("--robot", default="so_101")
     ap.add_argument("--crowded", action="store_true", help="Gen3 lite: a piece on every other place")
     ap.add_argument("--set", action="append", help="Gen3 lite: another value of the layout, NAME=value")
+    ap.add_argument("--three", action="store_true", help="Gen3 lite: three arms (arms: 3); --arms then names players, 1 to 4")
     ap.add_argument("--jobs", type=int, default=4, help="Gen3 lite: arms worked out side by side")
     a = ap.parse_args()
     if a.robot != "so_101":

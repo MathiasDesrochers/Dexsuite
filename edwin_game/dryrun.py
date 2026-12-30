@@ -59,8 +59,9 @@ def answer(body: dict, rng) -> dict:
     text = first if isinstance(first, str) else first[-1]["text"]
     piece, to = rng.choice(re.findall(r"^- (.+) -> (.+)$", text, re.M))
     out = {"piece": piece, "to": to}
-    if "arm" in props:
-        out["arm"] = props["arm"]["enum"][0]
+    for who in ("arm", "player"):
+        if who in props:
+            out[who] = props[who]["enum"][0]
     if "why" in props:
         out["why"] = "A dry run: picked at random."
     return out
@@ -103,8 +104,7 @@ def make_client(seed: int = 0, seen=None, answers=()):
             inp = {**answer(body, rng), "to": last[who]["to"]}
         elif how == "garbled":
             inp = {**answer(body, rng), "to": "the middle one, I think"}
-            if "arm" in inp:
-                inp["arm"] = "mine"
+            inp.update({who: "mine" for who in ("arm", "player") if who in inp})
         elif how != "empty":
             inp = answer(body, rng)
             if how == "ok":

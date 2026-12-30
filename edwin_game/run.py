@@ -23,6 +23,7 @@ import threading
 import time
 
 from edwin_game import measure as M
+from edwin_game import players
 from edwin_game.agents import make_agent
 from edwin_game.agents.claude import FatalAPIError
 from edwin_game.games import deep_merge, make_game
@@ -196,6 +197,8 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                    "legal": listed if view["legal"] == "free" else [p for p in listed if p in view["_meta"]["free"]],
                    "hidden_turns": view["_meta"]["hidden_turns"],
                    "attempts": []}
+            if players.shared(game.settings):   # ``arm`` is the player: here, the arm that moves for it and the way it looks
+                rec.update(robot_arm=game.arm_of(arm), look=players.look_of(arm, game.settings))
             if view["legal"] != "free":         # the list as the agent got it, the taken places in it
                 rec["listed"] = listed
             if view["picture"] and os.path.isfile(view["picture"]):

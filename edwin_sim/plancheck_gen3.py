@@ -5,7 +5,8 @@
 
 The scene comes from the scene builders themselves, with a stand-in for Genesis: places, pieces and fixed parts can't
 differ from the simulated ones. ``--crowded``: a piece on every other place, the most a game can put in the way (without
-it: only the piece that moves). ``--set``: try another value of the layout, on paper.
+it: only the piece that moves). ``--set``: try another value of the layout, on paper. ``--three``: three arms, and the four
+players of ``--arms`` with the arm each has (``three_arms.py``).
 
 ``--cells``: per arm and board place, a piece brought there from one of the arm's three nearest supply slots, and (cubes)
 taken back; from every own slot, one move to the board. Without it: ``--limit`` random (arm, from, to) moves an arm.
@@ -69,7 +70,8 @@ class PaperTable(Table):
         return None
 
     def planner(self, arm):
-        L = self.L
+        """The planner of an arm (of a player's arm, where players share one)."""
+        L, arm = self.L, self.arm_of(arm)
         return Planner(arm, {a: L.arm_base_pose(a) for a in L.ARM_DIRS}, L.HOME_Q, table_solid(L), self.solids)
 
 
@@ -105,7 +107,12 @@ def cells(t, arm, crowded, tries=3):
         mid = [board[(i + k * (len(board) // 3 + 1)) % len(board)] for k in range(tries)]
         ok, sec, why = first([(s, d) for d in mid])
         rows.append({"arm": arm, "slot": s, "ok": ok, "s": sec, "why": why})
-    return rows
+    return _both(t, rows)
+
+
+def _both(t, rows):
+    """Where players share an arm, each row says the player and the arm."""
+    return [{"player": r["arm"], **r, "arm": t.arm_of(r["arm"])} for r in rows] if t.three else rows
 
 
 def moves(t, arm, crowded, limit, seed):
@@ -122,13 +129,13 @@ def moves(t, arm, crowded, limit, seed):
     for s, d in ps:
         sec, why = one(t, pl, s, d, crowded)
         rows.append({"arm": arm, "from": s, "to": d, "ok": sec is not None, "s": sec and round(sec, 1), "why": why[:240]})
-    return rows
+    return _both(t, rows)
 
 
 def _work(job):
-    scene, arm, sets, crowded, do_cells, limit, seed = job
+    scene, arm, sets, crowded, do_cells, limit, seed, three = job
     apply_sets(sets)
-    t = PaperTable(scene)
+    t = PaperTable(scene, **({"arms": 3} if three else {}))
     return cells(t, arm, crowded) if do_cells else moves(t, arm, crowded, limit, seed)
 
 
@@ -151,15 +158,16 @@ def apply_sets(sets):
 def main(a):
     arms = [int(x) for x in a.arms.split(",")]
     t0 = time.time()
-    jobs = [(a.scene, arm, a.set, a.crowded, a.cells, a.limit, a.seed) for arm in arms]
+    jobs = [(a.scene, arm, a.set, a.crowded, a.cells, a.limit, a.seed, a.three) for arm in arms]
     with mp.get_context("spawn").Pool(min(a.jobs, len(jobs))) as pool:
         res = pool.map(_work, jobs, chunksize=1)
-    tag = {"scene": a.scene, "set": a.set or [], "crowded": a.crowded}
+    tag = {"scene": a.scene, "set": a.set or [], "crowded": a.crowded, **({"arms": 3} if a.three else {})}
+    seat = "player" if a.three else "arm"
     for arm, rows in zip(arms, res):
         if a.cells:
             board, slots = [r for r in rows if "place" in r], [r for r in rows if "slot" in r]
             s = [r[k] for r in board for k in ("put_s", "take_s") if r[k]] + [r["s"] for r in slots if r["s"]]
-            print(json.dumps({**tag, "arm": arm, "places": len(board), "put": sum(bool(r["put"]) for r in board),
+            print(json.dumps({**tag, seat: arm, "places": len(board), "put": sum(bool(r["put"]) for r in board),
                               "put_missing": [r["place"] for r in board if not r["put"]],
                               "take_missing": [r["place"] for r in board if r["take"] is False],
                               "own_slots": f"{sum(r['ok'] for r in slots)}/{len(slots)}",
@@ -168,7 +176,7 @@ def main(a):
             bad = [r for r in rows if not r["ok"]]
             for r in bad:
                 print(json.dumps(r), flush=True)
-            print(json.dumps({**tag, "arm": arm, "moves": len(rows), "ok": len(rows) - len(bad)}), flush=True)
+            print(json.dumps({**tag, seat: arm, "moves": len(rows), "ok": len(rows) - len(bad)}), flush=True)
     print(json.dumps({"wall_s": round(time.time() - t0, 1)}), flush=True)
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
