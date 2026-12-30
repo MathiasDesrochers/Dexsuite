@@ -28,6 +28,7 @@ def build(t, scene, q2, per_player):
     box_, s = mujoco.mjtGeom.mjGEOM_BOX, mujoco.MjSpec()
     s.visual.global_.offwidth, s.visual.global_.offheight = 1600, 1200
     s.visual.headlight.ambient, s.visual.headlight.diffuse = [0.45] * 3, [0.35] * 3
+    s.stat.extent = 2.0                    # the near and far limits of the drawing go with it, not with the floor
     w = s.worldbody
     w.add_light(pos=[-0.6, 0.5, 2.2], dir=[0.25, -0.2, -1], diffuse=[0.5] * 3, type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
 
