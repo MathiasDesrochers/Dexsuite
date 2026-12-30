@@ -34,7 +34,7 @@ def build(t, scene, q2, per_player):
     def box(size, pos, rgb, a=1.0, R=np.eye(3)):
         w.add_geom(type=box_, size=[x / 2 for x in size], pos=list(pos), quat=list(G.mat_to_quat(R)), rgba=[*rgb, a], contype=0, conaffinity=0)
 
-    box((6, 6, 0.01), (0, 0, -0.75), (0.93, 0.93, 0.94))
+    box((80, 80, 0.01), (0, 0, -0.75), (0.93, 0.93, 0.94))
     box((L.TABLE_SIZE, L.TABLE_SIZE, L.TABLE_THICK), (0, 0, -L.TABLE_THICK / 2), (0.90, 0.84, 0.74))
     from edwin_sim.moves_gen3 import resting
 
@@ -122,7 +122,8 @@ def main():
     n = a.pieces or {"tictactoe": 3, "tictactoe4": 4}.get(a.scene, 6)
     t, arm = table(a.scene, nums["waiting"]), P.Arm()
     pos, yaw = L.arm_base_pose(SHARED)
-    H, up, fov = 1.95, 1000, 28.0
+    rack = any(p.kind == "column" for p in t.places.values())      # its looks stand outside the table
+    H, up, fov = 1.95, 1000, 37.0 if rack else 28.0
     top = np.eye(4)
     top[2, 3] = H
     views, cams, above = {}, {}, []
@@ -161,7 +162,7 @@ def main():
     for i, (side, who) in enumerate((("left", 4), ("right", 2))):
         y = 60 + i * (up // 2)
         k = nums["looks"][side]
-        g.text((up + 30, y - 2 if i else y - 46), f"turned {side}, for player {who}: board {100 * k['board_share']:.0f} % of the picture, air {k['air_mm']} mm",
+        g.text((up + 30, y - 2 if i else y - 46), f"turned {side}, for player {who}: board {100 * k['board_share']:.0f} % of the picture, air {k['air_mm']} mm{' or more' if k['air_mm'] >= 150 else ''}",
                fill="black", font=font(24))
         out.paste(Image.fromarray(views[side]).resize((800, 450)), (up + 30, y + 32 if i else y - 10))
     out.save(a.out)
