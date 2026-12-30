@@ -21,6 +21,7 @@ from edwin_real.webcam import CameraError, to_rgb
 linux = pytest.mark.skipif(sys.platform != "linux", reason="cameras by Linux's own video calls")
 SMALL = {s: ((800, 450), 30, "RGB3") for s in C.SEATS}
 QUIET = dict(say=lambda *_: None)
+FIND = camfind.find
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +65,7 @@ class Usb:
             (self.root / "usb" / f"{hub}:1.0" / f"{hub}-port{port}" / "peer").mkdir(parents=True, exist_ok=True)
 
     def find(self):
-        return camfind.find(str(self.root / "class"), lambda: self.serials)
+        return FIND(str(self.root / "class"), lambda: self.serials)
 
     def doctor(self, monkeypatch, trial=lambda f: "", running=None):
         monkeypatch.setattr(os, "access", lambda *_: True)
