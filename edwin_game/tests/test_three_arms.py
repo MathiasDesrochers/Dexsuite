@@ -215,6 +215,22 @@ def test_a_dry_game_of_four_llms_goes_through(view, tmp_path):
     assert len({q["system"] for q in asked[:4]}) == 4                   # four players, each its own message
 
 
+@pytest.mark.parametrize("board", BOARDS)
+def test_whole_dry_games_never_name_an_arm_or_a_shared_place(board, tmp_path):
+    """Every request of a game, refusals and second tries included."""
+    pytest.importorskip("anthropic")
+    from edwin_game.picturecheck import texts
+
+    asked = []
+    odd = ["ok"] * (2 if board == "shape" else 4) + ["taken", "ok", "garbled", "ok", "silent", "ok", "cut", "ok"]
+    ctx = R.Ctx("dry", Spender("dry", 1e6, 1e6, str(tmp_path / "l.jsonl")), make_client(seen=asked.append, answers=odd))
+    s, _ = played(tmp_path, board, 2, view={"kind": "own_text", "legal": "all"}, kind="claude", ctx=ctx)
+    assert s["status"] == "done" and s["illegal"]
+    for q in asked:
+        said = FINE.sub("", "\n".join(texts(q, None)))
+        assert not SHARING.findall(said) and not seats.shared_names(said), said
+
+
 def test_the_reading_check_speaks_of_players():
     g = readcheck.position("team_build", {**THREE}, 1)
     for kind in ("world_text", "own_text"):
