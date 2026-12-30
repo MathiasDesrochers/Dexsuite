@@ -35,7 +35,7 @@ import numpy as np
 
 from edwin_real import model, usb
 from edwin_real.guards import Floor, Guards, Refused
-from edwin_real.paths import Caps, Path, line, pace, waypoints
+from edwin_real.paths import Caps, Path, every_ms, line, pace, waypoints
 
 DEG = model.DEG
 PORT = 10000
@@ -48,6 +48,9 @@ STILL = 0.5 * DEG            # rad/s: slower than this is standing still
 AT_GOAL = 0.5 * DEG
 STOP_PATIENCE = 1.5          # s a normal stop may take before the quick one
 FIRMWARE = ("2.3.",)         # the Gen3 lite's (Kinova's table for kortex_api 2.3.0; 2.9.1 is newer than that table)
+OLDER = ("2.2.",)            # the lab's first arm has 2.2.1: no waypoint lists. It takes a path whole, a row per millisecond, as
+#                              Kinova's own ROS driver of that time sent them to the Gen3 lite (ros_kortex 2.2.2)
+NEAR_PATH = 0.3 * DEG        # that smoothed path may leave the checked one by this much
 ZONE_NAME = "edwin_real table"
 
 
@@ -141,7 +144,8 @@ class Arm:
         self.plug, self.expect = plug, expect
         self.guards, self.go, self.say = guards, bool(go), say
         self.link = False
-        self.serial, self.firmware = "", ""
+        self.serial, self.kin, self.firmware = "", "", ""
+        self.older = self.known_firmware = False
         self.named: dict[str, np.ndarray] = {}
         self._log = open(log, "a", buffering=1) if log else None
         self._undo_dir = undo_dir
@@ -170,6 +174,7 @@ class Arm:
         from kortex_api.autogen.client_stubs.BaseClientRpc import BaseClient
         from kortex_api.autogen.client_stubs.BaseCyclicClientRpc import BaseCyclicClient
         from kortex_api.autogen.client_stubs.ControlConfigClientRpc import ControlConfigClient
+        from kortex_api.autogen.client_stubs.DeviceConfigClientRpc import DeviceConfigClient
         from kortex_api.autogen.messages import Session_pb2
         from kortex_api.RouterClient import RouterClient
         from kortex_api.SessionManager import SessionManager
@@ -201,24 +206,33 @@ class Arm:
         self._session = SessionManager(self._router, lambda: self.log("link", lost=True))
         self._ask(self._session.CreateSession, info, wait=5.0)
         self.base, self.cyclic = BaseClient(self._router), BaseCyclicClient(self._router)
-        self.config = ControlConfigClient(self._router)
+        self.config, self.device = ControlConfigClient(self._router), DeviceConfigClient(self._router)
         self._old_term = _term_as_ctrl_c()
         self._who()
         self.log("connected", ip=self.ip, serial=self.serial, firmware=self.firmware, go=self.go)
 
     def _who(self):
-        """Is this a Gen3 lite with the firmware this API is made for? If not, nothing here may move it."""
+        """Is this a Gen3 lite with a firmware we know how to move? If not, nothing here may move it. Its serial number is its
+        base's: what Kinova calls the arm's own number can be a factory code with no number in it ("...P000000")."""
         from kortex_api.autogen.messages import ProductConfiguration_pb2 as P
 
         c = self._ask(self.base.GetProductConfiguration)
-        self.serial = c.kin
+        self.kin = c.kin
+        self.serial = self._ask(self.device.GetSerialNumber, 0).serial_number or c.kin
         if self.expect and self.serial != self.expect:
             raise ArmError(f"this is another arm: {self.serial}, not {self.expect}")
         if c.model != P.MODEL_ID_L31 or (c.degree_of_freedom and c.degree_of_freedom != 6):
             name = P.ModelId.Name(c.model) if c.model in P.ModelId.values() else c.model
             raise ArmError(f"this isn't a Gen3 lite: it says {name}, {c.degree_of_freedom} joints")
-        self.firmware = self._ask(self.base.GetFirmwareBundleVersions).main_bundle_version
-        self.known_firmware = self.firmware.startswith(FIRMWARE)
+        try:
+            self.firmware = self._ask(self.base.GetFirmwareBundleVersions).main_bundle_version
+        except ArmError as e:
+            if "UNSUPPORTED_METHOD" not in str(e):
+                raise
+            v = self._ask(self.device.GetFirmwareVersion, 0).firmware_version          # 0x82020101: 2.2.1
+            self.firmware = f"{v >> 24 & 0x7f}.{v >> 16 & 0xff}.{v >> 8 & 0xff}"
+        self.older = self.firmware.startswith(OLDER)
+        self.known_firmware = self.older or self.firmware.startswith(FIRMWARE)
         self.named = self._named_poses()
 
     def close(self):
@@ -357,7 +371,7 @@ class Arm:
         if not s.still:
             raise ArmError("the arm is already moving: is somebody driving it?")
         if not self.known_firmware:
-            raise ArmError(f"firmware {self.firmware}: this API is made for {FIRMWARE[0]}x, so nothing is sent to it")
+            raise ArmError(f"firmware {self.firmware}: this code knows {OLDER[0]}x and {FIRMWARE[0]}x, so nothing is sent to it")
 
     # ---- moving ------------------------------------------------------------------------------------------------------
     def prepare(self, p: Path, speed: float = 1.0, now: np.ndarray | None = None, grip: float = 0.0) -> tuple[Path, Path]:
@@ -396,8 +410,12 @@ class Arm:
         if len(send.t) < 2:
             self.say(f"{what}: already there")
             return rep
-        msg = self._message(send)
-        self._arm_agrees(msg, what)
+        if self.older:                                               # it has no check of its own to ask before it moves
+            msg, send = self._whole(fine, s)
+            rep.points = len(msg.trajectory_elements)
+        else:
+            msg = self._message(send)
+            self._arm_agrees(msg, what)
         self.log("plan", name=what, seconds=fine.seconds, points=len(send.t), lowest_mm=1000 * low, q=send.q, times=send.t)
         if not self.go:
             self.say(str(rep))
@@ -407,8 +425,15 @@ class Arm:
         self._events.clear()
         self._moving = True
         try:
-            self._ask(self.base.ExecuteWaypointTrajectory, msg, wait=3.0)
+            if self.older:
+                self._ask(self.base.PlayPreComputedJointTrajectory, msg, wait=15.0)
+                self._starts(what)
+            else:
+                self._ask(self.base.ExecuteWaypointTrajectory, msg, wait=3.0)
             self._watch(fine, rep, low, stop_after)
+        except _SaidNo:                                               # it looked at the path and didn't start it
+            self.log("refused by the arm", name=what)
+            raise
         except BaseException as e:
             self.log("trouble", error=repr(e))
             self._halt(str(e) or type(e).__name__, quick=quick or not isinstance(e, _OnPurpose))
@@ -422,6 +447,42 @@ class Arm:
         self.log("done", motion=rep.what, **{k: v for k, v in rep.__dict__.items() if k != "what"})
         self.say(str(rep))
         return rep
+
+    def _whole(self, fine: Path, s: State):
+        """The path as older firmware wants it, and as a ``Path`` for the log. The smoothed path is checked again whole."""
+        from kortex_api.autogen.messages import Base_pb2 as B
+
+        t, q, v, a = every_ms(fine)
+        off = float(np.abs(q - fine.at(np.minimum(t, fine.seconds) + fine.t[0])).max())
+        if off > NEAR_PATH:
+            raise Refused(f"the smoothed path leaves the checked one by {off / DEG:.1f} deg")
+        thin = np.unique(np.r_[np.arange(0, len(t), 20), len(t) - 1])
+        self.guards.require(Path(t[thin], q[thin], fine.name), s.q, s.grip if np.isfinite(s.grip) else 0.0)
+        m = B.PreComputedJointTrajectory()
+        m.mode = B.TRAJECTORY_CONTINUITY_MODE_POSITION
+        for ti, qi, vi, ai in zip(t.tolist(), (q / DEG).tolist(), (v / DEG).tolist(), (a / DEG).tolist()):
+            e = m.trajectory_elements.add()
+            e.joint_angles.extend(qi)
+            e.joint_speeds.extend(vi)
+            e.joint_accelerations.extend(ai)
+            e.time_from_start = ti
+        return m, Path(t[thin], q[thin], fine.name)
+
+    def _starts(self, what: str, wait: float = 20.0):
+        """Older firmware works through the whole path first, then says it starts, or why not."""
+        end = time.time() + wait
+        while time.time() < end:
+            said = [e[0] for e in self._events]
+            if "START" in said:
+                return
+            if "PREPROCESS_ABORT" in said or "ABORT" in said:
+                why = [f"{e.message or e.error_type} (joint {e.index + 1}: {e.error_value:.3g}, allowed {e.min_value:.3g} to {e.max_value:.3g})"
+                       for e in self._ask(self.base.GetTrajectoryErrorReport, wait=3.0).trajectory_error_elements[:4]]
+                raise _SaidNo(f"{what}: the arm itself says no: {'; '.join(why) or [e[1] for e in self._events if 'ABORT' in e[0]]}")
+            if s := self.read().faults:
+                raise ArmFault(", ".join(s))
+            time.sleep(0.01)
+        raise ArmError(f"{what}: it never said that it starts")
 
     def _watch(self, fine: Path, rep: Report, low: float, stop_after: float | None):
         goal, t0 = fine.q[-1], time.time()
@@ -735,6 +796,10 @@ class Arm:
             self.log("news", event=k, why=why)
 
         self._topic = self._ask(self.base.OnNotificationActionTopic, heard, C.NotificationOptions())
+
+
+class _SaidNo(Refused):
+    """The arm looked at a path and refused it: nothing moved."""
 
 
 class _OnPurpose(Exception):

@@ -55,10 +55,14 @@ class SelfCheck:
 
     def hits(self, q, grip: float = 0.0) -> list[str]:
         """What touches what in the pose ``q`` (rad), the gripper at ``grip`` (0 open, 1 closed). Empty: nothing."""
-        with self._one:
-            return self._hits(q, grip)
+        return sorted(self.touching(q, grip))
 
-    def _hits(self, q, grip) -> list[str]:
+    def touching(self, q, grip: float = 0.0) -> dict[str, float]:
+        """The same, each with how far apart the two are (m; under 0: one is inside the other)."""
+        with self._one:
+            return self._touching(q, grip)
+
+    def _touching(self, q, grip) -> dict[str, float]:
         mj, m, d = self.mj, self.m, self.d
         shape.set_fingers(m, d, shape.OPEN + float(np.clip(grip, 0, 1)) * (shape.CLOSED - shape.OPEN))
         for a, v in zip(self.adr, q):
@@ -66,7 +70,7 @@ class SelfCheck:
         mj.mj_kinematics(m, d)
         mj.mj_comPos(m, d)
         mj.mj_collision(m, d)
-        out = set()
+        out: dict[str, float] = {}
         for i in range(d.ncon):
             c = d.contact[i]
             names = []
@@ -81,5 +85,6 @@ class SelfCheck:
             if abs(a - b) <= 1:
                 continue
             i0 = 0 if a > b else 1
-            out.add(f"{names[i0]} - {names[1 - i0]}")
-        return sorted(out)
+            what = f"{names[i0]} - {names[1 - i0]}"
+            out[what] = min(out.get(what, np.inf), float(c.dist))
+        return out

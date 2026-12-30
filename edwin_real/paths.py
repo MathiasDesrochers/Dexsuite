@@ -207,6 +207,18 @@ def waypoints(p: Path, dt: float = WAYPOINT_DT) -> Path:
     return Path(t, p.at(t), p.name, dict(p.info))
 
 
+def every_ms(p: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(t, q, speeds, accelerations) of a paced path at every millisecond, smooth, from rest to rest: what an arm with older
+    firmware wants. It ends up to a millisecond later than the path."""
+    from scipy.interpolate import CubicSpline
+
+    n = int(np.ceil(1000 * p.seconds - 1e-6))
+    t = np.arange(n + 1) * 1e-3
+    c = CubicSpline(p.t - p.t[0], p.q, bc_type="clamped")
+    k = p.seconds / t[-1]
+    return t, c(t * k), c(t * k, 1) * k, c(t * k, 2) * k * k
+
+
 def speeds(p: Path, camera: bool = False) -> dict:
     """The fastest each joint (rad/s) and the hand (m/s) go on a path, and the joints' accelerations (rad/s2)."""
     if len(p.t) < 2:

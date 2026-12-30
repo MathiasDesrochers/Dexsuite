@@ -30,7 +30,7 @@ def one(**kw):
             s.fault()
         x, _ = doctor.gen3(doctor.Link(s.ip, s.port, login=LOGIN))
         assert set(s.calls) <= {"CreateSession", "CloseSession", "GetProductConfiguration", "GetFirmwareBundleVersions",
-                                "ReadAllActions", "ReadAllProtectionZones"}, "the doctor did more than read"
+                                "ReadAllActions", "ReadAllProtectionZones", "GetSerialNumber", "GetFirmwareVersion"}, "the doctor did more than read"
     return x
 
 

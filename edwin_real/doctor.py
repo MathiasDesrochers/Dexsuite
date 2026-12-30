@@ -178,7 +178,7 @@ def gen3(k: Link) -> tuple[Line, str]:
         return Line("NO", what, f"{text}\n{'':<20} IN FAULT: {', '.join(s.faults)}",
                     "don't clear it yet: look at the arm, tell the agent what you see"), arm.serial
     if not arm.known_firmware:
-        return Line("NO", what, text, f"its firmware isn't 2.3: it can be read, the code won't move it. Tell the agent"), arm.serial
+        return Line("NO", what, text, "its firmware is neither 2.2 nor 2.3: it can be read, the code won't move it. Tell the agent"), arm.serial
     if not s.still:
         return Line("NO", what, f"{text}\n{'':<20} it's MOVING", "is somebody driving it?"), arm.serial
     if zone:

@@ -15,6 +15,7 @@ from edwin_real import model
 from edwin_real.paths import Path, speeds
 
 DEG = model.DEG
+FOLDED = 15.0 * DEG              # switched off, an arm comes to rest folded on itself, its elbow past the limit by up to this
 
 
 class Refused(RuntimeError):
@@ -111,14 +112,15 @@ class Guards:
             raise Refused(f"{p.name or 'this path'}: " + "; ".join(no))
 
     def _joints(self, p):
-        """Inside the limits with the margin. An arm that starts in the margin may only move out of it."""
+        """Inside the limits with the margin. An arm that starts in the margin, or folded as it is after being switched off
+        (the first real one: elbow at 162 deg, limit 150), may only move out of it."""
         no = []
         top = model.LIMIT - self.joint_margin
         for j in range(6):
             a = np.abs(p.q[:, j])
             bad = a > top[j] + 1e-9
             i = 0
-            while i < len(a) and bad[i] and (i == 0 or a[i] <= a[i - 1] + 1e-6) and a[i] <= model.LIMIT[j]:
+            while i < len(a) and bad[i] and (i == 0 or a[i] <= a[i - 1] + 1e-6) and a[i] <= model.LIMIT[j] + FOLDED:
                 i += 1
             if bad[i:].any():
                 k = i + int(np.argmax(np.where(bad[i:], a[i:], -1)))
@@ -140,13 +142,19 @@ class Guards:
         return []
 
     def _self(self, p, grip):
+        """Never against itself. An arm that starts folded on itself may only come off: what touches at the start presses no
+        harder and lets go, nothing else touches, and at the end nothing does."""
         if self.body is None:
             return ["the arm against itself wasn't checked (no mujoco here)"]
         n = max(2, int(np.ceil(np.abs(np.diff(p.q, axis=0)).max(axis=1).sum() / (1.0 * DEG))) + 1) if len(p.q) > 1 else 1
-        for i in np.unique(np.linspace(0, len(p.q) - 1, min(n, len(p.q))).astype(int)):
-            hit = self.body.hits(p.q[i], grip)
-            if hit:
-                return [f"the arm hits itself at {p.t[i]:.1f} s: {', '.join(hit)}"]
+        rows, before = np.unique(np.linspace(0, len(p.q) - 1, min(n, len(p.q))).astype(int)), None
+        for i in rows:
+            hit = self.body.touching(p.q[i], grip)
+            before = hit if before is None else before
+            bad = [k for k, far in hit.items() if far < before.get(k, np.inf) - 0.0005 or i == rows[-1]]
+            if bad:
+                return [f"the arm hits itself at {p.t[i]:.1f} s: {', '.join(sorted(bad))}"]
+            before = hit
         return []
 
 

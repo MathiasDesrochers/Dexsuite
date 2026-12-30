@@ -372,3 +372,74 @@ def test_two_arms_at_once_keep_their_own_news(make_guards):
                 f1.result(20)
             assert f2.result(20).end_off_deg < 0.5 and s2.q[0] == pytest.approx(40, abs=0.5) and s1.q[0] < 35
             assert not any(e[0] == "ABORT" for e in a2._events)
+
+
+# ---- older firmware: the lab's first arm, 29 Dec 2026 -------------------------------------------------------------------
+FOLDED = np.array([4.7, 21.7, 162.2, -90.2, -22.8, -89.3]) * DEG         # how it was found: switched off, folded on itself
+OLD = dict(firmware="2.2.1")
+
+
+def test_older_firmware_is_known_and_moves(arm_on):
+    with arm_on(q=M.HOME, **OLD) as (s, arm):
+        assert (arm.firmware, arm.older, arm.known_firmware, arm.serial) == ("2.2.1", True, True, "STAND-IN")
+        r = arm.joint(6, 12)
+        assert r.sent and r.end_off_deg < 0.5 and s.q[5] == pytest.approx(12, abs=0.05) and r.points > 1000
+        assert "PlayPreComputedJointTrajectory" in s.calls and not {"ValidateWaypointList", "ExecuteWaypointTrajectory"} & set(s.calls)
+        q = np.vstack([line(M.HOME + [0, 0, 0, 0, 0, 12 * DEG], M.HOME + [20 * DEG, 0, 0, 0, 0, 0]).q,
+                       line(M.HOME + [20 * DEG, 0, 0, 0, 0, 0], M.HOME + [20 * DEG, 0, 15 * DEG, 0, 0, 0]).q[1:]])
+        r = arm.follow(Path(np.arange(len(q)) * 1e-3, q, "two corners", {"no_times": True}))
+        assert r.off_path_deg < 1 and r.end_off_deg < 0.5
+
+
+def test_the_smoothed_path_is_the_checked_one():
+    from edwin_real.paths import every_ms, speeds
+
+    a, b, c = M.HOME, M.HOME + [20 * DEG, 0, 0, 0, 0, 0], M.HOME + [20 * DEG, 0, 15 * DEG, 0, 0, 0]
+    q = np.vstack([line(a, b).q, line(b, c).q[1:]])
+    p = pace(Path(np.arange(len(q)) * 1e-3, q, "corner", {"no_times": True}), Caps.slow())
+    t, x, v, acc = every_ms(p)
+    assert np.allclose(np.diff(t), 1e-3) and np.allclose(x[[0, -1]], q[[0, -1]], atol=1e-6) and np.abs(v[[0, -1]]).max() < 1e-6
+    assert np.abs(x - p.at(t)).max() < 0.3 * DEG
+    assert np.abs(v).max() < 13 * DEG and np.abs(acc).max() < 25 * DEG
+    assert np.allclose(np.gradient(x[:, 0], t), v[:, 0], atol=0.1 * DEG)
+
+
+def test_the_arms_no_moves_nothing_on_older_firmware(arm_on, monkeypatch):
+    with arm_on(q=M.HOME, **OLD) as (s, arm):
+        whole = arm._whole
+
+        def bad(fine, state):
+            m, thin = whole(fine, state)
+            m.trajectory_elements[3].time_from_start = 0.5
+            return m, thin
+
+        monkeypatch.setattr(arm, "_whole", bad)
+        with pytest.raises(Refused, match="says no: the rows aren't a millisecond apart"):
+            arm.joint(6, 5)
+        assert not {"Stop", "ApplyEmergencyStop"} & set(s.calls) and np.allclose(s.q * DEG, M.HOME) and not arm.read().faults
+
+
+def test_a_stop_on_older_firmware(arm_on):
+    with arm_on(q=M.HOME, **OLD) as (s, arm):
+        r = arm.joint(1, 30, stop_after=1.0)
+        assert r.sent and "Stop" in s.calls and 0 < s.q[0] < 29 and arm.read().still
+
+
+@pytest.mark.parametrize("firmware", ["2.2.1", "2.3.4"])
+def test_an_arm_folded_by_its_own_weight_only_unfolds(arm_on, firmware):
+    with arm_on(q=FOLDED, firmware=firmware) as (s, arm):
+        for j, d in ((6, 5), (3, 3), (4, 10)):               # it would stay on itself, fold more, or press harder
+            with pytest.raises(Refused):
+                arm.joint(j, d)
+        assert not MOVES & set(s.calls) and "PlayPreComputedJointTrajectory" not in s.calls
+        r = arm.joint(3, -22)
+        assert r.sent and s.q[2] == pytest.approx(140.2, abs=0.1)
+        arm.joint(6, 5)
+        with pytest.raises(Refused):
+            arm.joint(3, 22)                                 # and not back
+
+
+def test_the_serial_number_is_the_bases(arm_on):
+    """The first real arm calls itself L31-...-P000000: four arms would have had one name."""
+    with arm_on(serial="WO1-0") as (s, arm):
+        assert arm.serial == "WO1-0" and arm.kin.startswith("L31-")
