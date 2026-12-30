@@ -32,7 +32,7 @@ def boards(settings: dict, arms) -> list[list[list[str]]]:
     s = {**TeamBuild.DEFAULTS, **settings}
     if s["plans"]:
         return [s["plans"]]
-    t = stand_in("shape", {"cubes_per_arm": s["cubes_per_arm"], **{k: s[k] for k in ("robot", "arm_camera") if s.get(k) is not None}})
+    t = stand_in("shape", {"cubes_per_arm": s["cubes_per_arm"], **{k: s[k] for k in ("robot", "arm_camera", "arms") if s.get(k) is not None}})
     base = SHAPES[s["plan_shape"]]
     spots = []
     for v in s["plan_variants"]:

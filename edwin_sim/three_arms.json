@@ -1,0 +1,332 @@
+{
+ "what": "The table with three arms (arms: 3 in a scene's config or a game's settings): four players, arm 2 is shared by players 2 and 4. Metres and radians, world frame: arm 1 at -y, arm 2 at -x, arm 3 at +y, nobody at +x. Read it through edwin_sim/three_arms.py.",
+ "arms": [
+  1,
+  2,
+  3
+ ],
+ "players": {
+  "1": {
+   "arm": 1
+  },
+  "2": {
+   "arm": 2,
+   "look": "right",
+   "sees_as": 1
+  },
+  "3": {
+   "arm": 3
+  },
+  "4": {
+   "arm": 2,
+   "look": "left",
+   "sees_as": 3
+  }
+ },
+ "players_note": "look: which way the shared arm turns before it takes this player's picture. sees_as: the seat whose picture this one looks like (turned right, its camera stands on arm 1's side and sees the board as arm 1 does; turned left, as arm 3 does).",
+ "waiting_note": "Each player's places in the order they are filled. Players 2's are on the shared arm's LEFT and 4's on its right: turned right, the camera sees the pile across the board best, and the other way round (S17). Air: to the folded arms, a piece on every place and the rack; the arm's own fixed base doesn't count.",
+ "boards": {
+  "tictactoe": {
+   "looks": {
+    "right": {
+     "q_rad": [
+      -0.2045,
+      -0.2038,
+      1.4669,
+      -1.4508,
+      -1.4963,
+      -0.2149
+     ],
+     "board_share": 0.429,
+     "from_centre_mm": 165,
+     "up_mm": 340,
+     "steep_deg": 64.1,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 118,
+     "nearest": "upper_wrist_link - arm 1",
+     "air_on_the_way_mm": 118,
+     "seconds_there": 6.8
+    },
+    "left": {
+     "q_rad": [
+      0.2707,
+      -0.2171,
+      1.4509,
+      1.4529,
+      1.5069,
+      0.2802
+     ],
+     "board_share": 0.429,
+     "from_centre_mm": 165,
+     "up_mm": 340,
+     "steep_deg": 64.1,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 120,
+     "nearest": "the camera - arm 3",
+     "air_on_the_way_mm": 120,
+     "seconds_there": 4.8
+    }
+   },
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ],
+     [
+      -0.21,
+      0.21
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ]
+   },
+   "state": "S17, 30 Dec: found and checked on paper (edwin_sim/twolooks.py check), not in the sim"
+  },
+  "tictactoe4": {
+   "looks": {
+    "right": {
+     "q_rad": [
+      -0.2683,
+      -0.2292,
+      1.313,
+      -1.4528,
+      -1.6315,
+      -0.2631
+     ],
+     "board_share": 0.459,
+     "from_centre_mm": 184,
+     "up_mm": 370,
+     "steep_deg": 63.5,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 86,
+     "nearest": "the camera - arm 1",
+     "air_on_the_way_mm": 86,
+     "seconds_there": 6.9
+    },
+    "left": {
+     "q_rad": [
+      0.3327,
+      -0.2426,
+      1.2965,
+      1.4551,
+      1.642,
+      0.3267
+     ],
+     "board_share": 0.459,
+     "from_centre_mm": 184,
+     "up_mm": 370,
+     "steep_deg": 63.5,
+     "pitch_deg": 65.0,
+     "shift_from_base_mm": -40,
+     "fingers": "high",
+     "air_mm": 87,
+     "nearest": "the camera - arm 3",
+     "air_on_the_way_mm": 72,
+     "seconds_there": 5.4
+    }
+   },
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ],
+     [
+      -0.21,
+      0.21
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ]
+   },
+   "state": "S17, 30 Dec: found and checked on paper (edwin_sim/twolooks.py check), not in the sim"
+  },
+  "shape": {
+   "looks": {
+    "right": {
+     "q_rad": [
+      -0.4294,
+      -0.5358,
+      0.7627,
+      -1.3683,
+      -1.9234,
+      -0.3665
+     ],
+     "board_share": 0.398,
+     "from_centre_mm": 240,
+     "up_mm": 390,
+     "steep_deg": 58.4,
+     "air_to_folded_arms_mm": 24
+    },
+    "left": {
+     "q_rad": [
+      0.4817,
+      -0.5498,
+      0.7418,
+      1.3718,
+      1.9408,
+      0.4171
+     ],
+     "board_share": 0.398,
+     "from_centre_mm": 240,
+     "up_mm": 390,
+     "steep_deg": 58.4,
+     "air_to_folded_arms_mm": 24
+    }
+   },
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.21
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ]
+    ]
+   },
+   "state": "start: found on paper by the overview, 29 Dec, not checked in the sim",
+   "note": "only players 1 and 3 play this game: the shared arm isn't needed, its looks are here in case"
+  },
+  "connect4": {
+   "looks": null,
+   "waiting": {
+    "2": [
+     [
+      -0.21,
+      -0.142
+     ],
+     [
+      -0.21,
+      -0.278
+     ],
+     [
+      -0.21,
+      -0.346
+     ],
+     [
+      -0.278,
+      -0.346
+     ]
+    ],
+    "4": [
+     [
+      -0.21,
+      0.142
+     ],
+     [
+      -0.21,
+      0.21
+     ],
+     [
+      -0.21,
+      0.278
+     ],
+     [
+      -0.21,
+      0.346
+     ],
+     [
+      -0.278,
+      0.346
+     ]
+    ]
+   },
+   "state": "open: no look searched yet; 6 discs a player are wanted, the places are too few"
+  }
+ }
+}
