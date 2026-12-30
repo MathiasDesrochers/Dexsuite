@@ -68,6 +68,22 @@ def arm_colors(setup: dict) -> dict:
     return out
 
 
+def seat(setup: dict) -> str:
+    """What the clip calls who plays: an arm, or a player where two share one (``arms: 3``, ``edwin_sim.three_arms``)."""
+    return "player" if (setup.get("scene_config") or {}).get("arms") == 3 else "arm"
+
+
+def who_moves(setup: dict, arm: int) -> str:
+    """"Arm 2", or "Player 2 (arm 2, turned right)" for the two players of a shared arm."""
+    word = f"{seat(setup).capitalize()} {arm}"
+    if seat(setup) == "arm":
+        return word
+    from edwin_sim import three_arms
+
+    side = three_arms.look_of(arm)
+    return word + (f" (arm {three_arms.arm_of(arm)}, turned {side})" if side else "")
+
+
 def place_words(game: str, to: str) -> str:
     if game == "connect4" and re.fullmatch(r"c\d", to or ""):
         return f"column {to[1:]}"
@@ -79,12 +95,13 @@ def who_plays(setup: dict) -> str:
     blind = (setup.get("view") or {}).get("board") == "blind"
     if all(a["kind"] == "claude" for a in agents):
         models = sorted({MODEL_NAMES.get(a.get("model", ""), a.get("model", "Claude")) for a in agents})
-        line = f"Each arm is its own {' or '.join(models)}. No messages between arms."
+        s = seat(setup)
+        line = f"Each {s} is its own {' or '.join(models)}. No messages between {s}s."
     elif any(a["kind"] == "claude" for a in agents):
-        line = "Language model agents and scripted ones. No messages between arms."
+        line = f"Language model agents and scripted ones. No messages between {seat(setup)}s."
     else:
         line = "Scripted agents (a test): no language model."
-    return line + (" Blind: no arm sees the board." if blind else "")
+    return line + (f" Blind: no {seat(setup)} sees the board." if blind else "")
 
 
 def one_line(text: str, to: str | None = None, limit: int = 170) -> str:
@@ -112,7 +129,7 @@ def result_text(recs: list[dict]) -> tuple[str, str]:
     if stopped and stopped.get("asked"):              # an arm's move failed: in plain words, the log has the sim's
         asked, ended = stopped["asked"], stopped.get("ended")
         fate = f"it ended on {place_words(setup['game'], ended)}" if ended else "it was left off its place"
-        return "Game stopped", (f"Arm {asked['arm']}'s piece did not get to "
+        return "Game stopped", (f"{seat(setup).capitalize()} {asked['arm']}'s piece did not get to "
                                 f"{place_words(setup['game'], asked['to'])}: {fate}.")
     if out.get("status") != "done" or "outcome" not in out:
         why = (stopped or {}).get("why", out.get("status", ""))
@@ -133,12 +150,12 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
     setup = recs[0]
     colors = arm_colors(setup)
     by_key = {m["key"]: m for m in marks}
-    teams = " · ".join(f"Team {k} ({colors[v[0]][0]}): arms {', '.join(map(str, v))}" for k, v in setup["teams"].items()
+    teams = " · ".join(f"Team {k} ({colors[v[0]][0]}): {seat(setup)}s {', '.join(map(str, v))}" for k, v in setup["teams"].items()
                        if v[0] in colors) if setup["game"] != "team_build" else \
-        "Arms " + " and ".join(str(a) for a in sorted(int(x) for x in setup["agents"])) + " are one team"
+        f"{seat(setup).capitalize()}s " + " and ".join(str(a) for a in sorted(int(x) for x in setup["agents"])) + " are one team"
     told = [int(a) for a, v in (setup.get("secret") or {}).items() if v is not None]
     if setup["game"] == "team_build" and len(told) == 1:
-        teams += f". Only arm {told[0]} is told which shape to build"
+        teams += f". Only {seat(setup)} {told[0]} is told which shape to build"
     above = by_key.get("above", {})                      # the view from above at the start and at the end, for --film
     out = [{"frames": None, "hold_s": INTRO_S, "arm": None, "head": TITLES.get(setup["game"], setup["game"]),
             "line": teams, "count": "", "above": above.get("start")}]
@@ -154,7 +171,7 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
     for r in turns:
         arm = r["arm"]
         name = colors.get(arm, ("", None))[0]
-        head = f"Arm {arm} · {name}"
+        head = f"{who_moves(setup, arm)} · {name}"
         count = f"turn {r['turn'] + 1}"
         if r.get("result") in ("moved", "arm_failed"):
             m = by_key.get(f"turn:{r['turn']}")
@@ -344,8 +361,9 @@ class Painter:
 class FilmPainter(Painter):
     """1920 x 1080: the video on the left, on its right what the deciding arm sees and the flat board, the words below."""
 
-    def __init__(self, *a, folder: str = "", **k):
+    def __init__(self, *a, folder: str = "", word: str = "arm", **k):
         super().__init__(*a, **k)
+        self.word = word
         self.size, self.folder, self.k = FILM["size"], folder, 1.0
         self.panel = self.size[1] - self.h
         self.pics: dict = {}
@@ -381,7 +399,7 @@ class FilmPainter(Painter):
         y0, bar = 14, 44
         rgb = self.colors[seg["arm"]][1] if seg["arm"] in self.colors else (60, 64, 74)
         d.rectangle([x0, y0, x1, y0 + bar], fill=rgb)
-        d.text((x0 + 14, y0 + bar / 2), f"What arm {seg['arm']} sees" if seg["arm"] else "The table from above",
+        d.text((x0 + 14, y0 + bar / 2), f"What {self.word} {seg['arm']} sees" if seg["arm"] else "The table from above",
                font=self.f["bar"], fill=INK if sum(rgb) < 450 else BG, anchor="lm")
         y0 += bar
         ready = seg.get("own") and (index is None or index >= seg.get("shot", -1))
@@ -442,8 +460,8 @@ class FilmPainter(Painter):
                     d.ellipse(inner, fill=self.colors[arm][1])
                 elif ring and ring[:2] == (c, r) and ring[2] in self.colors:
                     d.ellipse(inner, outline=self.colors[ring[2]][1], width=max(2, int(cell * 0.14)))
-        note = "the board from arm 1's side" + (" (marks: the 2 shapes)" if self.plans else "") \
-            + (" (no arm sees it)" if self.blind else "")
+        note = f"the board from {self.word} 1's side" + (" (marks: the 2 shapes)" if self.plans else "") \
+            + (f" (no {self.word} sees it)" if self.blind else "")
         d.text(((x0 + x1) / 2, y0 + rows * cell + 4), note, font=self.f["tiny"], fill=GREY, anchor="ma")
 
 
@@ -486,7 +504,7 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
                 continue
             m, start, shot = r["move"], sim.n_frames, []
             look = views.look(m["arm"], on_shot=lambda _: shot.append(sim.n_frames))
-            name = f"turn_{r['turn']:02d}_arm{m['arm']}.png"
+            name = f"turn_{r['turn']:02d}_{seat(setup)}{m['arm']}.png"
             Image.fromarray(look.rgb).save(os.path.join(folder, name))
             pl = sim.tab.places[m["to"]]
             w, h = look.rgb.shape[1], look.rgb.shape[0]
@@ -512,11 +530,15 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
         T[:3, 0], T[:3, 1], T[:3, 2], T[:3, 3] = side, np.cross(side, f), -f, pos
         W, H = FILM["video"]
         spots = {}
-        for a, arm in sim.tab.arms.items():
-            p = np.array(arm.base_pos, float)
+        of = {p: sim.tab.arm_of(p) for p in sim.tab.players}            # an arm that two players share gets both numbers
+        for a, arm in of.items():
+            p = np.array(sim.tab.arms[arm].base_pos, float)
             p[:2] *= 1 + 0.07 / np.linalg.norm(p[:2])                   # just behind the base
             (u, v), _ = to_pixels(T, p, (W, H), float(sim.tab.cams["scene"].fov))
-            spots[a] = [int(min(max(u, 30), W - 30)), int(min(max(v, 30), H - 30))]
+            shared = sorted(q for q, x in of.items() if x == arm)
+            u += 60 * (shared.index(a) - (len(shared) - 1) / 2)
+            edge = 30 + 60 * (len(shared) - 1 - shared.index(a))
+            spots[a] = [int(min(max(u, 30 + 60 * shared.index(a)), W - edge)), int(min(max(v, 30), H - 30))]
     with open(raw + ".marks.json") as fh:
         meta = json.load(fh)
     with open(raw + ".marks.json", "w") as fh:
@@ -549,7 +571,8 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
     else:
         spots = arm_spots(meta["view"], (w, h)) if meta.get("view") else {}
     plans = next(iter((setup.get("plans") or {}).values()), []) if setup["game"] == "team_build" else []
-    kind, more = (FilmPainter, {"folder": os.path.join(os.path.dirname(os.path.abspath(raw)), meta["own_folder"])}) \
+    kind, more = (FilmPainter, {"folder": os.path.join(os.path.dirname(os.path.abspath(raw)), meta["own_folder"]),
+                               "word": seat(setup)}) \
         if meta.get("own_folder") else (Painter, {})
     paint = kind(w, h, arm_colors(setup), spots, TITLES.get(setup["game"], setup["game"]), who_plays(setup), speed,
                  grid=board_shape(setup) if "settings" in setup else None, plans=plans,
