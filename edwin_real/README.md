@@ -1,7 +1,8 @@
 # edwin_real: real Kinova Gen3 lite, one or four
 
 The LLM asks for one thing, `do_move(arm, piece, place)`. This package does it on real arms, with the sim's own planner
-and the sim's names. Everything also runs on stand-in arms, local servers that speak Kinova's protocol.
+and the sim's names. Everything also runs on stand-in arms, local servers that speak Kinova's protocol. It also runs the
+table's five cameras: one on each arm's hand, a wide one over the table.
 
 **Nothing here has moved a real arm yet.** What only a real arm can tell is listed at the end.
 
@@ -11,6 +12,10 @@ Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`
 cd ~/edwin-coord
 ./edwin doctor             # what's plugged in, which one is which, is it well. Reads, never moves
 ./edwin seat 1             # the arm just plugged in gets seat 1, by its serial number (--so101 for an SO-101)
+./edwin look all           # a picture of every camera plugged in, its serial number on it: which one is which?
+./edwin seat 1 --camera    # the camera on arm 1 (--which 1234, the end of its number, if several are in); 'seat table --camera'
+./edwin look 3             # arm 3's camera, one picture (or 'look table')
+./edwin cameras            # keeps the five on, and gives their pictures to games and other PCs
 ./edwin --seat 1 read      # one real arm, reading only
 ./edwin --seat 1 --go home # moves it
 ./edwin old <command>      # the same with Kinova's older API
@@ -47,7 +52,29 @@ python -m edwin_game.run --config edwin_game/configs/gen3_tictactoe_scripted.yam
 ```
 plays it on four stand-in arms. `--real-arms --go` instead: on the four real ones, only with somebody next to them; without
 `--go` it refuses. One arm moves at a time. Before each move the three others are read: home, still, fingers closed, no
-fault, or nobody moves. There is no camera yet: where a cube is, is what the arm says it did. Cubes only, no discs.
+fault, or nobody moves. No camera checks the board yet: where a cube is, is what the arm says it did. Cubes only, no discs.
+
+With `edwin_game/configs/play_tictactoe_seer.yaml --conditions own` instead, each agent decides from its own arm's picture:
+the arm goes to its look pose, stops, its camera takes a picture whose light came after the stop, it goes home. On stand-in
+arms the cameras are pretend ones, which draw the cubes as seen from where the arm's hand really is. On real arms, each one
+first does that board's look pose by itself with somebody watching the camera's cable: `--seat 1 --camera --go pose
+tictactoe`, then `pose tictactoe --cable-ok`. `--film` films the game; `--cameras` keeps the cameras on in a game played in words.
+
+## The cameras
+```python
+from edwin_real.cameras import Cameras, Remote
+
+with Cameras() as cams:            # Cameras(pretend=True): five pretend ones
+    shot = cams.take(3)            # shot.rgb: arm 3's picture, its light gathered after this call
+Remote().take("table")             # the same from another program, while `edwin cameras` runs
+```
+- Read as plain webcams (V4L2), colour only: 1280 x 720 at 15 frames/s for the four, 1920 x 1080 for the wide one. Each has a
+  program of its own, they open one after the other, and one that is silent for a second is started again, alone.
+- The same exposure, gain and white balance held on the four (`edwin light` finds them once, on the lit table).
+- `edwin cameras --one`: only one on at a time, about 1.1 s a picture, for when the cables can't carry them together.
+- `edwin cameras --test 60`: they all film for an hour; it counts what's missing.
+- **At most one camera on a slow (480 Mb/s) link per hub:** two of them freeze each other. `doctor` says which part to change.
+- It answers this PC only. From another one: `ssh -L 8791:127.0.0.1:8791 <the cameras' PC>`.
 
 From code:
 ```python
@@ -84,15 +111,16 @@ its four marks, driven there with the Xbox pad; three give the base's place and 
 `driver.py` the arm · `guards.py` what a path must pass · `paths.py` joint-path files and their slowing down · `model.py`,
 `shape.py`, `body.py` the arm on paper · `place.py`, `sheet.py` the marks · `move.py` the move · `standin.py` the stand-in ·
 `draw.py` a move in pictures · `game.py` a game on four arms · `usb.py` one plug per arm · `seats.py` who sits where ·
-`doctor.py`, `boards.py` what's plugged in · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about
-5 minutes, no arm).
+`doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
+arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
 
 ## Not known until a real arm says
 - How far it goes on after a normal stop: Kinova's release notes say "significantly far". `joint 1 20 --stop-after 1` measures
   it, with `--quick` for the emergency stop.
 - That it holds its pose after an emergency stop from here or from the pad's RB, and that it stops by itself when the
   cable comes out.
-- By USB on Linux: the driver (`rndis_host`, expected; `doctor` also names a network plug it doesn't know), how four arms behave on one hub, and that Kinova's 2.9.1 gets along
-  with a Gen3 lite.
+- By USB on Linux: the first real arm came up as planned (driver `rndis_host`, its plug named, its address answers). Not known:
+  how four behave together, and that Kinova's 2.9.1 gets along with a Gen3 lite.
+- What the camera's cable does at the look poses: they bend joint 5 to 117-135 degrees.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
 - How well it follows a path, and where its fingertips really are: the model's arm is perfect, a real one isn't.
