@@ -25,8 +25,15 @@ STILL_WAIT = 4.0                 # s it may take to stand still
 OPEN, CLOSED = 0.0, 1.0          # Kinova's gripper
 
 
-def pose(scene: str, arm: int) -> np.ndarray:
-    """The look pose's joint angles (rad)."""
+def pose(scene: str, arm: int, side: str | None = None) -> np.ndarray:
+    """The look pose's joint angles (rad). ``side``: "right" or "left", for the arm two players share (``edwin_sim/three_arms.json``)."""
+    if side:
+        from edwin_sim import three_arms
+
+        try:
+            return three_arms.look_q(scene, side)
+        except (KeyError, ValueError) as e:
+            raise Refused(str(e.args[0])) from None
     from edwin_sim.armview import LOOK_FILE
 
     with open(LOOK_FILE) as f:
@@ -140,6 +147,11 @@ def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:
 
 
 # ---- who has done which look pose with somebody watching the cable -----------------------------------------------------
+def board(scene: str, side: str | None = None) -> str:
+    """What a look pose is called in ``cable.json``: the board, and the side for a shared arm's: its two looks are two poses."""
+    return f"{scene} {side}" if side else scene
+
+
 def _cables() -> str:
     return os.path.join(home_folder(), "cable.json")
 

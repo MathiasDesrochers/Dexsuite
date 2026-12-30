@@ -113,6 +113,7 @@ def parser():
     c = cmd("pose", "go to the arm's look pose for this board, slowly, and back: somebody watches the camera's cable")
     c.add_argument("board", help="the board: tictactoe, tictactoe4, connect4, shape")
     c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
+    c.add_argument("--turned", choices=("right", "left"), help="the arm two players share, on a table with three arms: its look to this side")
     c = cmd("read", "where the arm is, its gripper, its faults")
     c.add_argument("--every", type=float, help="again every so many seconds, until Ctrl+C")
     c = cmd("joint", "turn one joint by a few degrees")
@@ -339,12 +340,12 @@ def do_pose(arm, a):
     from edwin_real import look, move
     from edwin_real import cameras as C
 
-    q = look.pose(a.board, a.arm)
+    q, name, more = look.pose(a.board, a.arm, a.turned), look.board(a.board, a.turned), f" --turned {a.turned}" if a.turned else ""
     if a.cable_ok:
-        if not look.cable_seen(arm.serial, a.board):
+        if not look.cable_seen(arm.serial, name):
             raise Refused(f"arm {a.arm} hasn't been to {a.board}'s look pose yet: do that first, watching the cable")
-        look.note_cable(arm.serial, a.board, "free")
-        print(f"noted: arm {a.arm}'s cable is fine at {a.board}'s look pose. Games may use it")
+        look.note_cable(arm.serial, name, "free")
+        print(f"noted: arm {a.arm}'s cable is fine at {name}'s look pose. Games may use it")
         return
     if not arm.guards.camera:
         raise Refused("add --camera: this pose is only for an arm with its camera on")
@@ -362,8 +363,8 @@ def do_pose(arm, a):
     path, info = look.look(arm, move.planner(p), p, q, shoot, speed=a.speed)
     print(info, *([path] if path else []))
     if arm.go:
-        look.note_cable(arm.serial, a.board, "tried")
-        print(f"was the cable free all the way? Then: --seat {a.arm} pose {a.board} --cable-ok")
+        look.note_cable(arm.serial, name, "tried")
+        print(f"was the cable free all the way? Then: --seat {a.arm} pose {a.board}{more} --cable-ok")
 
 
 def run(a) -> int:

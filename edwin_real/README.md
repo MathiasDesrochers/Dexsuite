@@ -66,6 +66,21 @@ arms the cameras are pretend ones, which draw the cubes as seen from where the a
 first does that board's look pose by itself with somebody watching the camera's cable: `--seat 1 --camera --go pose
 tictactoe`, then `pose tictactoe --cable-ok`. `--film` films the game; `--cameras` keeps the cameras on in a game played in words.
 
+### Three arms, four players
+```
+python -m edwin_game.run --config edwin_game/configs/three_tictactoe_seer.yaml --games 1 --backend real
+```
+Players 2 and 4 share the table's arm 2: it turns to its right for one's picture, to its left for the other's
+(`edwin_sim/three_arms.json`). The game needs these three arms and their cameras plus the wide one, no more.
+- **Which real arm is which: `seats`,** in the config's `settings` or `--seats 4,2,3` (the default): the table's arm 1 is real arm 4, its
+  shared arm 2 real arm 2, its arm 3 real arm 3. The shared arm stands on the left of the table's arm 1. If it stands on its right, it's
+  `--seats 3,2,4`.
+- Messages, logs, cameras and places keep the real arms' own numbers; in the game's log `arm` is the player and `real_arm` the arm.
+- **The start checks the seats against the marks.** The sheet may lie turned by quarters. An arm more than 5 cm or 8 degrees from its place,
+  or seats that are the mirror image: refused, and it says which seats fit.
+- The shared arm's camera cable is watched at both its looks: `--seat 2 --camera --go pose tictactoe --turned right`, then
+  `--turned left`, each noted with `--cable-ok`.
+
 ## The cameras
 ```python
 from edwin_real.cameras import Cameras, Remote
@@ -116,7 +131,7 @@ its four marks, driven there with the Xbox pad; three give the base's place and 
 ## Files
 `driver.py` the arm · `guards.py` what a path must pass · `paths.py` joint-path files and their slowing down · `model.py`,
 `shape.py`, `body.py` the arm on paper · `place.py`, `sheet.py` the marks · `move.py` the move · `standin.py` the stand-in ·
-`draw.py` a move in pictures · `game.py` a game on four arms · `usb.py` one plug per arm · `seats.py` who sits where ·
+`draw.py` a move in pictures · `game.py` a game on four arms, or three · `tables.py` which real arm is which on a table of three · `usb.py` one plug per arm · `seats.py` who sits where ·
 `doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
 arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
 

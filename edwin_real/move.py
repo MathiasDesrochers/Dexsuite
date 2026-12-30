@@ -81,7 +81,12 @@ def planner(place: Place, others: dict | None = None, home=None):
     G, P, _ = _sim()
     bases = {p.arm: (p.pos, p.yaw) for p in [place, *(others or {}).values()]}
     table = P.Solid("box", (1.6, 1.6, 0.03), np.array([0.0, 0.0, -0.015]))
-    return P.Planner(place.arm, bases, model.HOME if home is None else home, table)
+    pl = P.Planner(place.arm, bases, model.HOME if home is None else home, table)
+    # MuJoCo sorts whole bodies by a margin of their own first, and the sim's planner only sets its shapes': two parts whose boxes
+    # are apart were never compared, and another arm a few mm away could go unseen (found by S16, 30 Dec 2026)
+    np.maximum.at(pl.m.body_margin, pl.m.geom_bodyid, pl.m.geom_margin)
+    pl.always |= pl._always()
+    return pl
 
 
 def solid(b: Block, height: float = 0.0, spots: dict | None = None):
