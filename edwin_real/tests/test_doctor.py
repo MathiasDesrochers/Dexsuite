@@ -187,7 +187,8 @@ def test_boards_and_cameras_are_recognised(tmp_path, monkeypatch):
         c = usb_device(tmp_path / "v", f"video{i}", where, idVendor="8086", idProduct="0b3a", serial=f"C{i}", speed=speed)
         (c / "name").write_text("Intel\n")
     monkeypatch.setattr(os, "access", lambda *_: True)
-    good, slow = doctor.cameras(str(tmp_path / "v" / "class"))
+    seats.give("camera", "C0", 2)
+    good, slow = doctor.cameras(str(tmp_path / "v" / "class"), serials=dict, running={}, trial=lambda f: "")
     assert good.mark == "OK" and "D435i C0" in good.text and slow.mark == "NO" and "USB 3" in slow.do
 
 

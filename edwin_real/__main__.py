@@ -29,6 +29,7 @@ from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import BadPath, load
 from edwin_real.seats import SeatError
+from edwin_real.webcam import CameraError
 
 DEG = model.DEG
 
@@ -60,6 +61,14 @@ def kept_login() -> tuple[str, str] | None:
     return None
 
 
+def a_seat(x: str):
+    if x in ("1", "2", "3", "4"):
+        return int(x)
+    if x == "table":
+        return x
+    raise argparse.ArgumentTypeError(f"{x}: 1, 2, 3, 4 or table")
+
+
 def parser():
     p = argparse.ArgumentParser(prog="python -m edwin_real", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -80,11 +89,27 @@ def parser():
 
     c = cmd("doctor", "what's plugged in, which one is which, and is it well? Reads, never moves")
     c.add_argument("--pretend", action="store_true", help="on 4 pretend Gen3 lite and 4 pretend SO-101 boards")
-    c = cmd("seat", "give the robot just plugged in its seat, 1 to 4: kept by its serial number")
-    c.add_argument("number", type=int, choices=(1, 2, 3, 4))
+    c = cmd("seat", "give the robot just plugged in its seat, 1 to 4: kept by its serial number. With --camera: a camera's")
+    c.add_argument("number", type=a_seat, metavar="1-4 (or table, for the wide camera)")
     c.add_argument("--so101", action="store_true", help="an SO-101 (default: a Gen3 lite)")
+    c.add_argument("--camera", dest="cam", action="store_true", help="the camera of this arm, or of the table")
+    c.add_argument("--which", default="", help="with --camera, several being plugged in: the end of its serial number, or its USB socket")
     c.add_argument("--name", default="")
     c.add_argument("--replace", action="store_true", help="even if another robot had this seat")
+    c = cmd("look", "one picture of a seat's camera, kept as a file; 'all': every camera plugged in, each with its number on it")
+    c.add_argument("number", type=lambda x: x if x == "all" else a_seat(x), metavar="1-4, table or all")
+    c.add_argument("--pretend", action="store_true", help="on a pretend camera")
+    c.add_argument("--from", dest="address", metavar="http://...", help="ask the cameras' program at this address")
+    c = cmd("cameras", "keep the five cameras on and answer whoever asks for a picture (games, other PCs), until Ctrl+C")
+    c.add_argument("--one", action="store_true", help="only one camera on at a time: slower, for when they can't run together")
+    c.add_argument("--film", metavar="FOLDER", help="film them all into this folder")
+    c.add_argument("--test", type=float, metavar="MINUTES", help="film them all for so long, count what's missing, end")
+    c.add_argument("--pretend", action="store_true", help="five pretend cameras")
+    c.add_argument("--port", type=int, default=8791)
+    c = cmd("light", "find one exposure and white balance for the four arms' cameras, and hold it. They must see the table")
+    c = cmd("pose", "go to the arm's look pose for this board, slowly, and back: somebody watches the camera's cable")
+    c.add_argument("board", help="the board: tictactoe, tictactoe4, connect4, shape")
+    c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
     c = cmd("read", "where the arm is, its gripper, its faults")
     c.add_argument("--every", type=float, help="again every so many seconds, until Ctrl+C")
     c = cmd("joint", "turn one joint by a few degrees")
@@ -234,7 +259,12 @@ def do_mark(arm, a):
 def look_around(a) -> int:
     from edwin_real import boards, doctor, seats
 
+    if a.what == "seat" and a.cam:
+        print(doctor.take_seat("camera", doctor.camera_serials(a.number, a.which), a.number, a.name, a.replace))
+        return 0
     if a.what == "seat":
+        if a.number == "table" or a.which:
+            raise SeatError("'table' and --which are for the cameras: add --camera")
         kind = "so101" if a.so101 else "gen3_lite"
         there = [b.serial for b in boards.find()] if a.so101 else list(doctor.gen3_serials(login()))
         print(doctor.take_seat(kind, there, a.number, a.name, a.replace))
@@ -246,9 +276,82 @@ def look_around(a) -> int:
     return doctor.show(doctor.look(kept_login()))
 
 
+def cameras(a) -> int:
+    """``look``, ``cameras`` and ``light``: no arm in any of them."""
+    from edwin_real import camlook, camtest
+    from edwin_real import cameras as C
+
+    if a.what == "look":
+        if a.number == "all":
+            print(camlook.everyone())
+            return 0
+        shot, path = camlook.one(a.number, a.pretend, a.address)
+        print(f"camera {a.number}: taken {shot.began - shot.asked:.2f} s after it was asked for. {path}")
+        return 0
+    there = C.Remote()
+    if a.what == "light":
+        if there.alive():
+            print(there.find_light())
+            return 0
+        with C.Cameras(C.SEATS[:4]) as c:
+            print(c.find_light())
+        return 0
+    if there.alive() and a.port == C.PORT:
+        raise C.CameraError("the cameras' program is already on")
+    with C.Cameras(pretend=a.pretend, one=a.one) as c:
+        for s, x in c.state().items():
+            print(f"camera {s}: {'ready' if a.one else x['state']}")
+        if a.test:
+            r = camtest.run(c, a.test, a.film or os.path.join(home_folder(), "films", time.strftime("test_%Y%m%d_%H%M%S")))
+            return 1 if r["failed"] else 0
+        if a.film:
+            c.film(os.path.expanduser(a.film))
+        srv = C.serve(c, a.port)
+        print(f"on, at http://127.0.0.1:{a.port}. Ctrl+C ends it.", flush=True)
+        try:
+            srv.serve_forever()
+        finally:
+            srv.server_close()
+    return 0
+
+
+def do_pose(arm, a):
+    """The look pose of a board, once, slowly, for somebody to watch the cable."""
+    from edwin_real import look, move
+    from edwin_real import cameras as C
+
+    q = look.pose(a.board, a.arm)
+    if a.cable_ok:
+        if not look.cable_seen(arm.serial, a.board):
+            raise Refused(f"arm {a.arm} hasn't been to {a.board}'s look pose yet: do that first, watching the cable")
+        look.note_cable(arm.serial, a.board, "free")
+        print(f"noted: arm {a.arm}'s cable is fine at {a.board}'s look pose. Games may use it")
+        return
+    if not arm.guards.camera:
+        raise Refused("add --camera: this pose is only for an arm with its camera on")
+    p = the_place(a, False)
+
+    def shoot():
+        from edwin_real import camlook
+
+        input("at the look pose. Look at the cable, then Enter to go back: ") if sys.stdin.isatty() else time.sleep(3)
+        try:
+            return camlook.one(a.arm)[1]
+        except C.CameraError as e:
+            print(f"no picture: {e}")
+
+    path, info = look.look(arm, move.planner(p), p, q, shoot, speed=a.speed)
+    print(info, *([path] if path else []))
+    if arm.go:
+        look.note_cable(arm.serial, a.board, "tried")
+        print(f"was the cable free all the way? Then: --seat {a.arm} pose {a.board} --cable-ok")
+
+
 def run(a) -> int:
     if a.what in ("doctor", "seat"):
         return look_around(a)
+    if a.what in ("look", "cameras", "light"):
+        return cameras(a)
     with connected(a) as arm:
         w = a.what
         if w == "read":
@@ -289,6 +392,8 @@ def run(a) -> int:
             else:
                 arm._need_go("taking the table's zone away")
                 print("taken away" if arm.drop_zones() else "there was none of ours")
+        elif w == "pose":
+            do_pose(arm, a)
         elif w == "mark":
             do_mark(arm, a)
         elif w == "hover":
@@ -329,7 +434,7 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print("stopped by Ctrl+C")
         return 130
-    except (ArmError, Refused, BadPath, pl.BadMarks, SeatError) as e:
+    except (ArmError, Refused, BadPath, pl.BadMarks, SeatError, CameraError) as e:
         print(f"NO: {e}")
         return 1
 

@@ -43,6 +43,11 @@ class Found:
         return seats.seat_of("camera", self.serial)
 
     @property
+    def hub(self) -> str:
+        """The PC's own USB port its cable ends in, through whatever hubs: what's behind one port shares one link."""
+        return self.socket.split(".")[0]
+
+    @property
     def slow(self) -> bool:
         return self.realsense and self.speed < FAST
 

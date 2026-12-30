@@ -7,7 +7,6 @@ information.
 from __future__ import annotations
 
 import contextlib
-import glob
 import os
 import shutil
 import socket
@@ -16,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from edwin_real import boards, guards, model, seats, usb
+from edwin_real import boards, camfind, guards, model, seats, usb
 from edwin_real.driver import Arm, ArmError, LinkLost
 
 GB = 1e9
@@ -24,8 +23,6 @@ DISK_FLOOR = 18                  # GB: franka2 must keep this free
 ROOT_FILES = ("/etc/udev/rules.d/71-edwin-robots.rules", "/etc/udev/rules.d/86-edwin-not-braille.rules",
               "/etc/NetworkManager/system-connections/edwin-arms.nmconnection")
 ROOT_LINE = "sudo ~/edwin-coord/root_setup.sh"
-CAMERAS = {"8086:0b3a": "RealSense D435i", "8086:0b07": "RealSense D435", "8086:0b5b": "RealSense D405",
-           "8086:0ad3": "RealSense D415", "8086:0b5c": "RealSense D455"}
 
 
 @dataclass
@@ -209,13 +206,14 @@ def take_seat(kind: str, serials: list[str], seat: int, name: str = "", replace:
     what = seats.KINDS[kind]
     if not serials:
         raise seats.SeatError(f"no {what} answers: run './edwin doctor'")
-    new = [s for s in serials if seats.seat_of(kind, s) is None] or (serials if len(serials) == 1 else [])
+    new = serials if len(serials) == 1 else [s for s in serials if seats.seat_of(kind, s) is None]
     if len(new) != 1:
         raise seats.SeatError(f"{len(new) or 'none'} of the {what} plugged in "
-                              + ("have no seat yet: which one do you mean? Leave one of them plugged in" if new else
-                                 "needs a seat. To move one, leave only that one plugged in"))
+                              + ("have no seat yet: which one do you mean? " if new else "needs a seat. To move one: ")
+                              + ("'./edwin look all' shows them; then add --which and the end of its serial number"
+                                 if kind == "camera" else "leave only that one plugged in"))
     seats.give(kind, new[0], seat, name, replace)
-    return f"{what} {new[0]} has seat {seat}. Put a sticker with a {seat} on it."
+    return f"{what} {new[0]} has seat {seat}. Put a sticker with {'a ' if seat != seats.TABLE else ''}{seat} on it."
 
 
 def _open(k: Link) -> bool:
@@ -300,33 +298,86 @@ def so101(b) -> Line:
 
 
 # ---- the cameras -----------------------------------------------------------------------------------------------------
-def cameras(sys: str = "/sys/class/video4linux") -> list[Line]:
+def cameras(sys: str = camfind.SYS, serials=None, running=None, trial=None) -> list[Line]:
+    """Each one: whose it is, its link, and does it give a picture? ``running``: what the cameras' own program says, if
+    it's on (default: ask it). ``trial``: f(camera) -> what's wrong, or "" (default: open it and take one picture)."""
     if os.name != "posix":
         return []
-    seen = {}
-    for v in sorted(glob.glob(f"{sys}/video*"), key=lambda p: int(p.rsplit("video", 1)[1])):
-        d = os.path.realpath(f"{v}/device")
-        while len(d) > 5 and not os.path.exists(f"{d}/idVendor"):
-            d = os.path.dirname(d)
-        seen.setdefault(d, []).append(v)
-    out = []
-    for d, vs in seen.items():
-        def read(k):
-            return open(f"{d}/{k}").read().strip() if os.path.exists(f"{d}/{k}") else ""
+    found = camfind.find(sys, serials)
+    if running is None:
+        from edwin_real.cameras import Remote
 
-        with open(f"{vs[0]}/name") as f:
-            name = f.read().strip()
-        i = f"{read('idVendor')}:{read('idProduct')}"
-        dev, speed = "/dev/" + os.path.basename(vs[0]), read("speed")
-        text = f"{CAMERAS.get(i, name)}{' ' + read('serial') if i in CAMERAS and read('serial') else ''} ({dev})"
-        if not os.access(dev, os.R_OK | os.W_OK):
-            out.append(Line("NO", "camera", f"{text}: no permission to read it", f"{ROOT_LINE}, then plug it again"))
-        elif i in CAMERAS and speed.isdigit() and int(speed) < 5000:
-            out.append(Line("NO", "camera", f"{text}: on a slow USB link ({speed} Mb/s)",
-                            "a blue USB 3 plug of the PC itself, with the camera's own USB 3 cable, not the arms' hub"))
-        else:
-            out.append(Line("OK", "camera", text))
-    return out or [Line("--", "camera", "none plugged in")]
+        running = Remote().alive() or {}
+    out = [_camera(f, found, running.get("cameras", {}), trial or _picture) for f in found]
+    out.sort(key=lambda x: (x.what[-1] not in "1234", x.what[-1] == "?", x.what))
+    return out + _absent("camera", {f.serial for f in found}, bool(found))
+
+
+def _camera(f, found: list, running: dict, trial) -> Line:
+    seat = f.seat
+    what = "camera" if seat is None else f"camera {seat}"
+    text = f"{f.name} {f.serial} ({f.dev}, USB {f.socket})"
+    if not os.access(f.dev, os.R_OK | os.W_OK):
+        return Line("NO", what, f"{text}: no permission to read it", f"{ROOT_LINE}, then pull its USB cable and plug it back")
+    if seat is not None and sum(x.seat == seat for x in found) > 1:
+        return Line("NO", what, f"{text}: two cameras have this seat (the same serial number, or none)", "leave only the right one in")
+    wrong = _filming(running[str(seat)]) if str(seat) in running else trial(f)
+    if wrong:
+        return Line("NO", what, f"{text}: {wrong}", "close that program, run this again" if wrong == BUSY else
+                    camfind.WHAT_TO_DO[f.slow_part] if f.slow else "pull its USB cable, plug it back, run this again")
+    if f.slow:
+        other = [x for x in found if x is not f and x.slow and x.hub == f.hub]
+        text += f": gives a picture, on a slow USB link ({f.speed} Mb/s)" + (
+            f"\n{'':<20} {' and '.join(x.serial for x in other)} too, on the same hub: they can't film together" if other else "")
+        return Line("NO", what, text, camfind.WHAT_TO_DO[f.slow_part] + ("" if seat else f". And {_camera_seat(f)}"))
+    if seat is None:
+        kind = seats.free("camera")
+        if not (set(kind) - {seats.TABLE} if f.realsense else seats.TABLE in kind):
+            return Line("--", what, f"{text}: gives a picture. It has no seat, and none is free: not ours?")
+        return Line("NEW", what, f"{text}: gives a picture", _camera_seat(f))
+    return Line("OK", what, text + (". No serial number: it's known by its USB socket, keep it in the same one" if f.by_socket else ""))
+
+
+BUSY = "another program is using it"
+
+
+def _picture(f) -> str:
+    from edwin_real import camlook
+    from edwin_real.webcam import Busy, CameraError
+
+    try:
+        return "" if camlook.first(f) is not None else f"it's there, but gives no picture ({camlook.FIRST:.0f} s)"
+    except Busy:
+        return BUSY
+    except CameraError as e:
+        return str(e)
+
+
+def _filming(x: dict) -> str:
+    """What the cameras' own program says of one."""
+    if x["state"] == "on" and x["last_s"] is not None and x["last_s"] < 1.0:
+        return ""
+    return f"the cameras' program gets nothing from it ({x['state']})"
+
+
+def _camera_seat(f) -> str:
+    free = [s for s in seats.free("camera") if (s == seats.TABLE) != f.realsense]
+    n = "N --replace" if not free else free[0]
+    return (f"give it its seat: ./edwin seat {n} --camera --which {f.serial.split()[-1][-4:]}"
+            + ("   (the number of the arm it's on)" if f.realsense else ""))
+
+
+def camera_serials(seat, which: str = "", found=None) -> list[str]:
+    """The cameras ``seat --camera`` may mean: for an arm the RealSense, for the table the others. ``which``: the end of a
+    serial number, or a USB socket."""
+    found = camfind.find() if found is None else found
+    if which:
+        got = [f.serial for f in found if f.serial.endswith(which) or f.socket == which]
+        if len(got) != 1:
+            raise seats.SeatError(f"{len(got) or 'no'} camera{'s' * (len(got) > 1)} plugged in with {which} at the end: "
+                                  "run './edwin look all'")
+        return got
+    return [f.serial for f in found if f.realsense != (seat == seats.TABLE)]
 
 
 # ---- all of it -------------------------------------------------------------------------------------------------------
