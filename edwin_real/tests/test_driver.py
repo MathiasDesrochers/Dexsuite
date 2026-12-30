@@ -427,7 +427,7 @@ def test_a_stop_on_older_firmware(arm_on):
 
 @pytest.mark.parametrize("firmware", ["2.2.1", "2.3.4"])
 def test_an_arm_folded_by_its_own_weight_only_unfolds(arm_on, firmware):
-    with arm_on(q=FOLDED, firmware=firmware) as (s, arm):
+    with arm_on(q=FOLDED, rate=1, firmware=firmware) as (s, arm):          # at its real speed: the 5 s are checked
         for j, d in ((6, 5), (3, 3), (4, 10)):               # it would stay on itself, fold more, or press harder
             with pytest.raises(Refused):
                 arm.joint(j, d)
