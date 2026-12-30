@@ -80,6 +80,15 @@ def test_a_player_never_moves_the_pieces_of_the_other_one_on_its_arm():
     assert not game("tictactoe", turn_order=[2, 4, 1, 3], pieces="team").check(2, theirs, "B2")
 
 
+@pytest.mark.parametrize("board", BOARDS)
+def test_text_and_sim_agree_on_every_move(board):
+    from edwin_game.simcheck import check_game
+
+    key = {"shape": "team_build"}.get(board, board)
+    r = check_game(key, {**THREE, **BOARDS[board][1]}, 6, 0)
+    assert not r["n_mismatches"] and not r["n_legal_list_mismatches"] and r["sim_says_legal"]
+
+
 # ---------------------------------------------------------------------- the words
 @pytest.mark.parametrize("kind", ("world_text", "own_text", "world_picture", "own_picture"))
 @pytest.mark.parametrize("board", BOARDS)
