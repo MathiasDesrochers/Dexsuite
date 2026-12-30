@@ -445,11 +445,19 @@ def test_an_arm_folded_by_its_own_weight_only_unfolds(arm_on, firmware):
 
 def test_out_of_the_fold_too_fast_is_stopped(arm_on):
     """There the arm makes the way itself: if it doesn't keep to the time asked, it's stopped."""
-    with arm_on(q=FOLDED, **OLD) as (s, arm):
+    with arm_on(q=FOLDED, rate=1, **OLD) as (s, arm):
         s.hurry = 4
         with pytest.raises(ArmError, match="deg/s, over"):
             arm.joint(3, -22)
         assert {"Stop", "ApplyEmergencyStop"} & set(s.calls) and s.q[2] > 141 and arm.read().still
+
+
+def test_out_of_the_fold_with_a_jumpy_speed_reading(arm_on):
+    """The first real arm turned at an even 5 deg/s and read up to 13: no reason to stop it halfway."""
+    with arm_on(q=FOLDED, rate=1, **OLD) as (s, arm):
+        s.jumpy = 2.5
+        r = arm.joint(3, -22)
+        assert r.sent and s.q[2] == pytest.approx(140.2, abs=0.1) and not {"Stop", "ApplyEmergencyStop"} & set(s.calls)
 
 
 def test_the_serial_number_is_the_bases(arm_on):

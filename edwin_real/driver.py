@@ -512,6 +512,7 @@ class Arm:
     def _watch(self, fine: Path, rep: Report, low: float, stop_after: float | None, top: float | None = None):
         goal, t0 = fine.q[-1], time.time()
         moved, still_since, at = False, None, 0
+        seen: list = []                                      # (when, angles), the last fifth of a second
         limit = fine.seconds + 10.0
         while True:
             s = self.read()
@@ -523,8 +524,14 @@ class Arm:
             rep.off_path_deg = max(rep.off_path_deg, d / DEG)
             if d > OFF_PATH:
                 raise ArmError(f"it's {d / DEG:.1f} deg off its path")
-            if top is not None and np.abs(s.dq).max() > top:
-                raise ArmError(f"it goes {np.abs(s.dq).max() / DEG:.0f} deg/s, over {top / DEG:.0f}")
+            if top is not None:                              # by its angles: its own speed reading jumps, on the first real
+                seen.append((el, s.q))                       # arm to 2.5 times the truth. That one only stops a runaway
+                while len(seen) > 2 and el - seen[1][0] >= 0.2:
+                    seen.pop(0)
+                dt = el - seen[0][0]
+                fast = float(np.abs(s.q - seen[0][1]).max()) / dt if dt >= 0.2 else 0.0
+                if fast > top or np.abs(s.dq).max() > 3 * top:
+                    raise ArmError(f"it goes {max(fast, np.abs(s.dq).max() / 3) / DEG:.0f} deg/s, over {top / DEG:.0f}")
             h = float(self.guards.lowest(s.q)[0][0])
             if h < low - TOO_LOW or h < min(low - 0.002, 0.003):
                 raise ArmError(f"it's too low: {1000 * h:.0f} mm above the table")

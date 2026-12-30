@@ -102,6 +102,8 @@ class StandIn:
         self.slowest_z = np.inf
         self.muted = False
         self.hurry = 1.0                         # a pose to go to is reached this many times faster than asked
+        self.jumpy = 1.0                         # every third speed reading is this many times the truth
+        self._reads = 0
         self._cut = False
         self._owner = None
         self._lock = threading.RLock()
@@ -313,11 +315,13 @@ class StandIn:
             C.ARMSTATE_SERVOING_PLAYING_SEQUENCE if self.path is not None else C.ARMSTATE_SERVOING_READY)
         b.fault_bank_a = self.faults
         b.arm_voltage = 24.0
+        self._reads += 1
+        jump = self.jumpy if self._reads % 3 == 0 else 1.0
         p = model.hand_point(self.q * DEG)
         b.tool_pose_x, b.tool_pose_y, b.tool_pose_z = (float(v) for v in p)
         for j in range(6):
             a = ans.actuators.add()
-            a.position, a.velocity, a.temperature_motor = float(self.q[j]) % 360.0, float(self.dq[j]), 30.0
+            a.position, a.velocity, a.temperature_motor = float(self.q[j]) % 360.0, float(self.dq[j]) * jump, 30.0
         m = ans.interconnect.gripper_feedback.motor.add()
         m.position = 100.0 * self.grip
 
