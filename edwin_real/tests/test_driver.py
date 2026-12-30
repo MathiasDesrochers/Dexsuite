@@ -431,12 +431,25 @@ def test_an_arm_folded_by_its_own_weight_only_unfolds(arm_on, firmware):
         for j, d in ((6, 5), (3, 3), (4, 10)):               # it would stay on itself, fold more, or press harder
             with pytest.raises(Refused):
                 arm.joint(j, d)
-        assert not MOVES & set(s.calls) and "PlayPreComputedJointTrajectory" not in s.calls
+        both = FOLDED + np.array([5, 0, -22, 0, 0, 0]) * DEG
+        with pytest.raises(Refused, match="joint 3 past its limit: first bring that joint out alone"):
+            arm.follow(line(FOLDED, both))
+        assert not (MOVES | {"PlayPreComputedJointTrajectory", "ExecuteAction"}) & set(s.calls)
         r = arm.joint(3, -22)
-        assert r.sent and s.q[2] == pytest.approx(140.2, abs=0.1)
+        assert r.sent and s.q[2] == pytest.approx(140.2, abs=0.1) and s.calls.count("ExecuteAction") == 1
+        assert np.allclose(np.delete(s.q * DEG, 2), np.delete(FOLDED, 2), atol=0.1 * DEG) and 4 < r.took_s < 8
         arm.joint(6, 5)
         with pytest.raises(Refused):
             arm.joint(3, 22)                                 # and not back
+
+
+def test_out_of_the_fold_too_fast_is_stopped(arm_on):
+    """There the arm makes the way itself: if it doesn't keep to the time asked, it's stopped."""
+    with arm_on(q=FOLDED, **OLD) as (s, arm):
+        s.hurry = 4
+        with pytest.raises(ArmError, match="deg/s, over"):
+            arm.joint(3, -22)
+        assert {"Stop", "ApplyEmergencyStop"} & set(s.calls) and s.q[2] > 141 and arm.read().still
 
 
 def test_the_serial_number_is_the_bases(arm_on):

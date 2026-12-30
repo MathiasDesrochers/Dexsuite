@@ -410,7 +410,10 @@ class Arm:
         if len(send.t) < 2:
             self.say(f"{what}: already there")
             return rep
-        if self.older:                                               # it has no check of its own to ask before it moves
+        folded, top = bool((np.abs(s.q) > model.LIMIT).any()), None
+        if folded:                                                   # it takes no path with a point past its limits
+            msg, top = self._out_of_the_fold(fine, s)
+        elif self.older:                                             # it has no check of its own to ask before it moves
             msg, send = self._whole(fine, s)
             rep.points = len(msg.trajectory_elements)
         else:
@@ -425,12 +428,15 @@ class Arm:
         self._events.clear()
         self._moving = True
         try:
-            if self.older:
+            if folded:
+                self._ask(self.base.ExecuteAction, msg, wait=3.0)
+                self._starts(what)
+            elif self.older:
                 self._ask(self.base.PlayPreComputedJointTrajectory, msg, wait=15.0)
                 self._starts(what)
             else:
                 self._ask(self.base.ExecuteWaypointTrajectory, msg, wait=3.0)
-            self._watch(fine, rep, low, stop_after)
+            self._watch(fine, rep, low, stop_after, top)
         except _SaidNo:                                               # it looked at the path and didn't start it
             self.log("refused by the arm", name=what)
             raise
@@ -468,6 +474,25 @@ class Arm:
             e.time_from_start = ti
         return m, Path(t[thin], q[thin], fine.name)
 
+    def _out_of_the_fold(self, fine: Path, s: State):
+        """An arm resting past a limit, as when it was switched off, refuses every path that starts there (the first real
+        one, 29 Dec 2026). It does take a pose to go to, like its own Home, and makes the way itself. With one joint turning
+        there's only one way, the one that was checked; how fast it goes is watched. Returns the call and that top speed."""
+        from kortex_api.autogen.messages import Base_pb2 as B
+
+        turns = np.flatnonzero(np.ptp(fine.q, axis=0) > 0.1 * DEG)
+        if len(turns) != 1:
+            past = int(np.argmax(np.abs(s.q) - model.LIMIT))
+            raise Refused(f"it rests folded, joint {past + 1} past its limit: first bring that joint out alone")
+        a = B.Action()
+        a.name = "out of the fold"
+        for j, x in enumerate((fine.q[-1] / DEG).tolist()):
+            k = a.reach_joint_angles.joint_angles.joint_angles.add()
+            k.joint_identifier, k.value = j, x % 360.0               # 0 to 360, as its own Home is written
+        a.reach_joint_angles.constraint.type = B.JOINT_CONSTRAINT_DURATION
+        a.reach_joint_angles.constraint.value = fine.seconds
+        return a, max(10 * DEG, 3 * float(np.ptp(fine.q, axis=0).max()) / fine.seconds)
+
     def _starts(self, what: str, wait: float = 20.0):
         """Older firmware works through the whole path first, then says it starts, or why not."""
         end = time.time() + wait
@@ -484,7 +509,7 @@ class Arm:
             time.sleep(0.01)
         raise ArmError(f"{what}: it never said that it starts")
 
-    def _watch(self, fine: Path, rep: Report, low: float, stop_after: float | None):
+    def _watch(self, fine: Path, rep: Report, low: float, stop_after: float | None, top: float | None = None):
         goal, t0 = fine.q[-1], time.time()
         moved, still_since, at = False, None, 0
         limit = fine.seconds + 10.0
@@ -498,6 +523,8 @@ class Arm:
             rep.off_path_deg = max(rep.off_path_deg, d / DEG)
             if d > OFF_PATH:
                 raise ArmError(f"it's {d / DEG:.1f} deg off its path")
+            if top is not None and np.abs(s.dq).max() > top:
+                raise ArmError(f"it goes {np.abs(s.dq).max() / DEG:.0f} deg/s, over {top / DEG:.0f}")
             h = float(self.guards.lowest(s.q)[0][0])
             if h < low - TOO_LOW or h < min(low - 0.002, 0.003):
                 raise ArmError(f"it's too low: {1000 * h:.0f} mm above the table")

@@ -54,7 +54,7 @@ def _api():
         (BF.uidSetServoingMode, B.ServoingModeInformation, E),
         (BF.uidValidateWaypointList, B.WaypointList, B.WaypointValidationReport),
         (BF.uidExecuteWaypointTrajectory, B.WaypointList, E),
-        (BF.uidPlayPreComputedJointTrajectory, B.PreComputedJointTrajectory, E),
+        (BF.uidPlayPreComputedJointTrajectory, B.PreComputedJointTrajectory, E), (BF.uidExecuteAction, B.Action, E),
         (BF.uidGetTrajectoryErrorReport, E, B.TrajectoryErrorReport),
         (DF.uidGetSerialNumber, E, D.SerialNumber), (DF.uidGetFirmwareVersion, E, D.FirmwareVersion),
         (BF.uidStop, E, E), (BF.uidApplyEmergencyStop, E, E), (BF.uidClearFaults, E, E),
@@ -101,6 +101,7 @@ class StandIn:
         self.stopped_alone = 0                   # times it stopped by itself: the PC went silent
         self.slowest_z = np.inf
         self.muted = False
+        self.hurry = 1.0                         # a pose to go to is reached this many times faster than asked
         self._cut = False
         self._owner = None
         self._lock = threading.RLock()
@@ -260,13 +261,31 @@ class StandIn:
             self.why = "the first point isn't where the arm is"
         elif np.abs(v).max() > model.SPEED.max() / DEG or np.abs(np.diff(a, axis=0)).max() > 0.1:
             self.why = "joint speed over its limit"
-        elif np.abs(a[-1]).max() > model.LIMIT.max() / DEG:
+        elif (np.abs((a + 180) % 360 - 180) > model.LIMIT / DEG).any():         # the first real arm: not even where it rests
             self.why = "joint position over its limit"
         if self.why:
             self._tell("PREPROCESS_ABORT")
             return
         self._tell("PREPROCESS_END")
         self.path, self.slowing, self._owner = (t, a, 0.0), False, conn
+        self._tell("START")
+
+    def _do_ExecuteAction(self, conn, req, ans):
+        """Only a pose to go to: straight there, in the time asked."""
+        if self.faults:
+            raise _No("in fault")
+        goal = np.array([x.value for x in req.reach_joint_angles.joint_angles.joint_angles])
+        goal = (goal + 180) % 360 - 180
+        self._tell("PREPROCESS_START")
+        self.why = "joint position over its limit" if len(goal) != 6 or (np.abs(goal) > model.LIMIT / DEG).any() else ""
+        if self.why:
+            self._tell("PREPROCESS_ABORT")
+            return
+        self._tell("PREPROCESS_END")
+        u = np.linspace(0, 1, 101)
+        self.path = (u * req.reach_joint_angles.constraint.value / self.hurry,
+                     self.q + (goal - self.q) * ((1 - np.cos(np.pi * u)) / 2)[:, None], 0.0)
+        self.slowing, self._owner = False, conn
         self._tell("START")
 
     def _do_GetTrajectoryErrorReport(self, conn, req, ans):
@@ -312,8 +331,7 @@ class StandIn:
         if np.abs(off).max() > 1.0:
             out.append(("the first point isn't where the arm is", 0, int(np.abs(off).argmax())))
         a = (a + 180) % 360 - 180
-        # an arm folded past a limit, as when it's switched off, may come out of it (a guess: seen on none yet)
-        for i, j in np.argwhere(np.abs(a) > np.maximum(model.LIMIT / DEG, np.abs(self.q) + 1e-3))[:3]:
+        for i, j in np.argwhere(np.abs(a) > model.LIMIT / DEG)[:3]:        # not even where it rests: seen on firmware 2.2.1
             out.append(("joint position over its limit", int(i), int(j)))
         for i in range(1, len(a)):
             d = w.waypoints[i].angular_waypoint.duration
