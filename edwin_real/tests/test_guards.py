@@ -14,8 +14,8 @@ FAR_DOWN = Floor(point=np.array([0, 0, -2.0]))                   # the table out
 class Never:
     """No self-contact: for the tests that look at another guard."""
 
-    def hits(self, q, grip):
-        return []
+    def touching(self, q, grip):
+        return {}
 
 
 def slow(q0, q1, speed=1.0):

@@ -115,9 +115,9 @@ def test_another_robot_or_firmware(arm_on):
     with pytest.raises(ArmError, match="isn't a Gen3 lite"):
         with arm_on(model_id=1):
             pass
-    with arm_on(firmware="2.2.0") as (s, arm):
+    with arm_on(firmware="2.5.1") as (s, arm):
         arm.read()                                        # reading is fine
-        with pytest.raises(ArmError, match="firmware 2.2.0"):
+        with pytest.raises(ArmError, match="firmware 2.5.1"):
             arm.home()
         assert not MOVES & set(s.calls)
     assert s.sessions_closed == 1
@@ -420,9 +420,9 @@ def test_the_arms_no_moves_nothing_on_older_firmware(arm_on, monkeypatch):
 
 
 def test_a_stop_on_older_firmware(arm_on):
-    with arm_on(q=M.HOME, **OLD) as (s, arm):
-        r = arm.joint(1, 30, stop_after=1.0)
-        assert r.sent and "Stop" in s.calls and 0 < s.q[0] < 29 and arm.read().still
+    with arm_on(q=M.HOME, rate=3, **OLD) as (s, arm):
+        r = arm.joint(1, 60, stop_after=0.7)
+        assert r.sent and "Stop" in s.calls and 5 < s.q[0] < 55 and arm.read().still
 
 
 @pytest.mark.parametrize("firmware", ["2.2.1", "2.3.4"])
