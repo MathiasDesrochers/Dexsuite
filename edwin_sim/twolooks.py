@@ -430,6 +430,8 @@ def search(scene, waiting, share, pool, say):
 
 
 def main_look(a, say):
+    if a.scene == "connect4":
+        raise SystemExit("the rack's looks are lower than this grid: python -m edwin_sim.twolooks_rack")
     waiting = json.load(open(a.waiting)) if a.waiting else numbers(a.scene)["waiting"]
     with mp.get_context("spawn").Pool(a.jobs, _start, (a.scene, waiting)) as pool:
         top, why, alone = search(a.scene, waiting, a.share, pool, say)

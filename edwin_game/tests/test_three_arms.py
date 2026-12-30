@@ -61,9 +61,9 @@ def test_two_players_play_through_arm_2_with_their_own_pieces(board):
         assert mine and [tuple(b.places[b.on[i]].xy) for i in mine] == where[p][:len(mine)]
         assert all(b.can_reach(p, b.on[i]) for i in mine)
         assert all(b.can_reach(p, c) == four.can_reach(2, c) for c in g.targets(b))      # what arm 2 reaches, both
-    for p in (1, 3):
-        assert {i: tuple(pl.xy) for i, pl in b.places.items() if pl.owner == p} \
-            == {i: tuple(pl.xy) for i, pl in four.places.items() if pl.owner == p}
+    for p in (1, 3):                    # where the three-arm table has places of their own for them; else the four-arm table's
+        have = [tuple(pl.xy) for pl in b.places.values() if pl.owner == p]
+        assert have == (where[p] if p in where else [tuple(pl.xy) for pl in four.places.values() if pl.owner == p])
     xy = [pl.xy for pl in b.places.values() if pl.kind == "slot"]
     assert min(np.linalg.norm(np.subtract(a, c)) for k, a in enumerate(xy) for c in xy[:k]) > 0.04       # a cube's width
     assert all(b.on[i] is not None for i, pc in b.pieces.items() if pc.movable)
