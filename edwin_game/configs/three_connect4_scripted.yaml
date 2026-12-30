@@ -1,6 +1,7 @@
 # Three arms, four players (arms: 3, edwin_game/players.py): players 2 and 4 share arm 2, which turns right for one and left
-# for the other. Teams A = players 1 and 3 (across from each other), B = 2 and 4. The shared arm has no look for
-# this board yet, and its waiting places are fewer than 6 a player (edwin_sim/three_arms.json).
+# for the other. Teams A = players 1 and 3 (across from each other), B = 2 and 4. IN TEXT ONLY: turned
+# right, the shared arm can't see the whole rack from any place it reaches, so player 2 has no picture; and players 2 and 4
+# have fewer than 6 waiting places (edwin_sim/three_arms.json). Connect Four stays a game for four arms.
 # Random players, everything in text; free.
 #   python -m edwin_game.run --config edwin_game/configs/three_connect4_scripted.yaml --games 5            in text
 #   the same with --games 1 --backend sim                                                             on the arms
