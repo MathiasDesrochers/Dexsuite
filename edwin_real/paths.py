@@ -10,6 +10,7 @@ the turns slowed enough for the joints' accelerations, and never faster than the
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -128,7 +129,7 @@ def line(q0, q1, name: str = "") -> Path:
     q0, q1 = np.asarray(q0, float), np.asarray(q1, float)
     n = max(2, int(np.ceil(np.abs(q1 - q0).max() / FINE)) + 1)
     f = np.linspace(0, 1, n)[:, None]
-    return Path(np.linspace(0, 1e-3 * (n - 1), n), q0 + f * (q1 - q0), name, {"no_times": True})
+    return Path(np.linspace(0, 1e-3 * (n - 1), n), q0 + f * (q1 - q0), name, {"no_times": True, "straight": True})
 
 
 @dataclass(frozen=True)
@@ -141,12 +142,13 @@ class Caps:
 
     @staticmethod
     def slow(speed: float = 1.0) -> "Caps":
-        """``speed`` 1: 10 deg/s per joint, 50 mm/s at the hand. Up to 4: 40 deg/s and 200 mm/s, under Kinova's own
-        57 deg/s and 250 mm/s."""
+        """``speed`` 1: 10 deg/s per joint, 50 mm/s at the hand. Up to 4: 40 deg/s and 200 mm/s, or what the arm accepts in a
+        path if that's less (``model.PATH_SPEED``, ``PATH_ACCEL``: shoulder and elbow 29 deg/s, the elbow 21 deg/s2)."""
         if not 0.05 <= speed <= 4.0:
             raise ValueError(f"speed goes from 0.05 to 4, not {speed}")
-        return Caps(np.full(6, 10.0 * model.DEG) * speed,
-                    np.minimum(np.full(6, 10.0 * model.DEG) * speed, 0.5 * model.ACCEL), 0.050 * speed)
+        up = np.full(6, 10.0 * model.DEG) * speed
+        return Caps(np.minimum(up, 0.97 * model.PATH_SPEED),
+                    np.minimum(up, (0.55 + 0.38 * max(0.0, speed - 1.0) / 3.0) * model.PATH_ACCEL), 0.050 * speed)
 
 
 def _resample(q, t):
@@ -171,23 +173,99 @@ def pace(p: Path, caps: Caps, camera: bool = False) -> Path:
     d = np.diff(q, axis=0)
     ds = np.abs(d).max(axis=1)                                   # step length, rad
     hand = _hand_moves(q, camera)
+    if p.info.get("no_times") and p.info.get("straight"):
+        return _smooth(p, q, hand, caps)
     vmax = np.minimum((caps.joint / np.maximum(np.abs(d), 1e-12)).min(axis=1) * ds,
                       caps.hand / np.maximum(hand, 1e-12) * ds)
     if not p.info.get("no_times"):
         vmax = np.minimum(vmax, ds / np.maximum(given, 1e-9))
-    # speed at each row: the slower of its two steps, slower again where the path turns (half the acceleration is kept
-    # for turning, half for speeding up and slowing down)
-    v = np.r_[0.0, np.minimum(vmax[:-1], vmax[1:]), 0.0]
-    u = d / ds[:, None]
-    turn = np.abs(np.diff(u, axis=0)) / (0.5 * (ds[:-1] + ds[1:]))[:, None]
-    v[1:-1] = np.minimum(v[1:-1], np.sqrt((0.5 * caps.accel / np.maximum(turn, 1e-9)).min(axis=1)))
-    a = (0.5 * caps.accel / np.maximum(np.abs(u), 1e-9)).min(axis=1)
-    for i in range(len(ds)):
-        v[i + 1] = min(v[i + 1], np.sqrt(v[i] ** 2 + 2 * a[i] * ds[i]))
-    for i in range(len(ds) - 1, -1, -1):
-        v[i] = min(v[i], np.sqrt(v[i + 1] ** 2 + 2 * a[i] * ds[i]))
-    dt = np.maximum(2 * ds / np.maximum(v[:-1] + v[1:], 1e-9), ds / np.maximum(vmax, 1e-12))
-    return Path(np.r_[0.0, np.cumsum(dt)], q, p.name, {k: x for k, x in p.info.items() if k != "no_times"})
+    return _bent(p, q, ds, vmax / np.maximum(ds, 1e-12), hand, caps, camera)
+
+
+SOFT = 0.24                  # s: the speed along a bent path is smoothed over this long, so that no joint is jolted
+
+
+def _bent(p: Path, q, ds, most, hand, caps: Caps, camera: bool) -> Path:
+    """A path with bends, from rest to rest. ``most``: at each step, the most steps a second. At every row a joint's acceleration
+    is what the bend takes, which grows with the speed squared, plus what speeding up or slowing down takes: together under
+    ``caps``. Fastest first (one pass forward, one back), then smoothed, then slowed as a whole until every limit holds."""
+    from scipy.interpolate import CubicSpline
+
+    n = len(q)
+    s = np.r_[0.0, np.cumsum(ds)]
+    along, bend = _bends(q, s, 5)                                # the path's direction and bend at each row, from 2.5 deg each way
+    sharp = np.maximum(np.abs(bend), np.abs(_bends(q, s, 2)[1]))                              # and from 1 deg, for a corner
+    v = most * ds                                                # rad/s along the path, at each step
+    x = np.r_[0.0, np.minimum(v[:-1], v[1:]), 0.0] ** 2          # speed squared, at each row
+    A = 0.9 * caps.accel
+    x = np.minimum(x, (A / np.maximum(sharp, 1e-9)).min(axis=1))
+    size, way = np.maximum(np.abs(along), 1e-6), np.sign(along)
+    for i in range(n - 1):
+        up = ((A - way[i] * bend[i] * x[i]) / size[i]).min()
+        x[i + 1] = min(x[i + 1], x[i] + 2 * ds[i] * max(up, 0.0))
+    for i in range(n - 2, -1, -1):
+        down = ((A + way[i + 1] * bend[i + 1] * x[i + 1]) / size[i + 1]).min()
+        x[i] = min(x[i], x[i + 1] + 2 * ds[i] * max(down, 0.0))
+    r = np.sqrt(x)
+    dt = np.maximum(2 * ds / np.maximum(r[:-1] + r[1:], 1e-6), 1.0 / np.maximum(most, 1e-9))
+    t = np.r_[0.0, np.cumsum(dt)]
+    if t[-1] <= 0:
+        return Path(np.zeros(1), q[:1], p.name, dict(p.info))
+    fine = 0.01
+    m = max(2, int(np.ceil(SOFT / fine / 2)))
+    u = np.arange(0, t[-1] + fine, fine)
+    speed = np.diff(np.interp(u, t, s))
+    box = np.ones(m) / m
+    speed = np.convolve(np.convolve(speed, box), box)            # the same way in all, SOFT s longer
+    at = np.r_[0.0, np.cumsum(speed)]
+    at *= s[-1] / at[-1]
+    T = fine * np.arange(len(at))
+    out = CubicSpline(s, q)(at)                                  # through the rows without the small corners between them
+    out[0], out[-1] = q[0], q[-1]
+    keep = {a: b for a, b in p.info.items() if a not in ("no_times", "straight")}
+    z = Path(T, out, p.name, keep)
+    for _ in range(4):
+        slow = 1.0
+        for w in (speeds(waypoints(z), camera), speeds(Path(z.t[::4], z.q[::4]), camera)):
+            slow = max(slow, (w["joint"] / caps.joint).max(), w["hand"] / caps.hand, np.sqrt((w["accel"] / caps.accel).max()))
+        if slow <= 1.0:
+            break
+        z = Path(z.t * slow * 1.002, z.q, p.name, keep)
+    i = np.arange(0, len(z.t), 4)                                # a row every 40 ms or so, the last one exact
+    i = np.r_[i[:-1], len(z.t) - 1] if len(i) > 1 else np.array([0, len(z.t) - 1])
+    return Path(z.t[i], z.q[i], p.name, keep)
+
+
+def _bends(q, s, k: int):
+    """(dq/ds, d2q/ds2) at each row, from the rows ``k`` before and after it."""
+    n = len(q)
+    k = max(1, min(k, (n - 1) // 2))
+    i = np.clip(np.arange(n), k, n - 1 - k)
+    h, g = np.maximum(s[i + k] - s[i], 1e-9)[:, None], np.maximum(s[i] - s[i - k], 1e-9)[:, None]
+    return (q[i + k] - q[i - k]) / (h + g), 2 * ((q[i + k] - q[i]) / h - (q[i] - q[i - k]) / g) / (h + g)
+
+
+def _smooth(p: Path, q, hand, caps: Caps) -> Path:
+    """A straight way in joints, from rest to rest with no jolt: it gathers speed gently, keeps it, slows down gently, and all
+    joints start and end together. As fast as ``caps`` lets the slowest joint. The arm's own check refuses a sharp turn from
+    speeding up to slowing down long before its limits; this passes right under them."""
+    way = np.maximum(np.abs(q[-1] - q[0]), 1e-9)
+    v = min((caps.joint / way).min(), caps.hand / max((hand * (len(q) - 1)).max(), 1e-9))        # ways a second
+    a = (caps.accel / way).min()
+    ramp = 1.5 * v / a                                    # the speed goes up as 3x2 - 2x3, steepest in its middle
+    if v * ramp > 1.0:                                    # too short to get that fast
+        v = math.sqrt(a / 1.5)
+        ramp = 1.0 / v
+    seconds = 1.0 / v + ramp
+    t = np.linspace(0, seconds, max(3, int(np.ceil(seconds / 0.02)) + 1))
+
+    def gone(t):
+        y = np.minimum(t / ramp, 1.0)
+        return v * ramp * (y ** 3 - y ** 4 / 2) + v * np.maximum(t - ramp, 0.0)
+
+    k = np.where(t <= seconds / 2, gone(np.minimum(t, seconds / 2)), 1.0 - gone(np.minimum(seconds - t, seconds / 2)))
+    k[0], k[-1] = 0.0, 1.0
+    return Path(t, q[0] + k[:, None] * (q[-1] - q[0]), p.name, {a: b for a, b in p.info.items() if a != "no_times"})
 
 
 def _hand_moves(q, camera):

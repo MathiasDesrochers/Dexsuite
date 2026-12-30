@@ -202,16 +202,23 @@ def gen3_serials(login) -> dict[str, str]:
     return out
 
 
+def sockets() -> dict[str, str]:
+    """{an arm's serial number: the USB socket it was plugged in when it was last found}."""
+    from edwin_real import home_folder
+
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.path.join(home_folder(), "sockets.json")) as f:
+            return json.load(f)
+    return {}
+
+
 def gen3_plug(login, serial: str) -> str | None:
     """The plug of this one arm. It looks first at the USB socket where it was last, so the others are left alone: one may
     be in the middle of its firmware update, or moving."""
     from edwin_real import home_folder
 
     kept = os.path.join(home_folder(), "sockets.json")
-    last = {}
-    with contextlib.suppress(OSError, ValueError):
-        with open(kept) as f:
-            last = json.load(f)
+    last = sockets()
     for p in sorted((p for p in usb.plugs() if p.ours and p.addressed), key=lambda p: usb.where(p.name) != last.get(serial)):
         with contextlib.suppress(LinkLost):
             with Arm(usb.ARM_IP, login, guards.Guards(), plug=p.name, say=lambda *_: None) as arm:

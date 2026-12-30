@@ -49,6 +49,7 @@ class Guards:
     camera: bool = False
     body: object = None              # a body.SelfCheck, or None: not checked (and ``check`` says so)
     min_margin: float = 0.002        # m: no command may ask for less than this
+    others: object = None            # an others.Others: the arms around the same table, where they are now
 
     def __post_init__(self):
         if self.margin < self.min_margin:
@@ -104,6 +105,8 @@ class Guards:
             if v["hand"] > self.hand_speed * 1.001:
                 no.append(f"the hand goes {1000 * v['hand']:.0f} mm/s, over {1000 * self.hand_speed:.0f}")
         no += self._self(p, grip)
+        if self.others is not None and not no:
+            no += self.others.check(p, grip)
         return no
 
     def require(self, p: Path, now=None, grip: float = 0.0, sent: Path | None = None):

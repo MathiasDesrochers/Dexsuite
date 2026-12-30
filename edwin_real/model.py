@@ -26,6 +26,10 @@ SPEED = np.array([57.3, 57.3, 57.3, 57.3, 57.3, 90.0]) * DEG                 # t
 # Kinova's ROS package has (0.4 rad/s2).
 ACCEL = np.array([57.3, 28.65, 22.92, 57.3, 572.95, 572.95]) * DEG
 HAND_SPEED = 0.25          # m/s, high-level control (table 16)
+# What the arm's own check of a path of points allows, joint by joint: lower than the tables above. Asked with paths that were
+# too fast, the same on three arms with firmware 2.3.4 (30 Dec 2026).
+PATH_SPEED = np.array([28.6, 28.6, 28.6, 45.8, 45.8, 91.7]) * DEG
+PATH_ACCEL = np.array([51.6, 25.8, 20.6, 51.6, 515.7, 515.7]) * DEG
 
 # Kinova's two named poses, from its ROS package (gen3_lite_gen3_lite_2f.srdf). The arm holds its own copy (the actions
 # "Home" and "Retract"): that one wins when connected. The keyframes "home" and "retract" of this repo's gen3_lite.xml

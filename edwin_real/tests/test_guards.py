@@ -130,9 +130,9 @@ def test_too_fast(make_guards):
 def test_the_hand_alone_too_fast():
     """Arm stretched out: every joint under its limit, the hand over its own."""
     q0 = np.array([0, 60, 0, 0, 0, 0]) * DEG
-    p = slow(q0, q0 + [60 * DEG, 0, 0, 0, 0, 0], 4)
-    v = np.abs(np.diff(p.q[:, 0]) / np.diff(p.t)).max()
-    p = Path(p.t * v / (30 * DEG), p.q)
+    x = np.linspace(0, 1, 200)
+    k = x ** 3 * (10 - 15 * x + 6 * x ** 2)                                  # joint 1 gets to 30 deg/s, gently
+    p = Path(1.875 * 60 / 30 * x, q0 + k[:, None] * np.array([60 * DEG, 0, 0, 0, 0, 0]))
     one(Guards(body=Never()).check(p, q0), "the hand goes")
 
 

@@ -47,6 +47,8 @@ TOO_LOW = 0.010              # m under the lowest point the path asked for: stop
 STILL = 0.5 * DEG            # rad/s: slower than this is standing still
 AT_GOAL = 0.5 * DEG
 STOP_PATIENCE = 1.5          # s a normal stop may take before the quick one
+FIRST = (0.3, 0.5)           # s for a path's first point, where the arm is already: it may hang 0.2 deg under where it holds itself,
+                             # and takes that up here. The second when the first is too short for it
 JUST_LEFT = 10.0             # s: firmware 2.3.4 says "manually controlled" for about 6.5 s after a program leaves (measured, 29 Dec 2026)
 FIRMWARE = ("2.3.",)         # the Gen3 lite's (Kinova's table for kortex_api 2.3.0; 2.9.1 is newer than that table)
 OLDER = ("2.1.",)            # the lab's first arm has 2.1.1: no waypoint lists. It takes a path whole, a row per millisecond, as
@@ -152,6 +154,7 @@ class Arm:
         self._undo_dir = undo_dir
         self._undo: list = []                    # (what, function) to run before closing
         self._moving = False
+        self._left = None                        # (when, joints) at the end of our last move
         self._events: list = []
         self._transport = self._router = self._session = self.base = self.cyclic = self.config = None
         self._topic = None
@@ -366,10 +369,16 @@ class Arm:
 
     def _ready(self, s: State) -> State:
         """The arm's state once it's ready to move. Refused if it isn't."""
-        end = time.time() + JUST_LEFT
-        while s.mode == "SERVOING_MANUALLY_CONTROLLED" and s.still and not s.faults and time.time() < end:
-            time.sleep(4 * POLL)                                     # another program has just left it: see JUST_LEFT
-            s = self.read()
+        t0 = still = time.time()
+        if (self._left and s.mode == "SERVOING_MANUALLY_CONTROLLED" and s.still and not s.faults and t0 - self._left[0] < JUST_LEFT
+                and np.abs(s.q - self._left[1]).max() < 0.3 * DEG):
+            return s                                   # it says that for 2.4 s after each of our own moves, and for 6.5 s after
+                                                       # a gripper command (30 Dec 2026); it hasn't moved since: nobody drives it
+        while (s.mode in ("SERVOING_MANUALLY_CONTROLLED", "SERVOING_PLAYING_SEQUENCE") and not s.faults
+               and time.time() - t0 < JUST_LEFT and time.time() - still < 1.0):
+            time.sleep(2 * POLL)                       # another program has just left it (see JUST_LEFT), or it's there, still
+            s = self.read()                            # trembling a little, and hasn't closed its last path yet
+            still = time.time() if s.still else still
         if s.faults:
             raise ArmFault(f"the arm is in fault: {', '.join(s.faults)}. Look at why, then: clear")
         if s.mode == "SERVOING_MANUALLY_CONTROLLED":
@@ -390,7 +399,9 @@ class Arm:
             off = float(np.abs(q[0] - now).max())
             if off > self.guards.start:
                 self.guards.require(Path(p.t, q, p.name, p.info), now, grip)          # says how far, and raises
-            if off > 1e-4:                       # the last fraction of a degree to the path's start, slowly
+            if off > 1e-4 and p.info.get("straight") and p.info.get("no_times"):     # it settled a little since: from there
+                p = line(now, q[-1], p.name)
+            elif off > 1e-4:                     # the last fraction of a degree to the path's start, slowly
                 p = Path(np.r_[0.0, p.t - p.t[0] + max(0.2, off / (5 * DEG))], np.vstack([now, q]), p.name, p.info)
         fine = pace(p, Caps.slow(speed), self.guards.camera)
         self.guards.require(fine, now, grip)
@@ -426,8 +437,8 @@ class Arm:
             msg, send = self._whole(fine, s)
             rep.points = len(msg.trajectory_elements)
         else:
-            msg = self._message(send)
-            self._arm_agrees(msg, what)
+            msg, fine, send = self._as_fast_as_it_takes(fine, send, what)
+            rep.planned_s = fine.seconds
         self.log("plan", name=what, seconds=fine.seconds, points=len(send.t), lowest_mm=1000 * low, q=send.q, times=send.t)
         if not self.go:
             self.say(str(rep))
@@ -459,6 +470,7 @@ class Arm:
         finally:
             self._moving = False
         rep.sent = True
+        self._left = time.time(), self.read().q
         self.log("done", motion=rep.what, **{k: v for k, v in rep.__dict__.items() if k != "what"})
         self.say(str(rep))
         return rep
@@ -686,6 +698,10 @@ class Arm:
         s = self.read()
         s = self._ready(s)
         what = f"gripper to {100 * ratio:.0f}% closed (about {1000 * model.width_for(ratio):.0f} mm)"
+        if self.guards.others is not None:
+            no = self.guards.others.gripper(s.q, s.grip if np.isfinite(s.grip) else 0.0, ratio)
+            if no:
+                raise Refused(f"{what}: " + "; ".join(no))
         if not self.go:
             self.say(f"{what}: NOT sent (no --go)")
             return {"sent": False}
@@ -705,6 +721,7 @@ class Arm:
                 last, since = s.grip, time.time()
             if abs(s.grip - ratio) < 0.01 or time.time() - since > 0.7:
                 break
+        self._left = time.time(), s.q
         holds = s.grip < ratio - 0.03
         out = {"sent": True, "asked": ratio, "at": round(s.grip, 3), "mm": round(1000 * model.width_for(s.grip), 1),
                "holds": holds, "s": round(time.time() - t0, 1)}
@@ -802,7 +819,7 @@ class Arm:
                 os.remove(path)
 
     # ---- small parts -------------------------------------------------------------------------------------------------
-    def _message(self, p: Path):
+    def _message(self, p: Path, first: float = FIRST[1]):
         """The path as Kinova's waypoint list: where the arm is first (as Kinova's ROS driver does), then each point."""
         from kortex_api.autogen.messages import Base_pb2 as B
 
@@ -812,8 +829,23 @@ class Arm:
             x = w.waypoints.add()
             x.name = f"p{i}"
             x.angular_waypoint.angles.extend([float(v) for v in q / DEG])
-            x.angular_waypoint.duration = 0.5 if i == 0 else float(p.t[i] - p.t[i - 1])
+            x.angular_waypoint.duration = first if i == 0 else float(p.t[i] - p.t[i - 1])
         return w
+
+    def _as_fast_as_it_takes(self, fine: Path, send: Path, what: str):
+        """(the message, the path, its points), slowed down a little if the arm's own check finds it too fast: between our
+        points it draws its own curve, a bit sharper than ours."""
+        for slower, first in ((1.0, FIRST[0]), (1.0, FIRST[1]), (1.06, FIRST[1]), (1.12, FIRST[1]), (1.25, FIRST[1]), (1.5, FIRST[1])):
+            f, p = (Path(x.t * slower, x.q, x.name, x.info) for x in (fine, send))
+            msg = self._message(p, first)
+            try:
+                self._arm_agrees(msg, what)
+            except Refused as e:
+                if slower == 1.5 or "over maximum" not in str(e).lower():
+                    raise
+                self.log("too fast for the arm", name=what, slower=slower, why=str(e))
+                continue
+            return msg, f, p
 
     def _arm_agrees(self, msg, what):
         """The arm's own check of the path, before anything moves."""

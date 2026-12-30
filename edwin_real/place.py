@@ -79,13 +79,27 @@ class Place:
 
 
 def nominal(arm: int = 1, height: float | None = None) -> Place:
-    """Where the sim puts it: good enough to go high over the sheet, not to touch anything. ``height``: the base's
-    underside over the table (m), by a ruler: on Kinova's quick-connect plate it stands a few cm up."""
+    """Where it stands before its marks are done: where somebody said (``told``), else where the sim puts it. Good enough to go
+    high over the table, not to touch anything. ``height``: the base's underside over the table (m), by a ruler: on Kinova's
+    quick-connect plate it stands a few cm up."""
     from edwin_sim import layout_gen3_lite as L
 
-    pos, yaw = L.arm_base_pose(arm)
+    pos, yaw = told(arm) or L.arm_base_pose(arm)
     pos = np.asarray(pos, float)
     return Place(arm, pos if height is None else np.r_[pos[:2], height], float(yaw))
+
+
+def told(arm: int):
+    """(position (m), yaw (rad)) of this arm if somebody said how the arms stand, to a few cm: ``table.json`` in the home
+    folder, {"arms": {"4": [x mm, y mm, facing deg], ...}}, the table's middle at 0, 0. None: nobody did."""
+    from edwin_real import home_folder
+
+    try:
+        with open(os.path.join(home_folder(), "table.json")) as f:
+            x, y, yaw = json.load(f)["arms"][str(arm)]
+    except (OSError, ValueError, KeyError):
+        return None
+    return np.array([x / 1000.0, y / 1000.0, 0.0]), yaw * DEG
 
 
 def on_table(mark) -> np.ndarray:

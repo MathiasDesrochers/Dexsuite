@@ -78,6 +78,8 @@ def parser():
     p.add_argument("--go", action="store_true", help="really move. Without it nothing is sent")
     p.add_argument("--speed", type=float, default=1.0, help="1 (default): 10 deg/s and 50 mm/s at most; up to 4")
     p.add_argument("--camera", action="store_true", help="the camera and its collar are on the hand")
+    p.add_argument("--alone", action="store_true", help="with --seat: don't look at the other arms. Only if somebody saw that "
+                   "none of them is within this one's reach")
     p.add_argument("--arm", type=int, default=1, choices=(1, 2, 3, 4), help="which arm of the sim's table (default 1)")
     p.add_argument("--base-height", type=float, metavar="MM", help="the base's underside over the table, by a ruler: used "
                    "until the marks are done (default 0)")
@@ -118,9 +120,11 @@ def parser():
     c.add_argument("degrees", type=float)
     c.add_argument("--stop-after", type=float, metavar="S", help="stop on purpose after S seconds: how far does it go on?")
     c.add_argument("--quick", action="store_true", help="with --stop-after: the emergency stop instead of the normal one")
+    c = cmd("joints", "go to a joint pose, straight there: six angles in degrees, x for a joint that stays as it is")
+    c.add_argument("angles", nargs=6, type=lambda x: None if x == "x" else float(x), metavar="DEG")
     c = cmd("home", "go to Kinova's Home")
-    c.add_argument("--table", action="store_true", help="where the arms of a table for four wait, folded back. Straight there: "
-                   "it doesn't know about the other arms, so look")
+    c.add_argument("--table", action="store_true", help="where the arms of a table for four wait, folded back. Its base must "
+                   "be clamped: the weight hangs behind it")
     cmd("retract", "fold up: Kinova's Retract")
     c = cmd("grip", "the gripper: open, close, or a width in mm")
     c.add_argument("to")
@@ -151,6 +155,9 @@ def parser():
     return p
 
 
+MOVES = {"joint", "joints", "home", "retract", "grip", "over", "hover", "move", "replay", "pose"}      # these look at the other arms
+
+
 @contextlib.contextmanager
 def connected(a, say=print):
     """The arm these commands talk to: the real one with ``--ip``, else a stand-in that starts where it was left."""
@@ -171,8 +178,19 @@ def connected(a, say=print):
             if plug is None:
                 raise ArmError(f"the arm of seat {a.seat} doesn't answer: run './edwin doctor'")
             kw.update(plug=plug, expect=want)
+            if a.what in MOVES and not a.alone:
+                from edwin_real import others
+
+                g.others = others.around(word, a.seat)
         with Arm(a.ip or usb.ARM_IP, word, g, **kw) as arm:
-            yield arm
+            try:
+                yield arm
+            finally:
+                if a.seat and arm.link:
+                    with contextlib.suppress(ArmError):
+                        from edwin_real import others
+
+                        others.saw(arm.serial, arm.read())
         return
     from edwin_real.standin import StandIn
 
@@ -371,6 +389,11 @@ def run(a) -> int:
             if a.quick and a.stop_after is None:
                 raise SystemExit("--quick goes with --stop-after")
             arm.joint(a.number, a.degrees, a.speed, a.stop_after, a.quick)
+        elif w == "joints":
+            to = arm.read().q.copy()
+            for k, x in enumerate(a.angles):
+                to[k] = to[k] if x is None else x * DEG
+            arm.go_to(to, a.speed, "to that joint pose")
         elif w == "home":
             if a.table:
                 from edwin_real.move import table_home
