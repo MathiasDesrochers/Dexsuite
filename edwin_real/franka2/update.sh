@@ -6,6 +6,7 @@ set -eu
 E=$HOME/edwin-coord
 UV="$HOME/.local/bin/uv"
 export UV_CACHE_DIR="$E/.uvcache"
+git -C "$E/repo" sparse-checkout set dexsuite/models/manipulators/gen3_lite dexsuite/models/manipulators/so_101 edwin_game edwin_real edwin_sim
 git -C "$E/repo" pull -q --ff-only && git -C "$E/repo" log -1 --format='code: %h %s'
 
 have() {    # have <venv> <Kinova's file> <its fingerprint> <protobuf>

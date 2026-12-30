@@ -17,3 +17,7 @@ pytest
 pyyaml
 pillow
 av>=13,<20
+# the games (edwin_game) and their tests
+anthropic
+imageio
+imageio-ffmpeg
