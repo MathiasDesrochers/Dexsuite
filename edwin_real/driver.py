@@ -47,6 +47,7 @@ TOO_LOW = 0.010              # m under the lowest point the path asked for: stop
 STILL = 0.5 * DEG            # rad/s: slower than this is standing still
 AT_GOAL = 0.5 * DEG
 STOP_PATIENCE = 1.5          # s a normal stop may take before the quick one
+JUST_LEFT = 10.0             # s: firmware 2.3.4 says "manually controlled" for about 6.5 s after a program leaves (measured, 29 Dec 2026)
 FIRMWARE = ("2.3.",)         # the Gen3 lite's (Kinova's table for kortex_api 2.3.0; 2.9.1 is newer than that table)
 OLDER = ("2.1.",)            # the lab's first arm has 2.1.1: no waypoint lists. It takes a path whole, a row per millisecond, as
 #                              Kinova's own ROS driver of that time sent them to the Gen3 lite (ros_kortex 2.2.2)
@@ -363,15 +364,23 @@ class Arm:
                 out[a.name] = wrap(np.array([v[k] for k in sorted(v)]) * DEG)
         return out
 
-    def _ready(self, s: State):
+    def _ready(self, s: State) -> State:
+        """The arm's state once it's ready to move. Refused if it isn't."""
+        end = time.time() + JUST_LEFT
+        while s.mode == "SERVOING_MANUALLY_CONTROLLED" and s.still and not s.faults and time.time() < end:
+            time.sleep(4 * POLL)                                     # another program has just left it: see JUST_LEFT
+            s = self.read()
         if s.faults:
             raise ArmFault(f"the arm is in fault: {', '.join(s.faults)}. Look at why, then: clear")
+        if s.mode == "SERVOING_MANUALLY_CONTROLLED":
+            raise ArmError("the arm is being driven by hand, from an Xbox pad or from its own web page: let go of it first")
         if s.mode != "SERVOING_READY":
             raise ArmError(f"the arm isn't ready to move: {s.mode}")
         if not s.still:
             raise ArmError("the arm is already moving: is somebody driving it?")
         if not self.known_firmware:
             raise ArmError(f"firmware {self.firmware}: this code knows {OLDER[0]}x and {FIRMWARE[0]}x, so nothing is sent to it")
+        return s
 
     # ---- moving ------------------------------------------------------------------------------------------------------
     def prepare(self, p: Path, speed: float = 1.0, now: np.ndarray | None = None, grip: float = 0.0) -> tuple[Path, Path]:
@@ -403,7 +412,7 @@ class Arm:
         (``quick``: with the emergency stop)."""
         what = what or p.name or "path"
         s = self.read()
-        self._ready(s)
+        s = self._ready(s)
         fine, send = self.prepare(p, speed, s.q, s.grip if np.isfinite(s.grip) else 0.0)
         low = float(self.guards.lowest(fine.q)[0].min())
         rep = Report(what, False, fine.seconds, lowest_mm=1000 * low, points=len(send.t))
@@ -625,7 +634,7 @@ class Arm:
         t0 = time.time()
         while True:
             s = self.read()
-            if not s.faults and s.mode == "SERVOING_READY":
+            if not s.faults and s.mode in ("SERVOING_READY", "SERVOING_MANUALLY_CONTROLLED"):
                 self.log("cleared")
                 return s
             if time.time() - t0 > 5.0:
@@ -675,7 +684,7 @@ class Arm:
         if not 0.0 <= ratio <= 1.0:
             raise Refused(f"the gripper goes from 0 (open) to 1 (closed), not {ratio}")
         s = self.read()
-        self._ready(s)
+        s = self._ready(s)
         what = f"gripper to {100 * ratio:.0f}% closed (about {1000 * model.width_for(ratio):.0f} mm)"
         if not self.go:
             self.say(f"{what}: NOT sent (no --go)")

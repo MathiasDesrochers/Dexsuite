@@ -472,6 +472,25 @@ def test_a_retract_right_at_the_limit_stops_short_of_it(arm_on, firmware):
         assert np.allclose(s.q * DEG, M.HOME, atol=0.2 * DEG)
 
 
+def test_right_after_another_program_it_waits(arm_on):
+    """Firmware 2.3.4 says "manually controlled" for some seconds after a program leaves: not a reason to refuse."""
+    with arm_on(q=M.HOME) as (s, arm):
+        s._do_CloseSession(None, None, None)
+        assert arm.read().mode == "SERVOING_MANUALLY_CONTROLLED"
+        t = time.time()
+        assert arm.joint(6, 5).sent and s.q[5] == pytest.approx(5, abs=0.1) and time.time() - t > 0.5
+
+
+def test_an_arm_driven_by_hand_isnt_moved(arm_on, monkeypatch):
+    monkeypatch.setattr("edwin_real.driver.JUST_LEFT", 0.5)
+    with arm_on(q=M.HOME) as (s, arm):
+        s.driven = True
+        for f in (lambda: arm.joint(6, 5), lambda: arm.gripper(0.5)):
+            with pytest.raises(ArmError, match="driven by hand"):
+                f()
+        assert not (MOVES | {"PlayPreComputedJointTrajectory", "ExecuteAction"}) & set(s.calls) and np.allclose(s.q * DEG, M.HOME)
+
+
 def test_the_serial_number_is_the_bases(arm_on):
     """The first real arm calls itself L31-...-P000000: four arms would have had one name."""
     with arm_on(serial="WO1-0") as (s, arm):

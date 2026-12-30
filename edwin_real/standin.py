@@ -104,6 +104,8 @@ class StandIn:
         self.retract = np.array(model.RETRACT if retract is None else retract, float)     # rad: its own Retract
         self.muted = False
         self.hurry = 1.0                         # a pose to go to is reached this many times faster than asked
+        self.driven = False                      # somebody drives it by hand: an Xbox pad, its web page
+        self.left = -np.inf                      # when the last program left it
         self.jumpy = 1.0                         # every third speed reading is this many times the truth
         self._reads = 0
         self._cut = False
@@ -238,6 +240,7 @@ class StandIn:
 
     def _do_CloseSession(self, conn, req, ans):
         self.sessions_closed += 1
+        self.left = time.time()
 
     def _do_GetProductConfiguration(self, conn, req, ans):
         ans.kin, ans.model, ans.degree_of_freedom = "L31-PRETEND-P000000", self.model_id, 6
@@ -313,8 +316,11 @@ class StandIn:
         from kortex_api.autogen.messages import Common_pb2 as C
 
         b = ans.base
+        # the first real arm, once on 2.3.4 (not on 2.1.1), says "manually controlled" for 6.5 s after a program leaves
+        by_hand = self.driven or (not self.firmware.startswith("2.1.") and time.time() - self.left < 6.5 / self.rate)
         b.active_state = C.ARMSTATE_IN_FAULT if self.faults else (
-            C.ARMSTATE_SERVOING_PLAYING_SEQUENCE if self.path is not None else C.ARMSTATE_SERVOING_READY)
+            C.ARMSTATE_SERVOING_PLAYING_SEQUENCE if self.path is not None else
+            C.ARMSTATE_SERVOING_MANUALLY_CONTROLLED if by_hand else C.ARMSTATE_SERVOING_READY)
         b.fault_bank_a = self.faults
         b.arm_voltage = 24.0
         self._reads += 1
