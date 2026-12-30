@@ -30,6 +30,8 @@ import os
 import queue
 import shutil
 import statistics
+import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -53,7 +55,6 @@ TAKE_WAIT = 20.0             # s somebody waits for a picture, restarts included
 FILM_FLOOR = 18e9            # bytes of disk the films leave free
 LIGHT = {"exposure": 166, "gain": 64, "white_balance": 4600}        # the camera's own starting values: 1/60 s
 
-CTX = mp.get_context("spawn")
 
 
 @dataclass
@@ -130,6 +131,47 @@ def _work(conn, spec: dict):
             film.close()
         if cam:
             cam.close()
+
+
+class _Program:
+    """``_work`` in a Python of its own. Not by ``multiprocessing``, which would run the caller's own main program again in
+    each one. It hears no Ctrl+C, and ends when its end of the pipe closes."""
+
+    def __init__(self, spec: dict):
+        self.here, there = mp.Pipe()
+        if os.name != "posix":
+            self.p = mp.get_context("spawn").Process(target=_work, args=(there, spec), daemon=True)
+            self.p.start()
+            self.alive, self.wait = self.p.is_alive, self.p.join
+        else:
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join(x for x in (root, os.environ.get("PYTHONPATH")) if x))
+            self.p = subprocess.Popen([sys.executable, "-c", "from edwin_real.cameras import _child; _child()", str(there.fileno())],
+                                      pass_fds=(there.fileno(),), env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+            self.here.send(spec)
+            self.alive, self.wait = lambda: self.p.poll() is None, self._wait
+        self.pid = self.p.pid
+        there.close()
+
+    def _wait(self, s: float):
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.p.wait(s)
+
+    def end(self, wait: float):
+        with contextlib.suppress(OSError):
+            self.here.send(("end",))
+        self.wait(wait)
+        if self.alive():
+            self.p.kill()
+            self.wait(2)
+        self.here.close()
+
+
+def _child():
+    from multiprocessing.connection import Connection
+
+    conn = Connection(int(sys.argv[1]))
+    _work(conn, conn.recv())
 
 
 class Film:
@@ -297,13 +339,11 @@ class Keeper(threading.Thread):
         self.opening.acquire()                                   # one camera opens at a time, until its first frame
         held = True
         self.state = "starting"
-        here, there = CTX.Pipe()
-        p = CTX.Process(target=_work, args=(there, spec), daemon=True)
-        sent: set = set()
+        p, sent = None, set()
         first, base, lost = False, self.frames, self.missing
         try:
-            p.start()
-            there.close()
+            p = _Program(spec)
+            here = p.here
             self.starts, self.pid = self.starts + 1, p.pid
             with self.lock:
                 self.todo = [*self.told, *([self.film] if self.film else []),
@@ -339,21 +379,16 @@ class Keeper(threading.Thread):
                         return m[1]
                 elif time.monotonic() - heard > (SILENT if first else START_WAIT):
                     return f"silent for {time.monotonic() - heard:.1f} s"
-                elif not p.is_alive():
+                elif not p.alive():
                     return "its program stopped"
             return ""
-        except (EOFError, OSError):
-            return "its program stopped"
+        except (EOFError, OSError) as e:
+            return "its program stopped" if p else f"its program can't be started ({e})"
         finally:
+            if p:
+                p.end(1.0 if first else 0.3)
             if held:
-                self.opening.release()
-            with contextlib.suppress(OSError):
-                here.send(("end",))
-            p.join(1.0 if first else 0.3)
-            if p.is_alive():
-                p.kill()
-                p.join(2)
-            here.close()
+                self.opening.release()                           # only now: this camera is closed
 
     def report(self) -> dict:
         return {"state": self.state, "frames": self.frames, "missing": self.missing, "restarts": self.restarts,
