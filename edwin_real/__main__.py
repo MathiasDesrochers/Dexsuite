@@ -96,6 +96,7 @@ def parser():
     c.add_argument("--which", default="", help="with --camera, several being plugged in: the end of its serial number, or its USB socket")
     c.add_argument("--name", default="")
     c.add_argument("--replace", action="store_true", help="even if another robot had this seat")
+    cmd("pages", "each arm's own web page at its own address (http://localhost:8003 for arm 3), until Ctrl+C")
     c = cmd("look", "one picture of a seat's camera, kept as a file; 'all': every camera plugged in, each with its number on it")
     c.add_argument("number", type=lambda x: x if x == "all" else a_seat(x), metavar="1-4, table or all")
     c.add_argument("--pretend", action="store_true", help="on a pretend camera")
@@ -352,6 +353,10 @@ def run(a) -> int:
         return look_around(a)
     if a.what in ("look", "cameras", "light"):
         return cameras(a)
+    if a.what == "pages":
+        from edwin_real import pages
+
+        return pages.run(login())
     with connected(a) as arm:
         w = a.what
         if w == "read":

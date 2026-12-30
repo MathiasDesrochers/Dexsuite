@@ -62,6 +62,16 @@ def plugs() -> list[Plug]:
     return out
 
 
+def where(name: str) -> str:
+    """The USB socket this plug is in: 1-1.3.1. An arm that restarts keeps it; the plug's name changes."""
+    return os.path.basename(os.path.dirname(os.path.realpath(f"{_NET}/{name}/device")))
+
+
+def plug_at(socket_: str) -> str | None:
+    """The arm's plug in this USB socket now."""
+    return next((p.name for p in plugs() if p.ours and where(p.name) == socket_), None)
+
+
 def _usb_id(path: str) -> str:
     d = os.path.realpath(path)
     while len(d) > 5:
