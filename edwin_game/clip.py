@@ -12,7 +12,10 @@ still moment that says so; the end card gives the result.
 
 ``--film`` plays the moves of a finished game again on the sim arms and films them, 1920 x 1080: before each move its arm
 goes and looks (``edwin_sim.armview``), and a corner of the clip shows what that arm sees, with a ring on the place it
-chose. The pictures are kept beside the raw clip (``<raw>.own/``).
+chose. The pictures are kept beside the raw clip (``<raw>.own/``). Where a run may not last long enough for a whole game:
+
+    ... --film --part 1/3 --out <clip>.mp4      (then 2/3 and 3/3, each a run of its own)
+    ... --join 3 --out <clip>.mp4               the parts one after the other, and the captions
 
 The reason is the agent's ``why`` (agent setting ``say_why``), else one sentence of its summarized thinking, else
 nothing. It is private: no arm ever sees another's.
@@ -465,9 +468,14 @@ class FilmPainter(Painter):
         d.text(((x0 + x1) / 2, y0 + rows * cell + 4), note, font=self.f["tiny"], fill=GREY, anchor="ma")
 
 
-def film(log_path: str, raw: str, view: str | None = None) -> dict:
+def part_of(raw: str, k: int) -> str:
+    return f"{os.path.splitext(raw)[0]}.part{k}.mp4"
+
+
+def film(log_path: str, raw: str, view: str | None = None, part: tuple[int, int] = (1, 1)) -> dict:
     """Play the moves of a finished game again on the sim arms and film them, each arm looking before it moves. Writes
-    ``raw``, its marks and the arms' pictures (``<raw>.own/``)."""
+    ``raw``, its marks and the arms' pictures (``<raw>.own/``). ``part`` (k, n): only the k-th of n runs of turns, into
+    ``part_of(raw, k)``, the pieces put where the turns before left them."""
     import numpy as np
 
     from PIL import Image
@@ -484,6 +492,10 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
     views = Views()
     folder = raw + ".own"
     os.makedirs(folder, exist_ok=True)
+    moved = [r for r in recs if r["type"] == "turn" and r.get("result") == "moved"]
+    k, n = part
+    a, b = len(moved) * (k - 1) // n, len(moved) * k // n
+    raw = raw if n == 1 else part_of(raw, k)
     rows, bad = [], []
     with SimMirror(setup["scene"], dict(setup["scene_config"], before_build=views.before_build), setup["seed"], record=raw,
                    record_every=FILM["every"], fps=FILM["fps"], view=view, res=FILM["video"]) as sim:
@@ -496,12 +508,15 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
             if not r["ok"]:
                 bad.append(key)
 
-        Image.fromarray(views.world_picture()).save(os.path.join(folder, "above_start.png"))
-        for k, m in enumerate(setup.get("setup_moves", [])):
-            do(f"setup:{k}", m)
-        for r in recs:
-            if r["type"] != "turn" or r.get("result") != "moved":
-                continue
+        if k == 1:
+            Image.fromarray(views.world_picture()).save(os.path.join(folder, "above_start.png"))
+            for i, m in enumerate(setup.get("setup_moves", [])):
+                do(f"setup:{i}", m)
+        else:
+            from edwin_sim.viewcheck import put
+
+            put(sim.tab, {m["piece"]: m["to"] for m in setup.get("setup_moves", []) + [r["move"] for r in moved[:a]]})
+        for r in moved[a:b]:
             m, start, shot = r["move"], sim.n_frames, []
             look = views.look(m["arm"], on_shot=lambda _: shot.append(sim.n_frames))
             name = f"turn_{r['turn']:02d}_{seat(setup)}{m['arm']}.png"
@@ -519,7 +534,8 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
                               "own": name, "look_s": look.seconds,
                               "pick": [round(float(uv[0][0]) / w, 4), round(float(uv[0][1]) / h, 4), round(1.3 * wide, 4)]})
             do(f"turn:{r['turn']}", m)
-        Image.fromarray(views.world_picture()).save(os.path.join(folder, "above_end.png"))
+        if k == n:
+            Image.fromarray(views.world_picture()).save(os.path.join(folder, "above_end.png"))
         sim.marks.append({"key": "above", "start": "above_start.png", "end": "above_end.png"})
         # where each arm's base shows, for its number
         pos, at = (np.asarray(v, float) for v in parse_view(view))
@@ -544,6 +560,38 @@ def film(log_path: str, raw: str, view: str | None = None) -> dict:
     with open(raw + ".marks.json", "w") as fh:
         json.dump(dict(meta, spots=spots, own_folder=os.path.basename(folder)), fh)
     return {"moves": len(rows), "failed": bad, "frames": meta["frames"]}
+
+
+def join(raw: str, n: int) -> dict:
+    """The ``n`` parts of a film one after the other: ``raw`` and its marks."""
+    import imageio
+
+    marks, meta, start = [], {}, 0
+    writer = None
+    try:
+        for k in range(1, n + 1):
+            with open(part_of(raw, k) + ".marks.json") as f:
+                meta = json.load(f)
+            writer = writer or imageio.get_writer(raw, fps=meta["fps"], codec="libx264", quality=9, macro_block_size=8,
+                                                  ffmpeg_log_level="error")
+            count = 0
+            with imageio.get_reader(part_of(raw, k)) as reader:
+                for pic in reader:
+                    writer.append_data(pic)
+                    count += 1
+            if abs(count - meta["frames"]) > 1:
+                raise RuntimeError(f"part {k} has {count} frames, its marks say {meta['frames']}")
+            for m in meta["marks"]:
+                if m["key"] == "above" and k < n:
+                    continue
+                marks.append({**m, **{x: m[x] + start for x in ("from", "to", "shot") if x in m}})
+            start += count
+    finally:
+        if writer is not None:
+            writer.close()
+    with open(raw + ".marks.json", "w") as f:
+        json.dump(dict(meta, marks=marks, frames=start), f)
+    return {"parts": n, "frames": start}
 
 
 def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict:
@@ -630,15 +678,19 @@ def main(argv=None):
     ap.add_argument("log")
     ap.add_argument("--raw", default=None, help="the raw clip (default: <out>_raw.mp4)")
     ap.add_argument("--film", action="store_true", help="first play the game's moves again on the sim arms and film them")
+    ap.add_argument("--part", default="1/1", help="with --film: only the k-th of n runs of turns, k/n; no captions yet")
+    ap.add_argument("--join", type=int, default=0, help="put this many filmed parts together, then the captions")
     ap.add_argument("--view", default=None, help="with --film: a name from edwin_sim.showcase.VIEWS, or x,y,z,x,y,z")
     ap.add_argument("--out", required=True)
     ap.add_argument("--sheet", default=None, help="a PNG with one frame per part of the clip, to check it")
     a = ap.parse_args(argv)
     raw = a.raw or os.path.splitext(a.out)[0] + "_raw.mp4"
-    done = film(a.log, raw, a.view) if a.film else {}
-    if a.film:
+    part = tuple(int(x) for x in a.part.split("/"))
+    done = film(a.log, raw, a.view, part) if a.film else join(raw, a.join) if a.join else {}
+    if done:
         print(json.dumps(done), flush=True)
-    print(json.dumps(compose(a.log, raw, a.out, a.sheet)))
+    if part[1] == 1:
+        print(json.dumps(compose(a.log, raw, a.out, a.sheet)))
     if done.get("failed"):                                    # the clip is written, to see why, but it isn't the game
         raise SystemExit(f"{len(done['failed'])} of {done['moves']} moves failed on the arms: {', '.join(done['failed'])}")
 
