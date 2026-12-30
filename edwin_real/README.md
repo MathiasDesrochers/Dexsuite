@@ -17,13 +17,15 @@ cd ~/edwin-coord
 ./edwin look all           # a picture of every camera plugged in, its serial number on it: which one is which?
 ./edwin seat 1 --camera    # the camera on arm 1 (--which 1234, the end of its number, if several are in); 'seat table --camera'
 ./edwin look 3             # arm 3's camera, one picture (or 'look table')
-./edwin cameras            # keeps the five on, and gives their pictures to games and other PCs
+./edwin cameras            # keeps on those that have a seat, and gives their pictures to games and other PCs
 ./edwin --seat 1 read      # one real arm, reading only
 ./edwin --seat 1 --go home --table     # to where the arms of a game wait. 'grip close' first: open fingers don't fit there
 ./edwin --seat 1 --go retract          # folds it: the pose to switch it off from, it has no brakes
 ./edwin --seat 1 --go holder           # turns its hand so that the side its camera goes on faces up
 ./edwin --seat 1 --go touch            # where it stands: it goes over the sheet's four marks, the keyboard's arrows do the rest
 ./edwin --go match         # which camera is on which arm? Each hand opens its fingers in turn, and the cameras get their seats
+./edwin play --config edwin_game/configs/three_tictactoe_scripted.yaml --conditions shared --games 1       # a game, on pretend arms
+./edwin play ... --real-arms --go      # the same on the real ones ("A whole game" below)
 ./edwin pages              # each arm's own web page at its own address: they all have the same one by USB
 ./edwin old <command>      # the same with Kinova's older API
 ./edwin update             # our latest code, the two environments, then doctor
@@ -58,11 +60,15 @@ In the order they are used at an arm: `read`, `joint 6 5`, `home`, `grip open`, 
 `holder`, `replay <file>`.
 `python -m edwin_real <command> --help` for each.
 
-**Several arms around one table:** before one moves, the others are read, and its path is refused if it comes within 6 to 10 cm
-of where one of them is; an arm that doesn't answer is taken where it was last seen. For that it must know where they stand: by
+**Several arms around one table:** before one moves, the others are read, and its path is refused if it comes within
+2.5 cm of where one of them is once both have done their marks, 6 to 10 cm before that; an arm that doesn't answer is taken where
+it was last seen, and kept 10 cm away from. For that it must know where they stand: by
 their marks, or before those by `table.json` in the home folder, `{"arms": {"1": [x mm, y mm, facing deg], ...}}`, the
 sheet's middle at 0, 0 and its axes. Without either, an arm is tried at every place the sim has. **Whoever moves an arm changes that
-file:** marks more than 10 cm or 15 degrees from what it says are from before the arm was moved, and don't count any more.
+file:** marks more than 10 cm or 15 degrees from what it says are from before the arm was moved, and don't count any more. An arm that file leaves out, and that doesn't answer, was taken off
+the table: it doesn't count.
+**In this order, at a new table:** `table.json`; every arm `grip close`, then `home --table` (folded, an arm hangs over the sheet);
+the marks of each one, **before the cameras go on**: with a camera on the hand and 10 cm to keep, some marks can't be reached.
 `--alone` leaves the check out. The camera counts only as designed (`edwin_sim/gen3lite_camera.json`): one put on the other side
 of the hand isn't seen, and the wrist crushes it when it folds.
 
@@ -82,6 +88,21 @@ the arm goes to its look pose, stops, its camera takes a picture whose light cam
 arms the cameras are pretend ones, which draw the cubes as seen from where the arm's hand really is. On real arms, each one
 first does that board's look pose by itself with somebody watching the camera's cable: `--seat 1 --camera --go pose
 tictactoe`, then `pose tictactoe --cable-ok`. `--film` films the game; `--cameras` keeps the cameras on in a game played in words.
+
+### Three arms, four players
+```
+python -m edwin_game.run --config edwin_game/configs/three_tictactoe_seer.yaml --games 1 --backend real
+```
+Players 2 and 4 share the table's arm 2: it turns to its right for one's picture, to its left for the other's
+(`edwin_sim/three_arms.json`). The game needs these three arms and their cameras plus the wide one, no more.
+- **Which real arm is which: `seats`,** in the config's `settings` or `--seats 4,2,3` (the default): the table's arm 1 is real arm 4, its
+  shared arm 2 real arm 2, its arm 3 real arm 3. The shared arm stands on the left of the table's arm 1. If it stands on its right, it's
+  `--seats 3,2,4`.
+- Messages, logs, cameras and places keep the real arms' own numbers; in the game's log `arm` is the player and `real_arm` the arm.
+- **The start checks the seats against the marks.** The sheet may lie turned by quarters. An arm more than 5 cm or 8 degrees from its place,
+  or seats that are the mirror image: refused, and it says which seats fit.
+- The shared arm's camera cable is watched at both its looks: `--seat 2 --camera --go pose tictactoe --turned right`, then
+  `--turned left`, each noted with `--cable-ok`.
 
 ## The cameras
 ```python
@@ -141,7 +162,7 @@ all the arms. The closed fingertips touch its four marks; three give the base's 
 ## Files
 `driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it · `way.py` a pose between · `paths.py`
 joint-path files and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `pages.py` the arms' web pages · `place.py`, `sheet.py`, `touch.py` the marks · `move.py` the move · `standin.py` the stand-in ·
-`draw.py` a move in pictures · `game.py` a game on four arms · `usb.py` one plug per arm · `seats.py` who sits where ·
+`draw.py` a move in pictures · `game.py` a game on four arms, or three · `tables.py` which real arm is which on a table of three · `usb.py` one plug per arm · `seats.py` who sits where ·
 `doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
 arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `whose.py` which camera is on which arm · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
 

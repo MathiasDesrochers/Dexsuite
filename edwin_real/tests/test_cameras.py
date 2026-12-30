@@ -345,3 +345,23 @@ def test_look(capsys, home):
     out = camlook.everyone(there, say=print, shoot=lambda f, n: np.zeros((720, 1280, 3), np.uint8) if f.realsense else None)
     t = capsys.readouterr().out
     assert "S-ONE" in t and "gave no picture" in t and Image.open(out).size[0] == 1606
+
+
+def test_the_cameras_that_have_a_seat(capsys, home, monkeypatch):
+    """Three arms and the wide camera: nobody waits for a fourth arm's, and one that has a seat but isn't there is still missed."""
+    from edwin_real import seats
+
+    asked = []
+
+    class Some:
+        def __init__(self, seats=C.SEATS, **kw):
+            asked.append(tuple(seats))
+            raise CameraError("enough")
+
+    monkeypatch.setattr(C, "Cameras", Some)
+    monkeypatch.setattr(C.Remote, "alive", lambda self: False)
+    assert main(["cameras", "--pretend", "--test", "60"]) == 1
+    for s in (2, 3, 4, "table"):
+        seats.give("camera", f"S{s}", s)
+    assert main(["cameras", "--test", "60"]) == 1 and main(["light"]) == 1
+    assert asked == [C.SEATS, (2, 3, 4, "table"), (2, 3, 4)]

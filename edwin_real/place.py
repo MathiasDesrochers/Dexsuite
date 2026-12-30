@@ -90,17 +90,30 @@ def nominal(arm: int = 1, height: float | None = None) -> Place:
     return Place(arm, pos if height is None else np.r_[pos[:2], height], float(yaw))
 
 
-def told(arm: int):
-    """(position (m), yaw (rad)) of this arm if somebody said how the arms stand, to a few cm: ``table.json`` in the home
-    folder, {"arms": {"4": [x mm, y mm, facing deg], ...}}, the table's middle at 0, 0. None: nobody did."""
+def _told() -> dict:
     from edwin_real import home_folder
 
     try:
         with open(os.path.join(home_folder(), "table.json")) as f:
-            x, y, yaw = json.load(f)["arms"][str(arm)]
-    except (OSError, ValueError, KeyError):
+            return dict(json.load(f)["arms"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def told(arm: int):
+    """(position (m), yaw (rad)) of this arm if somebody said how the arms stand, to a few cm: ``table.json`` in the home
+    folder, {"arms": {"4": [x mm, y mm, facing deg], ...}}, the table's middle at 0, 0. None: nobody did."""
+    try:
+        x, y, yaw = _told()[str(arm)]
+    except (ValueError, KeyError, TypeError):
         return None
     return np.array([x / 1000.0, y / 1000.0, 0.0]), yaw * DEG
+
+
+def off_the_table(arm: int) -> bool:
+    """Somebody said how the arms stand and left this one out: it was taken off the table."""
+    d = _told()
+    return bool(d) and str(arm) not in d
 
 
 def kept(arm: int, path: str | None = None):

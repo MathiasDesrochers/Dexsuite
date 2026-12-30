@@ -3,6 +3,7 @@
 #
 #   edwin <command>          python -m edwin_real <command>, with Kinova's newer API (2.9.1)
 #   edwin old <command>      the same with S8's older one (2.3.0), if an arm and the newer one don't get along
+#   edwin play <config...>   a game: python -m edwin_game.run --backend real. Pretend arms, unless --real-arms --go
 #   edwin update             take our latest code, put the two environments right, then doctor
 #   edwin test [old]         the tests, on pretend arms
 {
@@ -15,6 +16,8 @@ case "${1:-}" in
     update) exec "${quiet[@]}" bash "$E/repo/edwin_real/franka2/update.sh" ;;
     test) [ "${2:-}" = old ] && V=venv-old
           cd "$E/repo" && exec "${quiet[@]}" EDWIN_REAL_HOME="$(mktemp -d)" "$E/$V/bin/python" -m pytest -q edwin_real/tests ;;
+    play) shift
+          cd "$E/repo" && exec "${quiet[@]}" "$E/$V/bin/python" -m edwin_game.run --backend real --out "$E/runs" "$@" ;;
     *) exec "${quiet[@]}" "$E/$V/bin/python" -m edwin_real "$@" ;;
 esac
 }

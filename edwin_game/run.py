@@ -438,6 +438,8 @@ def main(argv=None):
     ap.add_argument("--cameras", nargs="?", const="yes", default=None, metavar="http://...",
                     help="real backend: the cameras are on the arms and over the table, also when no agent asks for a picture; "
                          "with an address: ask the cameras' program there")
+    ap.add_argument("--seats", metavar="4,2,3", help="real backend, a table with three arms (arms: 3): the real arms that are the table's arm 1, "
+                                                     "its shared arm 2 and its arm 3, in that order (edwin_real/tables.py)")
     ap.add_argument("--film", action="store_true", help="real backend: every camera films the run, into <run>/film")
     ap.add_argument("--arm-speed", type=float, default=1.0, help="real backend: how fast the arms go, 1 (slow) to 4 (right under "
                                                                  "what they accept)")
@@ -462,6 +464,15 @@ def main(argv=None):
     cfg = load_config(a.config)
     names = a.conditions.split(",") if a.conditions else list(cfg["conditions"])
     conds = {n: condition(cfg, n) for n in names}
+    if a.seats:
+        from edwin_real.tables import BadSeats, parse
+
+        try:
+            seats = parse(a.seats)
+        except BadSeats as e:
+            raise SystemExit(str(e)) from None
+        for c in conds.values():
+            c["settings"] = {**c["settings"], "seats": seats}
     paid = any(spec.get("kind") in PAID_KINDS for c in conds.values() for spec in c["agents"].values())
     run_id = a.run_id or f"{cfg.get('name', cfg['game'])}_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}"
     out_dir = os.path.join(os.path.expanduser(a.out), run_id)

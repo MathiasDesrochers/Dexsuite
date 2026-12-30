@@ -53,6 +53,10 @@ def serial_at(kind: str, seat: int | str) -> str | None:
     return x["serial"] if x else None
 
 
+def taken(kind: str) -> tuple:
+    return tuple(s for s in seats_for(kind) if str(s) in load()[kind])
+
+
 def free(kind: str) -> list:
     return [s for s in seats_for(kind) if str(s) not in load()[kind]]
 

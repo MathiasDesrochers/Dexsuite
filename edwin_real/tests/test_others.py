@@ -1,6 +1,7 @@
 """A path that comes near another arm of the table is refused; one that goes away from it isn't."""
 
 import json
+import os
 import time
 
 import numpy as np
@@ -237,6 +238,57 @@ def test_looking_around(tmp_path, monkeypatch):
     others.saw("D", State(TUCK), "2026-12-29 23:48")
     assert others.around(("u", "p"), 2).arms[4].when == "2026-12-29 23:48"
     assert json.load(open(tmp_path / "last_seen.json"))["D"]["grip"] == 1.0
+
+
+def test_one_taken_off_the_table_doesnt_count(tmp_path, monkeypatch):
+    """Broken arm 1: at its corner it's something to keep away from; its line gone from table.json, nobody speaks of it."""
+    from edwin_real import seats
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    for n, s in ((1, "A"), (2, "B"), (3, "C"), (4, "D")):
+        seats.give("gen3_lite", s, n)
+    others.saw("A", State(TUCK), "2026-12-29 23:48")
+    there = {"B": State(TUCK), "C": State(TUCK), "D": State(TUCK)}
+    monkeypatch.setattr(others, "_read", lambda login, s: there.get(s))
+    said = {"4": [0, -320, 90], "2": [-320, 0, 0], "3": [0, 320, -90], "1": [640, 320, -90]}
+    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    o = others.around(("u", "p"), 3)
+    assert set(o.arms) == {1, 2, 4} and o.arms[1].off and len(o.arms[1].where) == 1
+    del said["1"]
+    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    assert set(others.around(("u", "p"), 3).arms) == {2, 4}
+    there["A"] = State(TUCK)                                                   # it answers: it's there, whatever the file says
+    o = others.around(("u", "p"), 3)
+    assert set(o.arms) == {1, 2, 4} and len(o.arms[1].where) == 3
+    del there["A"]
+    os.remove(tmp_path / "table.json")                                         # nobody said anything: it counts
+    assert set(others.around(("u", "p"), 3).arms) == {1, 2, 4}
+
+
+def test_the_planner_goes_around_an_arm_that_isnt_in_the_game(pair):
+    """Broken arm 1 beside arm 3, as boxes: whatever the planner lets through is as far from it as the guards want, in the game's axes
+    too, which may be turned from the sheet's."""
+    from dataclasses import replace
+
+    from edwin_real import tables
+    from edwin_sim import gen3lite as G
+
+    three, one = P.Place(3, np.array([0, 0.32, 0.03]), -90 * DEG), (np.array([0.45, 0.32, 0.0]), -90 * DEG)
+    o = others.Others({1: others.Seen(OVER, 0.3, [("", *one)], off=True), 2: others.Seen(TUCK, 1.0, [("", *others._sim_place(2))], others.KEEP_MARKS)},
+                      (three.pos, three.yaw), pair)
+    assert o.keeps() == others.KEEP_OFF and o.keeps([2, 3, 4]) == others.KEEP_MARKS
+    for here in (three, replace(tables.turn(three, 1), pos=tables.turn(three, 1).pos + [0.01, 0, 0])):
+        beside = boxes, apart = o.boxes(here, [2, 3, 4])
+        assert boxes and apart == others.KEEP_OFF and all(k.startswith("arm 1 ") for k in boxes)
+        pl = move.planner(here, {}, move.table_home(), others.KEEP_MARKS, beside)
+        rng, free, near = np.random.default_rng(0), 0, 0
+        for _ in range(400):
+            q = rng.uniform(pl.lo, pl.hi)
+            gap = o.nearest(q, 1.0)[1][0]
+            seen = any("arm 1" in h for h in pl.hits(q, G.GRIP_CLOSED))
+            free, near = free + (not seen), near + (gap < others.KEEP_OFF)
+            assert seen or gap >= others.KEEP_OFF, (gap, np.round(q, 3).tolist())
+        assert free > 80 and near > 25, (free, near)
 
 
 def test_all_connected_together(tmp_path, monkeypatch):

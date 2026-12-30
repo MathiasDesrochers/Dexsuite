@@ -4,7 +4,8 @@ The guards know one arm and its table. Four arms around one table reach each oth
 the three others are read (``around``), and every path is checked against where they are at that moment. Where they stand:
 as their marks say, once this arm and the other have done theirs. Before that, as somebody said (``place.told``). Without that
 all that's known is that the four stand as in the sim, not which one stands where: each is tried at every place it may have. An arm that doesn't answer is switched
-off, and an arm without power sinks: it's taken where it was last seen, and kept farther away from.
+off, and an arm without power sinks: it's taken where it was last seen, and kept farther away from. One that ``table.json`` leaves
+out and that doesn't answer was taken off the table: it doesn't count.
 """
 
 from __future__ import annotations
@@ -48,7 +49,8 @@ class Seen:
 
 
 class Pair:
-    """This arm and another one, their solid parts as in ``body.SelfCheck``, both with a camera on the hand."""
+    """This arm and another one, their solid parts as in ``body.SelfCheck``. ``camera``: this arm has one on its hand. The other one
+    always counts as if it had."""
 
     def __init__(self, camera: bool = True):
         import mujoco
@@ -57,7 +59,7 @@ class Pair:
         top = mj.MjSpec()
         for who in ("me ", "it "):
             stand = top.worldbody.add_body(name=who + "stand", mocap=True)
-            top.attach(self._arm(camera), prefix=who, frame=stand.add_frame())
+            top.attach(self._arm(camera or who == "it "), prefix=who, frame=stand.add_frame())
         m = self.m = top.compile()
         self.d = mj.MjData(m)
         self.parts, self.adr, self.fingers, self.stand = {}, {}, {}, {}
@@ -173,9 +175,40 @@ class Others:
         self.refresh(self.links)
         return self._no([(q, x, "with its fingers there") for x in np.linspace(now, to, 5)])
 
-    def keeps(self) -> float:
-        """The most any of them is kept away (m)."""
-        return max([max(s.keep, KEEP_OFF if s.off else 0.0) for s in self.arms.values()], default=0.0)
+    def keeps(self, of=None) -> float:
+        """The most any of them is kept away (m). ``of``: only these numbers."""
+        return max([self._keep(s) for k, s in self.arms.items() if of is None or k in of], default=0.0)
+
+    @staticmethod
+    def _keep(s) -> float:
+        return max(s.keep, KEEP_OFF if s.off else 0.0)
+
+    def spare(self, q, grip: float) -> float:
+        """How much farther than it must this pose is from the nearest of them (m)."""
+        with self.pair._one:
+            return min([x - self._keep(self.arms[k]) for k, (x, _) in self.nearest(q, grip).items()], default=FAR)
+
+    def boxes(self, here, but=()) -> tuple:
+        """For the planner, ({name: Solid}, how far to stay from them (m)): the arms that aren't in ``but`` (those it knows already),
+        where they are now, a box around each part. ``here``: this arm's ``place.Place``, in the axes the planner uses. One that may
+        stand in several places is left out: the guards ask about it all the same."""
+        from edwin_sim.gen3lite_plan import Solid
+
+        m, d, out = self.pair.m, self.pair.d, {}
+        R = model.rz(here.yaw - self.me[1])
+        keep = min([self._keep(s) for k, s in self.arms.items() if k not in but and len(s.where) == 1], default=0.0)
+        with self.pair._one:
+            for k, s in self.arms.items():
+                if k in but or len(s.where) > 1:
+                    continue
+                self.pair.put("it ", s.where[0][1], s.where[0][2], s.q, s.grip)
+                self.pair.mj.mj_kinematics(m, d)
+                for i, g in enumerate(self.pair.parts["it "]):
+                    at, half = m.geom_aabb[g][:3], m.geom_aabb[g][3:]
+                    X = d.geom_xmat[g].reshape(3, 3)
+                    out[f"arm {k} {i}"] = Solid("box", tuple(2 * (half + self._keep(s) - keep)),
+                                                np.asarray(here.pos) + R @ (d.geom_xpos[g] + X @ at - np.asarray(self.me[0])), R @ X)
+        return out, keep
 
     def refresh(self, links: dict):
         """Where they are now, for arms this program is connected to: {number: driver.Arm}."""
@@ -215,7 +248,7 @@ class Others:
         no = []
         with self.pair._one:
             for k, s in self.arms.items():
-                keep, worst = max(s.keep, KEEP_OFF if s.off else 0.0), None
+                keep, worst = self._keep(s), None
                 for w in s.where:
                     g = self._gaps(s, w, poses, gone, keep)
                     far = np.array([x[0] for x in g])
@@ -308,18 +341,28 @@ def around(login, me: int, camera: bool = True) -> Others | None:
     t = [threading.Thread(target=lambda n=n, s=s: got.update({n: _read(login, s)}), daemon=True) for n, s in serial.items()]
     [x.start() for x in t]
     [x.join(20.0) for x in t]
-    return _as_they_are(me, serial, got, Pair(camera))
+    serial = _that_count(serial, [n for n, r in got.items() if r is not None])
+    return _as_they_are(me, serial, got, Pair(camera)) if serial else None
+
+
+def _that_count(serial: dict, got) -> dict:
+    """Of these arms, {number: serial}, those that are on the table. ``got``: the numbers of those that answered: they count anyway."""
+    from edwin_real.place import off_the_table
+
+    return {n: s for n, s in serial.items() if n in got or not off_the_table(n)}
 
 
 @contextlib.contextmanager
-def together(login, go: bool = False, camera: bool = True, say=print, logs: str | None = None, name: str = "together"):
+def together(login, go: bool = False, camera: bool = True, say=print, logs: str | None = None, name: str = "together",
+             plug: dict | None = None):
     """Every arm that has a seat and answers, connected for as long as this lasts: {number: driver.Arm}. Each one's guards know
-    the others: those are read again before each of its moves; one that doesn't answer is where it was last seen."""
+    the others: those are read again before each of its moves; one that doesn't answer is where it was last seen. ``plug``: what
+    ``doctor.gen3_serials`` just said, if somebody asked already."""
     from edwin_real import doctor, guards, seats, usb
     from edwin_real.driver import Arm, ArmError
 
     serial = {n: s for n in seats.seats_for("gen3_lite") if (s := seats.serial_at("gen3_lite", n))}
-    plug, links = doctor.gen3_serials(login), {}
+    plug, links = doctor.gen3_serials(login) if plug is None else plug, {}
     pair = Pair(camera)
     if logs:
         os.makedirs(logs, exist_ok=True)
@@ -331,7 +374,7 @@ def together(login, go: bool = False, camera: bool = True, say=print, logs: str 
                                                 log=log, undo_dir=os.path.join(home_folder(), "undo")))
         now = {n: a.read() for n, a in links.items()}
         for n, a in links.items():
-            rest = {k: s for k, s in serial.items() if k != n}
+            rest = {k: s for k, s in _that_count(serial, links).items() if k != n}
             if rest:
                 a.guards.others = _as_they_are(n, rest, now, pair)
                 a.guards.others.links = {k: x for k, x in links.items() if k != n}

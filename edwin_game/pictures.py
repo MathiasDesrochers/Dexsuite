@@ -48,6 +48,9 @@ class Album:
             k += 1
             path = os.path.join(where, f"turn_{game.turn:02d}_{k}.png")
         Image.fromarray(rgb).save(path, compress_level=3)
+        if "camera_at" in more:                 # a real arm's: for ``picread``, which finds the places by where the camera was
+            with open(path + ".json", "w") as f:
+                json.dump({"camera_at": more["camera_at"]}, f)
         self.info[path] = {"path": os.path.abspath(path), "sha256": fingerprint(path), "game": getattr(game, "tag", None),
                            "turn": game.turn, "arm": arm, **taken_by(game, arm, kind), "kind": kind, "board": played(game.board), **more}
         return path

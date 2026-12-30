@@ -104,11 +104,11 @@ def parser():
     c.add_argument("number", type=lambda x: x if x == "all" else a_seat(x), metavar="1-4, table or all")
     c.add_argument("--pretend", action="store_true", help="on a pretend camera")
     c.add_argument("--from", dest="address", metavar="http://...", help="ask the cameras' program at this address")
-    c = cmd("cameras", "keep the five cameras on and answer whoever asks for a picture (games, other PCs), until Ctrl+C")
+    c = cmd("cameras", "keep the table's cameras on (those that have a seat) and answer whoever asks for a picture (games, other PCs), until Ctrl+C")
     c.add_argument("--one", action="store_true", help="only one camera on at a time: slower, for when they can't run together")
     c.add_argument("--film", metavar="FOLDER", help="film them all into this folder")
     c.add_argument("--test", type=float, metavar="MINUTES", help="film them all for so long, count what's missing, end")
-    c.add_argument("--pretend", action="store_true", help="five pretend cameras")
+    c.add_argument("--pretend", action="store_true", help="pretend cameras")
     c.add_argument("--port", type=int, default=8791)
     cmd("match", "which camera is on which arm: the arms open their fingers one after the other, and each camera that sees its "
                  "own gets that arm's seat. Needs --go")
@@ -116,6 +116,7 @@ def parser():
     c = cmd("pose", "go to the arm's look pose for this board, slowly, and back: somebody watches the camera's cable")
     c.add_argument("board", help="the board: tictactoe, tictactoe4, connect4, shape")
     c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
+    c.add_argument("--turned", choices=("right", "left"), help="the arm two players share, on a table with three arms: its look to this side")
     c = cmd("read", "where the arm is, its gripper, its faults")
     c.add_argument("--every", type=float, help="again every so many seconds, until Ctrl+C")
     c = cmd("joint", "turn one joint by a few degrees")
@@ -188,7 +189,7 @@ def connected(a, say=print):
             if a.what in MOVES and not a.alone:
                 from edwin_real import others
 
-                g.others = others.around(word, a.seat)
+                g.others = others.around(word, a.seat, g.camera)
         with Arm(a.ip or usb.ARM_IP, word, g, **kw) as arm:
             try:
                 yield arm
@@ -314,7 +315,7 @@ def match(a) -> int:
 
 def cameras(a) -> int:
     """``look``, ``cameras`` and ``light``: no arm in any of them."""
-    from edwin_real import camlook, camtest
+    from edwin_real import camlook, camtest, seats
     from edwin_real import cameras as C
 
     if a.what == "look":
@@ -324,17 +325,17 @@ def cameras(a) -> int:
         shot, path = camlook.one(a.number, a.pretend, a.address)
         print(f"camera {a.number}: taken {shot.began - shot.asked:.2f} s after it was asked for. {path}")
         return 0
-    there = C.Remote()
+    there, here = C.Remote(), seats.taken("camera") or C.SEATS             # those somebody gave a seat: a table of three arms has four
     if a.what == "light":
         if there.alive():
             print(there.find_light())
             return 0
-        with C.Cameras(C.SEATS[:4]) as c:
+        with C.Cameras([x for x in here if x != "table"]) as c:
             print(c.find_light())
         return 0
     if there.alive() and a.port == C.PORT:
         raise C.CameraError("the cameras' program is already on")
-    with C.Cameras(pretend=a.pretend, one=a.one) as c:
+    with C.Cameras(here, pretend=a.pretend, one=a.one) as c:
         for s, x in c.state().items():
             print(f"camera {s}: {'ready' if a.one else x['state']}")
         if a.test:
@@ -356,12 +357,12 @@ def do_pose(arm, a):
     from edwin_real import look, move
     from edwin_real import cameras as C
 
-    q = look.pose(a.board, a.arm)
+    q, name, more = look.pose(a.board, a.arm, a.turned), look.board(a.board, a.turned), f" --turned {a.turned}" if a.turned else ""
     if a.cable_ok:
-        if not look.cable_seen(arm.serial, a.board):
+        if not look.cable_seen(arm.serial, name):
             raise Refused(f"arm {a.arm} hasn't been to {a.board}'s look pose yet: do that first, watching the cable")
-        look.note_cable(arm.serial, a.board, "free")
-        print(f"noted: arm {a.arm}'s cable is fine at {a.board}'s look pose. Games may use it")
+        look.note_cable(arm.serial, name, "free")
+        print(f"noted: arm {a.arm}'s cable is fine at {name}'s look pose. Games may use it")
         return
     if not arm.guards.camera:
         raise Refused("add --camera: this pose is only for an arm with its camera on")
@@ -376,11 +377,11 @@ def do_pose(arm, a):
         except C.CameraError as e:
             print(f"no picture: {e}")
 
-    path, info = look.look(arm, move.planner(p), p, q, shoot, speed=a.speed)
+    path, info = look.look(arm, move.planner_among(arm, p), p, q, shoot, speed=a.speed)
     print(info, *([path] if path else []))
     if arm.go:
-        look.note_cable(arm.serial, a.board, "tried")
-        print(f"was the cable free all the way? Then: --seat {a.arm} pose {a.board} --cable-ok")
+        look.note_cable(arm.serial, name, "tried")
+        print(f"was the cable free all the way? Then: --seat {a.arm} pose {a.board}{more} --cable-ok")
 
 
 def run(a) -> int:

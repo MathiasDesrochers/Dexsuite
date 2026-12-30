@@ -28,6 +28,7 @@ from edwin_game import players
 # seeds 5000-5019, after S5c's Connect Four fix).
 FULL = {"grid": 0.6, "rack": 0.85}
 CUBE_IN, DISC_IN = 0.8, 0.7     # the outline's own size against the piece's: its edges are left out
+NEAR = 0.12, 12.0           # m, degrees: a real arm's camera this near its place in the sim is that seat's
 FACE_FROM = 0.45            # a disc's face is looked at from this share of its radius above its middle
 
 
@@ -85,6 +86,20 @@ def camera(t, scene: str, arm: int, kind: str) -> tuple:
     return T, V.FOV_V
 
 
+def _where_it_was(path: str, T: np.ndarray) -> np.ndarray:
+    """A real arm doesn't stand quite where the sim has it: its picture comes with where its camera was, by its joints and its marks
+    (``<picture>.json``). Taken only near the place this seat looks from: another seat's picture still reads as a wrong board."""
+    try:
+        with open(path + ".json") as f:
+            at = np.array(json.load(f)["camera_at"], float)
+    except (OSError, ValueError, KeyError):
+        return T
+    if at[2, 1] < 0:
+        at = at @ np.diag([-1.0, -1.0, 1.0, 1.0])
+    turn = math.degrees(math.acos(float(np.clip((np.trace(at[:3, :3].T @ T[:3, :3]) - 1) / 2, -1, 1))))
+    return at if np.linalg.norm(at[:3, 3] - T[:3, 3]) < NEAR[0] and turn < NEAR[1] else T
+
+
 def outlines(t, eye, above: bool) -> dict:
     """{(place, level): the points (n, 3) whose outline is looked at}."""
     out = {}
@@ -135,13 +150,14 @@ def read(picture, scene: str, config: dict, arm: int, kind: str, detail: dict | 
     from edwin_game.board import stand_in
     from edwin_sim.armview import to_pixels
 
+    t = stand_in(scene, config)
+    T, fov = camera(t, scene, arm, kind)
     if isinstance(picture, str):
         from PIL import Image
 
+        T = _where_it_was(picture, T)
         with Image.open(picture) as im:
             picture = np.asarray(im.convert("RGB"))
-    t = stand_in(scene, config)
-    T, fov = camera(t, scene, arm, kind)
     colours = sorted({p.color for p in t.pieces.values() if p.movable})
     got: dict = {}
     for (place, k), pts in outlines(t, T[:3, 3], kind == "world_picture").items():

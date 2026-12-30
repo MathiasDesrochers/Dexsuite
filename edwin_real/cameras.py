@@ -635,7 +635,7 @@ class Remote:
             rgb = np.asarray(im.convert("RGB"))
         info = json.loads(head["X-Shot"])
         # this PC's clock for when it was asked; the other one's says how long after that the frame began
-        return Shot(rgb, seat, asked, asked + info["began"] - info["asked"], {**info, "at": self.address})
+        return Shot(rgb, seat, asked, asked + (info["began"] - info["asked"]), {**info, "at": self.address})
 
     def state(self) -> dict:
         return json.loads(self._get("/state", 3)[0])["cameras"]

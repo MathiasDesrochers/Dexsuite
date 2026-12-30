@@ -39,31 +39,43 @@ STUCK = (0.002, 0.0014)        # m: or, asked to go down by the first, they end 
 UNDER = 0.085                  # m: how far under the arm's base the table may be, as long as no mark has said it: its plate is that high
 SOFT = 0.3                     # how fast those small steps are (``--speed``)
 TURN, UP = 12.0 * DEG, 30.0 * DEG     # a small step that turns a joint more than this isn't one; the same for lifting the hand
+ROOM = 0.030                   # m over what the guards keep from another arm: the steps around a mark need some
 TIP = np.array([0.0, 0.0, model.TIP_CLOSED])
 
 
 def hand_over(arm, p: Place, xy, height: float, speed: float, what: str) -> np.ndarray:
-    """The closed fingertips ``height`` m over a point of the table, the hand straight down, its long side along x. Returns
-    the joint pose it was asked for."""
+    """The closed fingertips ``height`` m over a point of the table, the hand straight down, its long side along x: turned the way that
+    leaves ``ROOM`` to the other arms, else the way that leaves the most. Returns the joint pose it was asked for."""
     from edwin_real import move
 
     G, _, _ = move._sim()
-    o = arm.guards.others
-    planner = move.planner(p, keep=o.keeps() if o else 0.0)
     s = arm.read()
     if s.grip < 0.95:
         raise Refused("close the gripper first (grip close)")
-    at = np.array([xy[0], xy[1], height + model.TIP_CLOSED])
-    qs = [q for yaw in (0.0, np.pi) for q in planner.solutions(at, G.hand_down(yaw))]
-    qs.sort(key=lambda q: np.abs(q - s.q).max())
-    for q in qs:
-        path, _ = planner.way(s.q, q, G.GRIP_CLOSED)
-        if path is None:
-            continue
-        with move.near_the_table(arm, p, height):
-            arm.follow(Path(np.arange(len(path)) * 1e-3, np.array(path), what, {"no_times": True}), speed, what)
-        return np.asarray(path[-1], float)
-    raise Refused(f"{what}: no way there found from where the arm is; go Home first")
+    at, o = np.array([xy[0], xy[1], height + model.TIP_CLOSED]), arm.guards.others
+    planners = [move.planner_among(arm, p), *([move.planner(p)] if o else [])]        # around the others; else the guards say what's in the way
+    qs = [q for yaw in (0.0, np.pi) for q in planners[0].solutions(at, G.hand_down(yaw))]
+
+    def order(q):
+        short = max(0.0, ROOM - o.spare(q, 1.0)) if o else 0.0
+        return round(short, 3), np.abs(q - s.q).max()
+
+    why = "no way there found from where the arm is; go Home first"
+    for planner in planners:
+        for q in sorted(qs, key=order):
+            path, _ = planner.way(s.q, q, G.GRIP_CLOSED)
+            if path is None:
+                continue
+            path = Path(np.arange(len(path)) * 1e-3, np.array(path), what, {"no_times": True})
+            with move.near_the_table(arm, p, height):
+                try:
+                    arm.prepare(path, speed, s.q, 1.0)
+                except Refused as e:
+                    why = str(e)
+                    continue
+                arm.follow(path, speed, what)
+            return np.asarray(path.q[-1], float)
+    raise Refused(why if why.startswith(what) else f"{what}: {why}")
 
 
 class Touch:
@@ -166,11 +178,14 @@ class Touch:
 
     @contextlib.contextmanager
     def _low(self):
-        """The guards for a step near the paper: they stop it 8 mm under the marks touched so far. What keeps the fingertips from
-        pushing hard is that each step is small, and feels the paper."""
+        """The guards for a step near the paper: they stop the fingertips 8 mm under the marks touched so far: the table may slope a
+        little. What keeps them from pushing hard is that each step is small, and feels the paper."""
         g = self.arm.guards
         old = g.floor, g.margin
-        z = min(t[2] for t in self.tips.values()) - 0.010 if self.tips else -UNDER
+        z = -UNDER
+        if self.tips:
+            wide = model.hand_point(self.q, TIP)[2] - (g.lowest(self.q)[0][0] + g.floor.point[2])         # the guards take the fingers
+            z = min(t[2] for t in self.tips.values()) - 0.010 - max(0.0, wide)                            # half open: they reach lower
         g.floor, g.margin = Floor(np.array([0.0, 0.0, z])), g.min_margin
         try:
             yield
@@ -274,6 +289,7 @@ def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
         except (Refused, BadMarks) as e:
             say(f"NO: {e}")
             if t.at is None:
+                say("the hand is up: type the number of a mark to go there, or Q")
                 continue
         where()
     return None

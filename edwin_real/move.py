@@ -87,29 +87,30 @@ def _planner_class():
         return _CLASS[P.Planner]
 
     @contextlib.contextmanager
-    def keeping(air):
-        was, P.MARGIN["arm"] = P.MARGIN["arm"], air
+    def keeping(**air):
+        was = {k: P.MARGIN[k] for k in air}
+        P.MARGIN.update(air)
         try:
             yield
         finally:
-            P.MARGIN["arm"] = was
+            P.MARGIN.update(was)
 
     class Planner(P.Planner):
-        def __init__(self, airs, *a, **kw):
-            self.airs, self.air = tuple(airs), max(airs)
-            with keeping(self.air):
+        """``airs``: from the other arms of the game. ``apart``: from the ``fixed`` ones (``others.Others.boxes``)."""
+
+        def __init__(self, airs, apart, *a, **kw):
+            from edwin_real.guards import Floor, Guards
+
+            self.airs, self.air, self.apart = tuple(airs), max(airs), max(apart, P.MARGIN["fixed"])
+            with keeping(arm=self.air, fixed=self.apart):
                 super().__init__(*a, **kw)
+            self._low = Guards(camera=True, floor=Floor(np.array([0.0, 0.0, -self.base_pos[2]]))).lowest
 
-        def _build(self, *a):
-            """The sim gives the arm's parts their margin in the finished model, but MuJoCo first sorts whole bodies, with a margin of
-            their own that stays 0: two parts whose boxes are apart are never compared, so another arm 10 mm away can go unseen."""
-            super()._build(*a)
-            np.maximum.at(self.m.body_margin, self.m.geom_bodyid, self.m.geom_margin)
-            self.always |= self._always()
-
-        def hits(self, *a, **kw):
-            with keeping(self.air):
-                return super().hits(*a, **kw)
+        def hits(self, q, g, *a, **kw):
+            with keeping(arm=self.air, fixed=self.apart):
+                hit = super().hits(q, g, *a, **kw)
+            # the guards take the fingers as wide as they go: in a leaning hand they come 2 cm lower than the ones that hold a cube
+            return hit or (["the hand - the table"] if self._low(q)[0][0] < NEAR + 0.001 else [])
 
         def way(self, q0, q1, g, **kw):
             """``connect``, with as much air as leaves it a way."""
@@ -126,15 +127,23 @@ def _planner_class():
     return Planner
 
 
-def planner(place: Place, others: dict | None = None, home=None, keep: float = 0.0):
+def planner(place: Place, others: dict | None = None, home=None, keep: float = 0.0, beside: tuple = ()):
     """The sim's planner for this arm where it really stands. ``others``: {arm: Place} of the arms that stand by, at
     ``home`` (default: Kinova's Home), where this one goes back too. ``keep``: what the guards keep from them (m): a way nearer
-    than that would only be refused."""
+    than that would only be refused. ``beside``: what else stands there and how far to stay from it (``others.Others.boxes``)."""
     P = _sim()[1]
     bases = {p.arm: (p.pos, p.yaw) for p in [place, *(others or {}).values()]}
     table = P.Solid("box", (1.6, 1.6, 0.03), np.array([0.0, 0.0, -0.015]))
     airs = [a for a in AIR if a > keep + 0.002] or [keep + 0.003]
-    return _planner_class()(airs, place.arm, bases, model.HOME if home is None else home, table)
+    solids, apart = beside or ({}, 0.0)
+    return _planner_class()(airs, apart + 0.002, place.arm, bases, model.HOME if home is None else home, table, solids)
+
+
+def planner_among(arm, place: Place, known: dict | None = None, home=None):
+    """The planner for this connected arm among those its guards know of. ``known``: {arm: Place} of the ones that wait at ``home``;
+    any other is gone around where it is now."""
+    o, known = arm.guards.others, known or {}
+    return planner(place, known, home, o.keeps(known) if o else 0.0, o.boxes(place, known) if o else ())
 
 
 def solid(b: Block, height: float = 0.0, spots: dict | None = None):
@@ -214,7 +223,8 @@ class RealTable:
         """``links``: {arm: driver.Arm}; ``places_``: {arm: place.Place}; ``blocks``: {piece: Block}; ``spots``: the
         board's places, {name: (x, y)} (default: the shape board's)."""
         self.links, self.places, self.blocks, self.say, self.spots = links, places_, dict(blocks), say, spots
-        self.home = table_home() if len(links) > 1 else model.HOME
+        among = len(links) > 1 or any(x.guards.others for x in links.values())
+        self.home = table_home() if among else model.HOME             # one arm among others waits as they do
         self._planners: dict = {}
         self._one = threading.Lock()
 
@@ -234,8 +244,7 @@ class RealTable:
 
     def planner(self, arm: int):
         if arm not in self._planners:
-            o = self.links[arm].guards.others
-            self._planners[arm] = planner(self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home, o.keeps() if o else 0.0)
+            self._planners[arm] = planner_among(self.links[arm], self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home)
         return self._planners[arm]
 
     def do_move(self, arm: int, piece: str, to: str, height: float = 0.0, with_block: bool = True, speed: float = 1.0,

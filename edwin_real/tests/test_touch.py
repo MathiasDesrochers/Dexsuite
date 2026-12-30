@@ -80,12 +80,19 @@ def weight(s, seed=0):
     return f
 
 
-def session(seat, tmp_path, off=(), up=0.035):
+def tilted(s, true, slope, q):
+    was, will = (true.to_table(M.hand_point(np.radians(x), touch.TIP)) for x in (s.q, q))
+    return s.q if will[2] < min(was[2], -slope * (will[0] + 0.11)) else q
+
+
+def session(seat, tmp_path, off=(), up=0.035, slope=0.0):
     n = P.nominal(seat)
     true = P.Place(seat, n.pos + [0.018, -0.012, up], n.yaw + 3 * DEG)            # its base isn't quite where somebody said
     with StandIn(q=move.table_home(), rate=10) as s:
         s.grip, s._grip_to, s.table = 1.0, 1.0, -true.pos[2]
         s.sag = weight(s)
+        if slope:                                                                 # the table goes down along the sheet, mm a m
+            s._held_up = lambda q, f=s._held_up: tilted(s, true, slope, q)
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
             t, said = touch.Touch(arm, n, speed=4.0), []
             who = Somebody(t, s, true, off)
@@ -101,6 +108,13 @@ def test_four_marks(seat, tmp_path):
     assert P.Place.load(str(tmp_path / "place.json")).measured
     moves = [sum(k[0] in touch.WAYS for k in m) for m in split(who.pressed)]
     assert len(moves) == 4 and max(moves[2:]) <= 3, f"it doesn't get closer by itself: {moves}"
+
+
+def test_a_table_that_slopes(tmp_path):
+    """Its far marks 4 mm lower than its first one (about 1 degree): it still gets down to them."""
+    p, true, who, said = session(1, tmp_path, slope=0.018)
+    assert not any("NO" in x for x in said) and 0.6 * DEG < p.lean < 1.5 * DEG
+    assert np.linalg.norm((p.pos - true.pos)[:2]) < 0.002
 
 
 def split(keys):
