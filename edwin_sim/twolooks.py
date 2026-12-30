@@ -59,7 +59,7 @@ def table(scene, waiting):
     try:
         L.corner_slots = lambda *a, **k: slots
         L.ARM_DIRS[4] = L.ARM_DIRS[SHARED]     # a disc's flat side turns to the arm that takes it
-        L.C4["supply_slots"] = {k: v for k, v in order.items() if k in "13"}
+        L.C4["supply_slots"] = {}              # filled in the order given
         t = PaperTable(scene)
     finally:
         L.corner_slots, L.ARM_DIRS[4], L.C4["supply_slots"] = today, dirs, order
