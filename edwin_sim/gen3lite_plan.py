@@ -165,6 +165,9 @@ class Planner:
         big = max(MARGIN.values())
         for gi, w in self.what.items():
             m.geom_margin[gi] = big if w in ("me", "held") else 0.0
+        # MuJoCo sorts out whole bodies by their own margin first, worked out at compile time: without this a link that is
+        # near something but doesn't touch it can be missed (S16)
+        np.maximum.at(m.body_margin, m.geom_bodyid, m.geom_margin)
         self.gid = {m.geom(gi).name: gi for gi in range(m.ngeom) if m.geom(gi).name}
         self.hold(None)
         self.always = self._always() | {("left_finger_dist_link", "right_finger_dist_link")}      # closed, they meet
