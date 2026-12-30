@@ -58,8 +58,10 @@ class Traj:
 
 
 class Planner:
-    def __init__(self, arm_id: int, bases: dict, home, table: Solid, fixed: dict | None = None):
-        """``bases``: {arm: (pos, yaw)}; ``home``: the joint pose the other arms wait in; ``fixed``: {name: Solid}."""
+    def __init__(self, arm_id: int, bases: dict, home, table: Solid, fixed: dict | None = None, lean: float = 0.0):
+        """``bases``: {arm: (pos, yaw)}; ``home``: the joint pose the other arms wait in; ``fixed``: {name: Solid}; ``lean``: how
+        far the hand leans outward to take a piece and to put it down (rad): from a base far from the board, straight down
+        doesn't reach (``hand``)."""
         import mujoco
 
         self.mj = mujoco
@@ -67,6 +69,9 @@ class Planner:
         self.base_pos = np.asarray(bases[arm_id][0], float)
         self.base_R = G.rotz(bases[arm_id][1])
         self.base_yaw = float(bases[arm_id][1])
+        self.lean = float(lean)
+        # outward: along the board's axis (the world's) that goes from this base over the board's middle
+        self.out = round(math.atan2(-self.base_pos[1], -self.base_pos[0]) / (math.pi / 2)) * math.pi / 2
         self.home = np.asarray(home, float)
         self.ik_ = G.IK()
         self.lo, self.hi = self.ik_.lo + 0.02, self.ik_.hi - 0.02
@@ -276,6 +281,14 @@ class Planner:
         q, pe, re = self.ik_.solve(self.base_R.T @ (np.asarray(pos, float) - self.base_pos), self.base_R.T @ R, seed)
         return q if pe < tol[0] and re < tol[1] else None
 
+    def hand(self, yaw: float) -> np.ndarray:
+        """The hand's turn to take a piece or put it down, its camera's side toward ``yaw``."""
+        return G.hand_down(yaw) if not self.lean else G.hand_leaning(yaw, self.lean, self.out)
+
+    def yaws(self, yaws) -> list:
+        """Those of these yaws the hand can have: leaning, only with the fingers opening square to where it leans."""
+        return list(yaws) if not self.lean else [y for y in yaws if abs(abs(math.cos(y - self.out)) - 1.0) < 1e-3]
+
     def seeds(self, pos, R):
         """Starts for a pose anywhere: the arm turned toward it, elbow up, the wrist on either side."""
         v = self.base_R.T @ (np.asarray(pos, float) - self.base_pos)
@@ -298,11 +311,32 @@ class Planner:
     def solutions(self, pos, R):
         """Every different joint pose found for world (pos, R) from ``seeds``."""
         out = []
-        for s in self.seeds(pos, R):
+        for s in self.seeds(pos, R) if R[2, 2] < -0.9999 else self._leaning_seeds(np.asarray(pos, float), R):
             q = self.solve(pos, R, s)
             if q is not None and not any(np.max(np.abs(q - o)) < 0.05 for o in out):
                 out.append(q)
         return out
+
+    def _leaning_seeds(self, pos, R, steps=6):
+        """The same for a hand that leans: straight down first, nearer to the base if it must be, then little by little there."""
+        z = R[:, 2]
+        v = np.cross(z, [0.0, 0.0, -1.0])
+        a = math.atan2(float(np.linalg.norm(v)), float(-z[2]))
+        ax = v / np.linalg.norm(v)
+        R0 = _rot(ax, a) @ R
+        d = pos[:2] - self.base_pos[:2]
+        r = float(np.linalg.norm(d))
+        p0 = np.r_[self.base_pos[:2] + d * float(np.clip(r, 0.20, 0.42)) / r, pos[2]]
+        for s in self.seeds(p0, R0):
+            q = self.solve(p0, R0, s)
+            for k in range(1, steps + 1) if q is not None else ():
+                f = k / steps
+                q, pe, _ = self.ik_.solve(self.base_R.T @ (p0 + (pos - p0) * f - self.base_pos), self.base_R.T @ _rot(ax, a * (1 - f)) @ R, q, iters=40)
+                if pe > 0.05:
+                    q = None
+                    break
+            if q is not None:
+                yield q
 
     # ------------------------------------------------------------------ paths: lists of joint poses, the start included
     def joint(self, q0, q1, g, skip=()):

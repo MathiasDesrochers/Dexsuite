@@ -71,7 +71,7 @@ class Table:
         if self.three:
             if self.robot != "gen3_lite":
                 raise ValueError(f"arms: 3 is for the gen3_lite, not the {self.robot}")
-            self.L = three_arms.Layout(self.L, name)
+            self.L = three_arms.Layout(self.L, name, three_arms.table_of(config))
         self.players = list(three_arms.PLAYERS) if self.three else list(self.L.ARM_DIRS)
         self.arm_camera = so101_camera.on(config)    # the SO-101's gripper carries its D435i
         self.solids: dict = {}           # name -> the scene's fixed parts, for the Gen3 lite's planner
@@ -186,6 +186,8 @@ class Table:
         self.world.step(settle)
 
     def _load_reach(self):
+        if self.three and three_arms.table_of(self.config):       # the arms stand elsewhere: the layout says what they reach
+            return
         path = so101_camera.reach_path(self.name) if self.arm_camera else reach_path(self.robot, self.name)
         if os.path.exists(path):
             d = json.load(open(path))

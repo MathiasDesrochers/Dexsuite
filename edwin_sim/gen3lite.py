@@ -137,6 +137,20 @@ def hand_down(yaw: float) -> np.ndarray:
     return np.column_stack([x, np.cross(z, x), z])
 
 
+def hand_leaning(yaw: float, lean: float, out: float) -> np.ndarray:
+    """``hand_down(yaw)`` leaning by ``lean`` about the line through the two finger pads, so that the fingertips point toward
+    ``out`` (a yaw in the world) as well as down. The pads stay flat on a cube only if the fingers open square to ``out``:
+    ``yaw`` must be ``out`` or half a turn from it."""
+    s = math.cos(yaw - out)
+    if abs(abs(s) - 1.0) > 1e-3:
+        raise ValueError("a hand leans about the line through its fingers: its camera's side must be toward or away from where it leans")
+    s = math.copysign(1.0, s)
+    u, up = np.array([math.cos(out), math.sin(out), 0.0]), np.array([0.0, 0.0, 1.0])
+    z = math.sin(lean) * u - math.cos(lean) * up
+    x = s * (math.cos(lean) * u + math.sin(lean) * up)
+    return np.column_stack([x, np.cross(z, x), z])
+
+
 def rotvec(R) -> np.ndarray:
     import mujoco
 
@@ -192,6 +206,28 @@ class Grip:
                     gap[i, k] = lf[0] - r[1]
                     outer[i, k] = lf[1]
         return gap, tip, outer
+
+    @classmethod
+    @functools.lru_cache(maxsize=8)
+    def low(cls, lean: float, upto: float = 0.6) -> float:
+        """How far below the hand's frame the fingers reach when the hand leans by ``lean`` about the line through its pads, the
+        driven joint anywhere from closed to ``upto`` (a held cube, and the same fingers opened to let it go)."""
+        import mujoco
+
+        m = mujoco.MjModel.from_xml_path(model_source())
+        d = mujoco.MjData(m)
+        hand, out = m.body(HAND).id, 0.0
+        gs = [g for g in range(m.ngeom) if m.geom_contype[g] and "finger" in m.body(m.geom_bodyid[g]).name]
+        for a in np.linspace(0.0, upto, 13):
+            for n, v in zip(FINGERS, (a, -a, tip_angle(a), tip_angle(a))):
+                d.qpos[m.joint(n).qposadr[0]] = v
+            mujoco.mj_kinematics(m, d)
+            for g in gs:
+                k = m.geom_dataid[g]
+                v = m.mesh_vert[m.mesh_vertadr[k]:m.mesh_vertadr[k] + m.mesh_vertnum[k]]
+                p = (d.geom_xpos[g] + v @ d.geom_xmat[g].reshape(3, 3).T - d.xpos[hand]) @ d.xmat[hand].reshape(3, 3)
+                out = max(out, float((p[:, 2] * math.cos(lean) + np.abs(p[:, 0]) * math.sin(lean)).max()))
+        return out
 
     @classmethod
     def tip_z(cls, g: float) -> float:

@@ -74,7 +74,8 @@ class Game:
         s = self.settings
         return {**({"robot": s["robot"]} if s.get("robot") else {}),
                 **({"arm_camera": bool(s["arm_camera"])} if s.get("arm_camera") is not None else {}),
-                **({"arms": 3, **({"pieces": "team"} if s.get("pieces") == "team" else {})} if players.shared(s) else {})}
+                **({"arms": 3, **({"table": s["table"]} if s.get("table") else {}), **({"pieces": "team"} if s.get("pieces") == "team" else {})}
+                   if players.shared(s) else {})}
 
     def arm_of(self, player: int) -> int:
         """The arm that plays for this player (``arm`` everywhere else in a game is the player)."""

@@ -127,23 +127,24 @@ def _planner_class():
     return Planner
 
 
-def planner(place: Place, others: dict | None = None, home=None, keep: float = 0.0, beside: tuple = ()):
+def planner(place: Place, others: dict | None = None, home=None, keep: float = 0.0, beside: tuple = (), lean: float = 0.0):
     """The sim's planner for this arm where it really stands. ``others``: {arm: Place} of the arms that stand by, at
     ``home`` (default: Kinova's Home), where this one goes back too. ``keep``: what the guards keep from them (m): a way nearer
-    than that would only be refused. ``beside``: what else stands there and how far to stay from it (``others.Others.boxes``)."""
+    than that would only be refused. ``beside``: what else stands there and how far to stay from it (``others.Others.boxes``).
+    ``lean``: how far the hand leans outward to take a cube and put it down (rad), ``tables.lean``."""
     P = _sim()[1]
     bases = {p.arm: (p.pos, p.yaw) for p in [place, *(others or {}).values()]}
     table = P.Solid("box", (1.6, 1.6, 0.03), np.array([0.0, 0.0, -0.015]))
     airs = [a for a in AIR if a > keep + 0.002] or [keep + 0.003]
     solids, apart = beside or ({}, 0.0)
-    return _planner_class()(airs, apart + 0.002, place.arm, bases, model.HOME if home is None else home, table, solids)
+    return _planner_class()(airs, apart + 0.002, place.arm, bases, model.HOME if home is None else home, table, solids, lean)
 
 
-def planner_among(arm, place: Place, known: dict | None = None, home=None):
+def planner_among(arm, place: Place, known: dict | None = None, home=None, lean: float = 0.0):
     """The planner for this connected arm among those its guards know of. ``known``: {arm: Place} of the ones that wait at ``home``;
     any other is gone around where it is now."""
     o, known = arm.guards.others, known or {}
-    return planner(place, known, home, o.keeps(known) if o else 0.0, o.boxes(place, known) if o else ())
+    return planner(place, known, home, o.keeps(known) if o else 0.0, o.boxes(place, known) if o else (), lean)
 
 
 def solid(b: Block, height: float = 0.0, spots: dict | None = None):
@@ -165,11 +166,14 @@ def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0, spo
     if taken:
         raise NoPlan(f"{to} is taken by {taken[0]}")
     b = blocks[pid]
-    g = M.cube_grasp(b.side, 0.0)
-    tip = g.up + b.side / 2 - M.TIP_GAP
-    z = (max(tip + TIP_GAP - b.side, 0.120), tip - 0.004)
-    g = replace(g, up=tip + TIP_GAP - b.side / 2, g_open=G.Grip.angle_for(b.side + 2 * SIDE_GAP, *z),
-                g_hold=G.Grip.angle_for(b.side, *z))
+    if pl.lean:
+        g = M.cube_grasp(b.side, 0.0, lean=pl.lean, tip_gap=TIP_GAP, side_gap=SIDE_GAP)
+    else:
+        g = M.cube_grasp(b.side, 0.0)
+        tip = g.up + b.side / 2 - M.TIP_GAP
+        z = (max(tip + TIP_GAP - b.side, 0.120), tip - 0.004)
+        g = replace(g, up=tip + TIP_GAP - b.side / 2, g_open=G.Grip.angle_for(b.side + 2 * SIDE_GAP, *z),
+                    g_hold=G.Grip.angle_for(b.side, *z))
     others = {k: solid(x, height, where) for k, x in blocks.items() if k != pid}
     goal = np.array([*where[to], height + b.side / 2 + M.DROP])
     yaws = [k * math.pi / 2 for k in range(-1, 3)]
@@ -219,10 +223,10 @@ class RealTable:
     """One arm, or several on one table: then only one moves at a time, and before each move every other one is read: it
     must be home, still, its fingers closed and without a fault."""
 
-    def __init__(self, links: dict, places_: dict, blocks: dict, say=print, spots: dict | None = None):
+    def __init__(self, links: dict, places_: dict, blocks: dict, say=print, spots: dict | None = None, lean: float = 0.0):
         """``links``: {arm: driver.Arm}; ``places_``: {arm: place.Place}; ``blocks``: {piece: Block}; ``spots``: the
-        board's places, {name: (x, y)} (default: the shape board's)."""
-        self.links, self.places, self.blocks, self.say, self.spots = links, places_, dict(blocks), say, spots
+        board's places, {name: (x, y)} (default: the shape board's); ``lean``: the hands', for every cube (rad)."""
+        self.links, self.places, self.blocks, self.say, self.spots, self.lean = links, places_, dict(blocks), say, spots, lean
         among = len(links) > 1 or any(x.guards.others for x in links.values())
         self.home = table_home() if among else model.HOME             # one arm among others waits as they do
         self._planners: dict = {}
@@ -244,7 +248,8 @@ class RealTable:
 
     def planner(self, arm: int):
         if arm not in self._planners:
-            self._planners[arm] = planner_among(self.links[arm], self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home)
+            self._planners[arm] = planner_among(self.links[arm], self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home,
+                                                 self.lean)
         return self._planners[arm]
 
     def do_move(self, arm: int, piece: str, to: str, height: float = 0.0, with_block: bool = True, speed: float = 1.0,

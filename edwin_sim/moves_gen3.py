@@ -48,8 +48,18 @@ class Plan:
         return self.to_piece.duration + self.carry.duration + self.back.duration
 
 
-def cube_grasp(side: float, yaw: float, height: float | None = None) -> Grasp:
+def cube_grasp(side: float, yaw: float, height: float | None = None, lean: float = 0.0, tip_gap: float | None = None,
+               side_gap: float | None = None) -> Grasp:
+    """``lean``: the hand leans that much (``gen3lite.hand_leaning``): ``up`` is then along the hand, and the lowest edge of the
+    fingers stops ``tip_gap`` over the table."""
     h = side if height is None else height
+    if lean:
+        gap, wide = TIP_GAP if tip_gap is None else tip_gap, SIDE_GAP if side_gap is None else side_gap
+        up = (G.Grip.low(round(lean, 6)) + gap - h / 2) / math.cos(lean)
+        half = h / 2 / math.cos(lean) - side / 2 * math.tan(lean)               # the pads' part that faces the piece all across
+        z = (max(up - half, 0.120), min(up + half, max(G.Grip.tip_z(g) for g in np.linspace(0.0, 0.6, 13)) - 0.004))
+        return Grasp([G.wrap(yaw + k * math.pi / 2) for k in range(4)], up, G.Grip.angle_for(side + 2 * wide, *z),
+                     G.Grip.angle_for(side, *z))
     tip = max(G.Grip.tip_z(g) for g in np.linspace(0.0, 0.6, 13))
     up = tip + TIP_GAP - h / 2                        # hand's frame above the piece's middle
     z = (max(tip + TIP_GAP - h, 0.120), tip - 0.004)  # the heights of the hand's frame where the pads face the piece
@@ -105,13 +115,16 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
     the fixed parts the piece leans on now (a disc's two blocks): it may touch those as it leaves.
     Returns (Plan or None, why)."""
     home = pl.home if q_start is None else np.asarray(q_start, float)
+    lean = getattr(pl, "lean", 0.0)
     up = np.array([0.0, 0.0, grasp.up])
+    if lean:                                          # the piece's middle on the hand's own axis
+        up = -pl.hand(pl.out)[:, 2] * grasp.up
     p_pick, p_place = np.asarray(piece.pos, float) + up, np.asarray(target, float) + up
 
     def ends(p, yaws, lift):
         out = []
-        for y in yaws:
-            R = G.hand_down(y)
+        for y in pl.yaws(yaws) if lean else yaws:
+            R = pl.hand(y) if lean else G.hand_down(y)
             for q in pl.solutions(p + [0, 0, lift], R):
                 out.append((y, R, q))
         return out
@@ -122,7 +135,9 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
     if not places:
         return None, "the place is out of reach"
     pairs = sorted(((_time(home, a[2]) + _time(a[2], b[2]) + _time(b[2], pl.home), i, j)
-                    for i, a in enumerate(picks) for j, b in enumerate(places)), key=lambda x: x[0])
+                    for i, a in enumerate(picks) for j, b in enumerate(places)
+                    if not lean or math.cos(a[0] - b[0]) > 0.999), key=lambda x: x[0])      # turned half around, a leaning hand
+    #                                                                     would put the piece down on its edge
     downs, lands, first = {}, {}, ""
     here = {pid: piece, **others}
 
