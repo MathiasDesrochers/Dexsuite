@@ -131,6 +131,8 @@ class Eyes(threading.Thread):
         at = tuple((k, b.at) for k, b in t.blocks.items())
         for seat in CODES:
             if seat == "table":
+                if not getattr(self.m, "has_wide", True):
+                    continue
                 key = at
             elif seat in self.m.pretend:
                 q = np.round(self.m.pretend[seat].q, 1)

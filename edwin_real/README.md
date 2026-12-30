@@ -94,7 +94,8 @@ tictactoe`, then `pose tictactoe --cable-ok`. `--film` films the game; `--camera
 python -m edwin_game.run --config edwin_game/configs/three_tictactoe_seer.yaml --games 1 --backend real
 ```
 Players 2 and 4 share the table's arm 2: it turns to its right for one's picture, to its left for the other's
-(`edwin_sim/three_arms.json`). The game needs these three arms and their cameras plus the wide one, no more.
+(`edwin_sim/three_arms.json`). The game needs these three arms and their cameras plus the wide one, no more. With no camera
+at the seat `table` it plays without the wide one, whose picture is only for people.
 - **Which real arm is which: `seats`,** in the config's `settings` or `--seats 4,2,3` (the default): the table's arm 1 is real arm 4, its
   shared arm 2 real arm 2, its arm 3 real arm 3. The shared arm stands on the left of the table's arm 1. If it stands on its right, it's
   `--seats 3,2,4`.

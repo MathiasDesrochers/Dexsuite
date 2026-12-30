@@ -70,7 +70,7 @@ def a_whole_game(lab, line, n, corner):
     return turns, folder
 
 
-def marked(lab):
+def marked(lab, wide=True):
     """Every arm's marks done, at the waiting pose, its camera's cable watched: where the afternoon is after its first half."""
     for n in THREE:
         p = lab.true[n]
@@ -81,7 +81,7 @@ def marked(lab):
         for b in ("tictactoe", "tictactoe4"):
             for side in ("right", "left") if n == 2 else (None,):
                 look.note_cable(f"N{n}", look.board(b, side), "free")
-    for c, n in (("CAM-X", 4), ("CAM-Y", 2), ("CAM-Z", 3), ("CAM-W", "table")):
+    for c, n in (("CAM-X", 4), ("CAM-Y", 2), ("CAM-Z", 3), *([("CAM-W", "table")] if wide else [])):
         seats.give("camera", c, n)
 
 
@@ -138,11 +138,11 @@ def test_the_afternoon_as_typed(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize("n, corner", [(3, False), (4, True)])          # the 3x3 with arm 1 at its corner: the test above
 def test_a_whole_game_from_the_pictures(tmp_path, monkeypatch, capsys, n, corner):
     with Lab(tmp_path, monkeypatch, TOP if corner else {k: v for k, v in TOP.items() if k != "1"}) as lab:
-        marked(lab)
+        marked(lab, wide=corner)                              # the one without arm 1 has no wide camera either
         name = "tictactoe" if n == 3 else "tictactoe4"
         turns, folder = a_whole_game(lab, f"--config edwin_game/configs/three_{name}_seer.yaml --games 1 --real-arms --go", n, corner)
         assert all(a["engine"] == "ok" for u in turns for a in u["attempts"]), "a player read another board"
-        assert {u["picture"]["camera"] for u in turns} == set(THREE) and lab.opened == [(2, 3, 4, "table")]
+        assert {u["picture"]["camera"] for u in turns} == set(THREE) and lab.opened == [(2, 3, 4, "table") if corner else (2, 3, 4)]
         said = capsys.readouterr()
         print(said.out)
         if not corner:

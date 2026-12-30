@@ -50,16 +50,25 @@ def opener(real: bool, go: bool, out_dir: str, cameras: str = "", film: bool = F
     kept: dict = {}
 
     def table(game, album=None):
-        need = (*sorted(_seats(game).values()), "table")
+        need = (*sorted(_seats(game).values()), "table") if _wide(game, real) else tuple(sorted(_seats(game).values()))
         if (album or cameras or film) and kept.get("need") != need:
             if "cams" in kept:
                 kept["cams"].close()
             kept.update(cams=open_cameras(not real, cameras, need), need=need)
             if film:
                 kept["cams"].film(os.path.join(out_dir, "film"))
-        return RealMirror(game, real, out_dir, album, kept.get("cams"), speed)
+        return RealMirror(game, real, out_dir, album, kept.get("cams"), speed, wide="table" in need)
 
     return table
+
+
+def _wide(game, real: bool) -> bool:
+    """Whether this table has a wide camera. Three real arms may play without one (no camera has the seat "table"): it films
+    for people. Not if the players decide from its picture."""
+    from edwin_real import seats
+
+    return not (real and tables.three(game.settings) and seats.serial_at("camera", seats.TABLE) is None
+                and getattr(game, "view_kind", "") != "world_picture")
 
 
 def _seats(game) -> dict:
@@ -101,14 +110,15 @@ def _marked(p: Place) -> Place:
 class RealMirror:
     """The same face as ``edwin_game.sim.SimMirror``."""
 
-    def __init__(self, game, real: bool, out_dir: str, album=None, cams=None, speed: float = 1.0):
+    def __init__(self, game, real: bool, out_dir: str, album=None, cams=None, speed: float = 1.0, wide: bool = True):
         """``album``: ``edwin_game.pictures.Album``, if the agents decide from pictures. ``cams``: the table's cameras; then
-        every arm has its camera on its hand, for the guards too."""
+        every arm has its camera on its hand, for the guards too. ``wide``: the wide camera is one of them."""
         t = game.board0.t
         odd = sorted({p.kind for p in t.pieces.values() if p.movable} - {"cube"})
         if odd:
             raise SystemExit(f"the real arms only take cubes so far, not a {odd[0]} ({game.scene})")
         self.game, self.album, self.cams, self.eyes, self.speed = game, album, cams, None, float(speed)
+        self.has_wide = wide
         self.three, self.seats = tables.three(game.settings), _seats(game)
         self.arms = tuple(sorted(self.seats.values()))       # the real arms of this table, by their own numbers
         self.wide = os.path.join(out_dir, "wide", *str(getattr(game, "tag", "game")).split("/"))
@@ -229,6 +239,8 @@ class RealMirror:
         """The wide camera's picture, for people and the log. If it can't be taken the game goes on: it says so."""
         from PIL import Image
 
+        if not self.has_wide:
+            return "none: this table has no wide camera"
         try:
             shot = self.cams.take("table")
         except CameraError as e:

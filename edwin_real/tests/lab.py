@@ -123,7 +123,7 @@ class Lab:
             if m.cams is not None and not m.pretend:
                 from edwin_real.pretendcam import Eyes
 
-                m.eyes = Eyes(SimpleNamespace(table=m.table, game=m.game, pretend=self.arms), m.cams)
+                m.eyes = Eyes(SimpleNamespace(table=m.table, game=m.game, pretend=self.arms, has_wide=m.has_wide), m.cams)
                 m.eyes.once()
                 m.eyes.start()
 
