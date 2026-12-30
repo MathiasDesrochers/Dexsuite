@@ -68,11 +68,9 @@ class Page:
         """One connection of the browser's."""
         aw = None
         try:
-            first = await r.readuntil(b"\r\n")
-            if first.startswith(b"GET / "):                                    # the bare address: the page around it
-                while (await r.readuntil(b"\r\n")) != b"\r\n":
-                    pass
-                w.write(self.frame())
+            first = await r.readuntil(b"\r\n\r\n")
+            if first.startswith(b"GET / ") and b"\nupgrade:" not in first.lower():       # the bare address: the page around
+                w.write(self.frame())                                                 # it. (The arm's websocket is there too)
                 await w.drain()
                 return
             try:

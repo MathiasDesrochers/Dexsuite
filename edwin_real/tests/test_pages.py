@@ -113,7 +113,7 @@ def test_a_websocket_goes_both_ways_until_the_browser_leaves(two):
 
     async def what():
         r, w = await asyncio.open_connection("127.0.0.1", 18004)
-        w.write(b"GET /websocket HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\r\n")
+        w.write(b"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\r\n")
         out = [await r.readuntil(b"\r\n\r\n")]
         for x in (b"one", b"two"):
             w.write(x)

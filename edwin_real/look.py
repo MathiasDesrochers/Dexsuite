@@ -131,7 +131,8 @@ def stands_still(link) -> dict:
         if time.monotonic() > end:
             raise Refused("the arm doesn't stand still at its look pose")
         time.sleep(0.05)
-    return {"stopped": round(time.time(), 3)}               # to the ms, as the pictures' own times
+    return {"stopped": int(1000 * time.time()) / 1000}      # to the ms, never later than it was: a picture that began right
+                                                            # after the stop would else look older than it
 
 
 def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:

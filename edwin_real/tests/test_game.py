@@ -189,6 +189,20 @@ def test_a_picture_from_before_the_stop_is_refused(mirror, tmp_path):
         mirror.picture(mirror.game, 1, "own_picture")
 
 
+def test_the_stop_is_never_noted_later_than_it_was(monkeypatch):
+    """Rounded up, it made a good picture look older than the stop, and stopped a game (29 Dec)."""
+    from edwin_real import look
+
+    class Still:
+        def read(self):
+            return type("S", (), {"still": True})
+
+    monkeypatch.setattr(look.time, "sleep", lambda s: None)
+    for t in (1798596791.0006, 1798596791.0009, 1798596791.5):
+        monkeypatch.setattr(look.time, "time", lambda t=t: t)
+        assert t - 0.0011 < look.stands_still(Still())["stopped"] <= t
+
+
 def test_a_real_arm_looks_only_where_its_cable_was_watched(tmp_path, monkeypatch):
     from edwin_real import look
 
