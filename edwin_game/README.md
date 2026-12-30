@@ -210,7 +210,7 @@ waiting places) are in `edwin_sim/three_arms.json`. Without the setting nothing 
   that the two tables can be played with the same words. A prompt then says "You are one of four players around a table";
   the others are 'your teammate' and 'an opponent', never a side of the table. No prompt says that two players share an arm.
 - **Own view:** players 2 and 4 are told the table from the side their picture is taken from: 2 as player 1 is, 4 as player 3.
-- **What a picture can't hide:** there are three arms in it.
+- **What words can't hide:** the shared picture from straight above shows three arms.
 - `configs/three_<board>_scripted.yaml` (text), `three_<board>_seer.yaml` (pictures, free), `three_tictactoe_haiku.yaml` (PAID).
 
 ## A fair test
