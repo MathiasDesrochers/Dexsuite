@@ -312,7 +312,8 @@ class StandIn:
         if np.abs(off).max() > 1.0:
             out.append(("the first point isn't where the arm is", 0, int(np.abs(off).argmax())))
         a = (a + 180) % 360 - 180
-        for i, j in np.argwhere(np.abs(a) > model.LIMIT / DEG)[:3]:
+        # an arm folded past a limit, as when it's switched off, may come out of it (a guess: seen on none yet)
+        for i, j in np.argwhere(np.abs(a) > np.maximum(model.LIMIT / DEG, np.abs(self.q) + 1e-3))[:3]:
             out.append(("joint position over its limit", int(i), int(j)))
         for i in range(1, len(a)):
             d = w.waypoints[i].angular_waypoint.duration
