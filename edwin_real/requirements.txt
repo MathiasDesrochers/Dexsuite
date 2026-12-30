@@ -15,3 +15,5 @@ scipy
 mujoco==3.3.7
 pytest
 pyyaml
+pillow
+av>=13,<20
