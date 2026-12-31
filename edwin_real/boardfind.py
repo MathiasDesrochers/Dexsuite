@@ -372,7 +372,7 @@ def shifted(rgb, lines, first: Found, corners, limit: float = 4.0) -> float:
     enough = there.sum() + gone.sum() >= SEEN
     quiet = enough and gone.sum() < GONE * (there.sum() + gone.sum())
     # and by how much: the place that fits best now
-    far = None
+    far, met = None, 0
     for reach in (14, 40, 90):
         got = _fit(g, first.T, f, size, pts, across, [max(3, x * k) for x in (reach, reach / 2, 9, 5, 3, 3)], lens, True)
         if got is not None:
@@ -382,7 +382,9 @@ def shifted(rgb, lines, first: Found, corners, limit: float = 4.0) -> float:
                 now = Found(T, first.fov, (0, 0), 0, 0, size, tuple(lens))
                 far = moved(first, now, corners)
                 break
-    if quiet and (far is None or there.sum() < 2.5 * SEEN):       # too little of the board shows to say more than: the lines are where they were
+    # Too little of the board shows to say more than: the lines are where they were. Not if more of them are met somewhere else: a board that
+    # slides along half of its lines leaves those where they were.
+    if quiet and (far is None or (there.sum() < 2.5 * SEEN and met <= there.sum() + 0.2 * SEEN)):
         return min(limit, far if far is not None else 0.0)
     if far is None:
         raise NotFound("the board isn't where it was in the picture, or something stands in front of it")
