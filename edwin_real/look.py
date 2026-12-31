@@ -167,7 +167,7 @@ def collar_way(now, guards, grip: float = 1.0, speed: float = 1.0) -> list:
     why = ""
     for _, _, q in sorted(sides, key=lambda x: x[:2]):
         try:
-            return find(now, q, guards, grip, speed, patience=8.0)
+            return find(now, q, guards, grip, speed, patience=20.0)
         except Refused as e:
             why = why or str(e)
     raise Refused(f"no way to a pose for the camera's collar: {why}")

@@ -118,6 +118,41 @@ def test_a_whole_game(tmp_path, monkeypatch, capsys, n, kind):
         assert {u["arm"] for u in turns} == {1, 2, 3, 4}
 
 
+def test_every_line_as_typed(tmp_path, monkeypatch):
+    """From folded arms to folded arms, in the order of the list for the people at the arms; the holders go on here too."""
+    with Lab(tmp_path, monkeypatch, SQUARE, kind="square") as lab:
+        for c, n in CAMERAS[3:]:
+            seats.give("camera", c, n)
+        order = (4, 2, 3)
+
+        def each(line, arms=order):
+            for n in arms:
+                assert lab.edwin(f"--seat {n} {line}") == 0, (n, line)
+
+        for n in order:
+            each("--go grip close", (n,))
+            each("--go home --table", (n,))
+        each("--go holder")
+        assert lab.edwin("look all") == 0 and lab.edwin("--go match") == 0
+        assert {n: seats.serial_at("camera", n) for n in order} == {4: "CAM-X", 2: "CAM-Y", 3: "CAM-Z"}
+        for n in order:
+            each("--camera --go grip close", (n,))
+            each("--camera --go home --table", (n,))
+        each("--camera --go touch")
+        for n, k in ((4, 1), (2, 1), (3, 3)):
+            each(f"--camera --go hover {k}", (n,))
+            each("--camera --go home --table", (n,))
+        for n, turned in ((2, ""), (3, ""), (4, " --turned right"), (4, " --turned left")):
+            each(f"--camera --go pose tictactoe{turned}", (n,))
+            each(f"--camera pose tictactoe{turned} --cable-ok", (n,))
+        for n in order:
+            for more in (" --height 150 --empty", " --empty", ""):
+                each(f"--camera --go move red1 C3 --from C2{more}", (n,))
+        each("--camera --go grip close")
+        a_whole_game(lab, "--config edwin_game/configs/square_tictactoe_scripted.yaml --conditions shared --games 1 --real-arms --go", 3, True, WHO, None, lab.cube)
+        each("--camera --go retract")
+
+
 def test_the_mats_to_print():
     from edwin_real import mat
 
