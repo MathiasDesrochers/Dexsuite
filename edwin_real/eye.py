@@ -6,7 +6,8 @@ table (``mat.py``) says where the camera is, and the camera is fixed to the hand
 
     python -m edwin_real arm1 tictactoe            # its live picture, the outline the board must fill, and which way to turn what
     python -m edwin_real arm1 tictactoe --fingers open
-    python -m edwin_real arm1 off                  # stop watching: the board is covered, or arm 1 is folded away
+    python -m edwin_real arm1 off                  # stop watching for now: the board is covered
+    python -m edwin_real arm1 folded               # somebody folded it back as it was
 
 **Placing it** (``Placing``): from the board's lines, where the camera is; from that and where arm 1 is bolted, its six joints, the ones
 nearest the plan (``three_arms_square.json``); from those, words. Once the boards and player 4's cubes are in the picture and the arm is near
@@ -212,6 +213,22 @@ def off() -> str:
     os.replace(_file(), _file() + ".off")
     return (f"arm 1 isn't watched any more. The other arms still keep away from where it stood ({was.when}): if somebody moved it, place it again "
             f"before anything moves: ./edwin arm1 {was.scene}")
+
+
+def folded() -> str:
+    """Somebody folded arm 1 back as it was before it stood up: the way back to ``table: square``. Its joints can't be read, so it's their word."""
+    from edwin_real import others, seats
+    from edwin_sim import three_arms
+
+    serial = seats.serial_at("gen3_lite", SEAT)
+    if serial is None:
+        raise Refused("arm 1 has no seat (seats.json), so the other arms couldn't be told where it is")
+    q = next(iter(three_arms.still("square").values()))[2]
+    if kept() is not None:
+        off()
+    others.saw(serial, SimpleNamespace(q=q, grip=1.0), f"{time.strftime('%Y-%m-%d %H:%M')}, folded by hand, on somebody's word")
+    return ("arm 1 is taken as folded again, the way it was: joints " + ", ".join(f"{v:.0f}" for v in np.degrees(q)) + ". It isn't watched, and the other arms keep "
+            "10 cm away from there: if it's folded another way, nothing may move")
 
 
 def modes(seats) -> dict:

@@ -118,7 +118,7 @@ def parser():
     c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
     c.add_argument("--turned", choices=("right", "left"), help="the arm two players share, on a table with three arms: its look to this side")
     c = cmd("arm1", "the arm that only looks, its power off: its live picture, the outline the board must fill, which way to turn what; kept once it fits. "
-                    "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it")
+                    "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it. 'arm1 folded': somebody folded it back as it was")
     c.add_argument("board", help="the board on the table: tictactoe, tictactoe4; or off")
     c.add_argument("--fingers", choices=("closed", "open"), help="how its fingers are (default: as in the table's file)")
     c.add_argument("--once", action="store_true", help="end as soon as it's kept")
@@ -423,8 +423,8 @@ def run(a) -> int:
     if a.what == "arm1":
         from edwin_real import eye
 
-        if a.board == "off":
-            print(eye.off())
+        if a.board in ("off", "folded"):
+            print(eye.off() if a.board == "off" else eye.folded())
             return 0
         return eye.place(a.board, a.fingers, a.pretend, a.port, a.once)
     if a.what == "pages":

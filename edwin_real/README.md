@@ -118,6 +118,7 @@ instead, and arm 1 stays folded.
   board's printed lines, so the arm's six joints. The other arms keep 10 cm away from there. `--fingers open` if its fingers are.
 - **Then arm 1 is watched:** before every move and every look of another arm, in a game or by a command, its camera takes a picture. If the board isn't where
   it was, by 2 or 3 mm, nobody moves until arm 1 is placed again. `./edwin arm1 off` stops that, for when the marks' sheet covers the board.
+- If it doesn't hold: fold it back as it was, `./edwin arm1 folded`, and play with `table: square`.
 - Another board, or arm 1 touched: `./edwin arm1 <board>` again. In `pose <board>`, arm 4 then has one look, without `--turned`.
 - Its camera gives 1920 x 1080 at 6 pictures a second, or the others' 1280 x 720 if it can't. What the player gets is cut around the board.
 

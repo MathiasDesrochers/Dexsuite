@@ -173,6 +173,9 @@ def test_placed_watched_and_let_go(lab, capsys):
     assert lab.edwin("--seat 2 --camera read") == 0 and lab.edwin("--seat 2 --camera --go --alone grip open") in (0, 1)
     assert lab.edwin("arm1 off") == 0 and eye.kept() is None
     assert lab.edwin("--seat 2 --camera --go grip close") == 0
+    assert np.abs(np.radians(seen()["q_deg"]) - k.q).max() < 0.1 * DEG                                    # still kept away from
+    assert lab.edwin("arm1 folded") == 0 and seen()["q_deg"] == [-6.0, 27.0, 158.0, -77.0, -17.0, -98.0] and "somebody's word" in seen()["when"]
+    assert lab.edwin("--seat 4 --camera --go pose tictactoe --turned left") == 0                          # as before it stood up
 
 
 def test_not_without_arm_1(lab):
@@ -219,6 +222,44 @@ def test_it_sinks_during_a_game(lab, monkeypatch, when):
     assert len(lab.let_go) == 3 and x[-1]["status"].startswith("stopped")                                 # three moves, not a fourth
     assert any("has shifted in arm 1's picture" in json.dumps(u, ensure_ascii=False) for u in x if u["type"] == "stopped")
     assert at and all(np.abs(lab.arms[n].q - q).max() < 0.3 for n, q in at[0].items())                    # (deg) nobody has left its place
+
+
+def test_every_line_as_typed(tmp_path, monkeypatch):
+    """The list for the people at the arms: the marks, the looks and the first blocks with arm 1 folded, then arm 1 stands up, whole games, and folded
+    again. ``test_square.py`` types the first part line by line."""
+    with Lab(tmp_path, monkeypatch, SQUARE, kind="square", eye_q=eye.plan() + np.array([1.5, -1.0, 1.0, -2.0, 1.0, 2.0]) * DEG) as lab:
+        there(lab)
+        assert lab.edwin("arm1 folded") == 0
+        order = (4, 2, 3)
+
+        def each(line, arms=order):
+            for n in arms:
+                assert lab.edwin(f"--seat {n} {line}") == 0, (n, line)
+
+        each("--camera --go touch")
+        for n in (2, 3):
+            each("--camera --go pose tictactoe", (n,))
+            each("--camera pose tictactoe --cable-ok", (n,))
+        for n in order:
+            each("--camera --go move red1 C3 --from C2 --empty", (n,))
+            each("--camera --go move red1 C3 --from C2", (n,))
+        each("--camera --go grip close")
+        # arm 1, by hand, its power off
+        assert lab.edwin("look all") == 0 and lab.edwin("seat 1 --camera --which CAM-V") == 0
+        assert lab.edwin("arm1 tictactoe --once --port 0") == 0
+        each("--camera --go pose tictactoe", (4,))
+        each("--camera pose tictactoe --cable-ok", (4,))
+        for kind, more in (("scripted", " --conditions shared"), ("seer", "")):
+            a_whole_game(lab, f"--config edwin_game/configs/square_eye_tictactoe_{kind}.yaml{more} --games 1 --real-arms --go", 3, True, WHO, None, lab.cube)
+        # the 4x4's sheet
+        lab.scene = "tictactoe4"
+        assert lab.edwin("--seat 2 --camera --go home") == 1                                                # another board: arm 1 is placed again
+        assert lab.edwin("arm1 tictactoe4 --once --port 0") == 0
+        for n in order:
+            each("--camera --go pose tictactoe4", (n,))
+            each("--camera pose tictactoe4 --cable-ok", (n,))
+        a_whole_game(lab, "--config edwin_game/configs/square_eye_tictactoe4_seer.yaml --games 1 --real-arms --go", 4, True, WHO, 0.068, lab.cube)
+        each("--camera --go retract")
 
 
 def test_the_seats_without_arm_1():
