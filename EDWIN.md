@@ -8,7 +8,7 @@ the camera on its own arm, gets the rules and the board from its own side of the
 |---|---|
 | [`edwin_game/`](edwin_game/README.md) | the games, what each LLM sees, the LLM calls, the runner, the measures. Also runs without a simulator |
 | `edwin_sim/` | the arms, the table, the scenes and the scripted moves in Genesis, and each arm's own camera |
-| [`edwin_real/`](edwin_real/README.md) | the same `do_move` on real arms: Kinova Gen3 lite, and [SO-101](edwin_real/so101/README.md). Only tried on stand-in arms so far |
+| [`edwin_real/`](edwin_real/README.md) | the same `do_move` on real arms: Kinova Gen3 lite, and [SO-101](edwin_real/so101/README.md). Three real Gen3 lite have made whole moves in the air with it (30 Dec 2026), their cameras on since 31 Dec; no real cube yet. Games and the SO-101 on stand-in arms only |
 
 Everything else is DexSuite's.
 
@@ -23,6 +23,17 @@ Everything else is DexSuite's.
 
 No LLM has played on the Gen3 lite yet: every call was tried with a stand-in, nothing sent.
 
+**Three arms for four players** (`arms: 3` in a game's settings, Gen3 lite only): players 2 and 4 share one arm, which turns to
+one side for one player's picture and to the other for the other's. Players 1 and 3, across from each other, are the team to
+test. Whole games of 3x3, 4x4 and the shape game play in the simulator, 3x3 and 4x4 on stand-ins of the real arms. In Connect
+Four one of the two players sees the rack almost from its edge: use four arms there. The configs are the `three_...` ones, the
+places and looks are in `edwin_sim/three_arms.json`.
+
+**The table as it was built** (`table: square`): four Gen3 lite at the corners of a square of 64 cm, the board turned 45 degrees in the
+middle, hands that lean outward to reach. `table: square_eye`: the same, and the arm that can't move only looks: its camera gives one
+player its picture, another arm moves that player's cubes. Whole 3x3 and 4x4 games play so in the simulator and on stand-ins of the real
+arms (`square_...yaml`, `square_eye_...yaml`).
+
 ## Try it
 
 From the root of the repo. A `gen3_...` config is for the Gen3 lite.
@@ -30,6 +41,9 @@ From the root of the repo. A `gen3_...` config is for the Gen3 lite.
 ```bash
 # 1. games in text: no simulator, no key, a second or two
 python -m edwin_game.run --config edwin_game/configs/gen3_team_build_scripted.yaml --games 10
+
+#    the same with three arms for the four players
+python -m edwin_game.run --config edwin_game/configs/three_tictactoe_scripted.yaml --games 5
 
 # 2. the LLM calls with a stand-in: nothing is sent, and it says what the run would cost
 python -m edwin_game.run --config edwin_game/configs/gen3_four_views_haiku.yaml --games 1 --dry-run --conditions world_text,own_text
