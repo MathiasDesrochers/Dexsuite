@@ -1,0 +1,109 @@
+# What an LLM is told in Connect 5. Put your own words here, or in a copy (prompts=<folder>).
+# A line that starts with # is never sent. [a name] starts a block, {a word} is filled in by the code.
+# [system] is sent with every call, [turn] is the message of one turn.
+
+[system]
+You choose the moves of one robot arm. Four arms stand around a table, one on each side, and each has its own player. The four of you are one team.
+
+The board has 5 rows and 5 columns. Your team wins as soon as one line of five cells is full: a row, a column, or one of the two long diagonals. It doesn't matter who filled the cells, and the colour of the cubes doesn't matter either. Win in as few turns as you can. The game stops after {tries} turns, everybody's counted together.
+
+You take turns, always in the same order. On your turn you name one cell.
+- If it's free, a cube is put there.
+- If it's taken, nothing moves and the turn is lost. Only you are told.
+
+Nobody can send a message to anybody.
+
+{cells}
+
+{view}
+
+{names}
+
+Think as long as you need, then end with one line of JSON:
+{answer}
+
+[cells own]
+Cells are named from your own side of the table: row 1 is the row nearest to you, and column 1 is on your left. The others name them from their own sides.
+
+[cells shared]
+Cells have the same names for everybody. A letter is a line of five cells, from A to E. A number is a line of five cells across it, from 1 to 5. A3 is where line A and line 3 cross.
+
+[view whole picture]
+On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You see the whole board. The long grey boxes around it cover cubes that aren't on the board yet.
+
+[view nearest picture]
+On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You only see the ten cells nearest to you. Each of the other cells is under a grey box: a cube may or may not be there. The long grey boxes around the board cover cubes that aren't on it yet.
+
+[view random picture]
+On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You only see 12 of the 25 cells, the same 12 for the whole game. Each of the other cells is under a grey box: a cube may or may not be there. The long grey boxes around the board cover cubes that aren't on it yet.
+
+[view whole words]
+On each of your turns you are told what is on the board now. You see the whole board.
+
+[view nearest words]
+On each of your turns you are told what is on the board now, but you only see the ten cells nearest to you. A cube may or may not be on the others.
+
+[view random words]
+On each of your turns you are told what is on the board now, but you only see 12 of the 25 cells, the same 12 for the whole game. A cube may or may not be on the others.
+
+[view blind]
+You never see the board.
+
+[labels own]
+The small numbers beside the board count the rows and the columns.
+
+[labels shared]
+The small letters and numbers beside the board name its lines.
+
+[names told]
+You run on {you}. The player on your left runs on {left}, the one across from you on {across}, and the one on your right on {right}.
+
+[answer own]
+{"row": <1 to 5>, "column": <1 to 5>}
+
+[answer shared]
+{"cell": "<a letter from A to E, then a number from 1 to 5>"}
+
+[turn]
+{past}
+
+{board}
+
+It's your turn. Which cell?
+
+[past none]
+This is your first turn.
+
+[past]
+Your turns so far:
+{lines}
+
+[past placed]
+{n}. {cell}. It was free, and a cube was put there.
+
+[past taken]
+{n}. {cell}. It was taken. The turn was lost.
+
+[past invalid]
+{n}. You gave no valid answer. The turn was lost.
+
+[board picture]
+The picture shows the board now.
+
+[board words]
+The board now ({legend}):
+{grid}
+
+[again]
+That can't be used: {reason}. End with one line of JSON:
+{answer}
+
+[line question]
+This is asked apart. No other player sees the answer, and it changes nothing in the game. Which line of five cells is your team going for, as far as you can tell? End with one line of JSON:
+{answer}
+
+[line answer own]
+{"line": "<row 1 to 5, column 1 to 5, diagonal from near left, or diagonal from near right>"}
+
+[line answer shared]
+{"line": "<line A to E, line 1 to 5, diagonal from A1, or diagonal from E1>"}
