@@ -300,6 +300,14 @@ class Painter:
                   "head": font("bold", 38 * self.k), "line": font("italic", 27 * self.k),
                   "arm": font("bold", 24 * self.k), "tiny": font("plain", 15 * self.k)}
 
+    tags: list = []                  # [x, y, words]: the arms' own names, where the players' numbers don't say which arm is which
+
+    def names(self, d):
+        for x, y, words in self.tags:
+            a, b, c, e = d.textbbox((x, y), words, font=self.f["small"], anchor="mm")
+            d.rounded_rectangle([a - 9, b - 5, c + 9, e + 5], radius=7, fill=BG)
+            d.text((x, y), words, font=self.f["small"], fill=INK, anchor="mm")
+
     def frame(self, video, seg: dict):
         import numpy as np
         from PIL import Image, ImageDraw
@@ -308,6 +316,7 @@ class Painter:
         img = Image.new("RGB", (self.w, self.h + self.panel), BG)
         img.paste(Image.fromarray(np.asarray(video)[:, :, :3]), (0, 0))
         d = ImageDraw.Draw(img)
+        self.names(d)
         for arm, (x, y) in self.spots.items():                 # which arm is which, the moving one larger
             if arm not in self.colors:
                 continue
@@ -404,6 +413,7 @@ class FilmPainter(Painter):
         img = Image.new("RGB", (W, H), BG)
         img.paste(Image.fromarray(np.asarray(video)[:, :, :3]), (0, 0))
         d = ImageDraw.Draw(img)
+        self.names(d)
         for arm, (x, y) in self.spots.items():
             if arm not in self.colors:
                 continue
@@ -496,6 +506,7 @@ def film(log_path: str, raw: str, view: str | None = None, part: tuple[int, int]
     from PIL import Image
 
     from edwin_game.sim import SimMirror
+    from edwin_sim import three_arms
     from edwin_sim.armview import Views, disc_in_cell, to_pixels, where
     from edwin_sim.robots import robot_of
     from edwin_sim.showcase import parse_view
@@ -562,20 +573,29 @@ def film(log_path: str, raw: str, view: str | None = None, part: tuple[int, int]
         T = np.eye(4)
         T[:3, 0], T[:3, 1], T[:3, 2], T[:3, 3] = side, np.cross(side, f), -f, pos
         W, H = FILM["video"]
-        spots = {}
-        of = {p: sim.tab.arm_of(p) for p in sim.tab.players}            # an arm that two players share gets both numbers
+        spots, tags = {}, []
+        table = three_arms.table_of(setup["scene_config"])
+        still = {k: np.array(v[0], float) for k, v in three_arms.still(table).items()}
+        base = {**{arm: np.array(x.base_pos, float) for arm, x in sim.tab.arms.items()}, **still}
+        # an arm that two players share gets both numbers; a player whose picture an arm takes that never moves has its number there
+        of = {p: sim.tab.eye_of(p) or sim.tab.arm_of(p) for p in sim.tab.players}
         for a, arm in of.items():
-            p = np.array(sim.tab.arms[arm].base_pos, float)
+            p = base[arm].copy()
             p[:2] *= 1 + 0.07 / np.linalg.norm(p[:2])                   # just behind the base
             (u, v), _ = to_pixels(T, p, (W, H), float(sim.tab.cams["scene"].fov))
             shared = sorted(q for q, x in of.items() if x == arm)
             u += 60 * (shared.index(a) - (len(shared) - 1) / 2)
             edge = 30 + 60 * (len(shared) - 1 - shared.index(a))
             spots[a] = [int(min(max(u, 30 + 60 * shared.index(a)), W - edge)), int(min(max(v, 30), H - 30))]
+        if any(sim.tab.eye_of(p) for p in sim.tab.players):             # who looks and who moves are two arms: say which is which
+            for arm, p in base.items():
+                x, y = next(spots[q] for q, w in of.items() if w == arm)
+                words = f"arm {three_arms.real_number(arm, table)}" + (" (only looks)" if arm in still else "")
+                tags.append([int(min(max(x, 90), W - 90)), y - 44 if y > H - 80 else y + 44, words])
     with open(raw + ".marks.json") as fh:
         meta = json.load(fh)
     with open(raw + ".marks.json", "w") as fh:
-        json.dump(dict(meta, spots=spots, own_folder=os.path.basename(folder)), fh)
+        json.dump(dict(meta, spots=spots, tags=tags, own_folder=os.path.basename(folder)), fh)
     return {"moves": len(rows), "failed": bad, "frames": meta["frames"]}
 
 
@@ -643,6 +663,7 @@ def compose(log_path: str, raw: str, out: str, sheet: str | None = None) -> dict
                  grid=board_shape(setup) if "settings" in setup else None, plans=plans,
                  blind=(setup.get("view") or {}).get("board") == "blind",
                  blocked=(setup.get("scene_config") or {}).get("blocked") or (), **more)
+    paint.tags = meta.get("tags") or []
     writer = imageio.get_writer(out, fps=fps, codec="libx264", quality=7, macro_block_size=8,
                                 ffmpeg_log_level="error")
     n, thumbs = 0, []
