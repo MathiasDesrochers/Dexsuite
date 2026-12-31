@@ -481,53 +481,52 @@
    "tictactoe": {
     "2": {
      "q_rad": [
-      -1.5659,
-      -0.3461,
-      0.763,
-      1.6771,
-      2.1116,
-      2.4646
+      -0.721,
+      0.0312,
+      1.6161,
+      1.5699,
+      1.4782,
+      -1.5587
      ],
-     "board_share": 0.303,
+     "board_share": 0.453,
      "camera_mm": [
-      -140,
-      220,
-      520
+      -60,
+      200,
+      420
      ],
-     "pitch_deg": 65.0,
-     "turn_deg": -3.0,
+     "pitch_deg": 67.5,
+     "turn_deg": 3.0,
      "fingers": "high",
-     "air_mm": 203.6,
-     "air_on_the_way_mm": 203.8,
-     "to_the_broken_arm_mm": 401.4,
-     "seconds_there": 19.1
+     "air_mm": 335.5,
+     "air_on_the_way_mm": 322.6,
+     "to_the_broken_arm_mm": 500.0
     }
    },
    "tictactoe4": {
     "2": {
      "q_rad": [
-      -1.5888,
-      -0.5986,
-      1.0653,
-      1.8076,
-      1.7228,
-      2.3452
+      -0.7935,
+      0.1383,
+      1.793,
+      1.5913,
+      1.3664,
+      -1.739
      ],
-     "board_share": 0.31,
+     "board_share": 0.314,
      "camera_mm": [
-      -80,
-      260,
-      360
+      -40,
+      220,
+      400
      ],
-     "pitch_deg": 52.5,
-     "turn_deg": 0.0,
+     "pitch_deg": 65.0,
+     "turn_deg": 9.0,
      "fingers": "high",
-     "air_mm": 132.7,
-     "air_on_the_way_mm": 133.3,
-     "to_the_broken_arm_mm": 336.8,
-     "seconds_there": 20.9
+     "air_mm": 357.9,
+     "air_on_the_way_mm": 331.9,
+     "to_the_broken_arm_mm": 500.0
     }
    }
-  }
+  },
+  "looks_note": "Arm 2 looks from its own side, -x: camera_mm is across, behind and up for somebody who sits there. The same camera place as arms 1 and 3 have on theirs. Found by edwin_sim/squarelooks.py --table square_eye --like 1. to_the_broken_arm_mm: 500 or more."
  }
 }
