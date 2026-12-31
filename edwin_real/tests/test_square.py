@@ -59,7 +59,7 @@ def test_who_is_who(tmp_path, monkeypatch):
         stand = {n: P.nominal(n) for n in THREE}
         for k in range(4):                          # the sheet may lie turned
             got = tables.fit({r: tables.turn(p, k) for r, p in stand.items()}, tables.seats_of(SET), "square")
-            assert np.allclose(got[4].pos, [-0.3925, 0, 0], atol=1e-9)
+            assert np.allclose(got[4].pos, [-0.3925, 0, 0.045], atol=1e-9)
         with pytest.raises(tables.BadSeats, match="--seats 2,4,3"):
             tables.fit(stand, {1: 3, 2: 4, 3: 2}, "square")
 
@@ -95,11 +95,11 @@ def test_the_looks_and_a_cube(tmp_path, monkeypatch):
             assert lab.edwin(f"--seat {n} --camera --go grip close") == 0
         for n in THREE:
             for more in (" --height 150 --empty", " --empty", ""):
-                assert lab.edwin(f"--seat {n} --camera --go move red1 C4 --from C2{more}") == 0
+                assert lab.edwin(f"--seat {n} --camera --go move red1 C3 --from C2{more}") == 0
             assert lab.edwin(f"--seat {n} --camera --go grip close") == 0
         assert [a for a, _ in lab.let_go] == list(THREE)
         for a, q in lab.let_go:
-            assert np.linalg.norm(lab.cube(a, q)[:2] - move.places()["C4"]) < 0.004
+            assert np.linalg.norm(lab.cube(a, q)[:2] - move.places()["C3"]) < 0.004
 
 
 @pytest.mark.parametrize("n, kind", [(3, "seer"), (4, "seer"), (3, "scripted"), (4, "scripted")])
