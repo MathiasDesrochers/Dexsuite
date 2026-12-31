@@ -132,12 +132,18 @@ def points(arm: int) -> tuple:
 
 def told(arm: int):
     """(position (m), yaw (rad)) of this arm if somebody said how the arms stand, to a few cm: ``table.json`` in the home
-    folder, {"arms": {"4": [x mm, y mm, facing deg], ...}}, the table's middle at 0, 0. None: nobody did."""
+    folder, {"arms": {"4": [x mm, y mm, facing deg], ...}}, the table's middle at 0, 0. None: nobody did. At the table as it was built
+    ("table": "square") they stand on Kinova's plates: about as high as ``three_arms_square.json`` says, until the marks tell."""
     try:
         x, y, yaw = _told()[str(arm)]
     except (ValueError, KeyError, TypeError):
         return None
-    return np.array([x / 1000.0, y / 1000.0, 0.0]), yaw * DEG
+    up = 0.0
+    if _table().get("table") == "square":
+        from edwin_sim import three_arms
+
+        up = three_arms.data("square")["base_up_mm"] / 1000.0
+    return np.array([x / 1000.0, y / 1000.0, up]), yaw * DEG
 
 
 def off_the_table(arm: int) -> bool:

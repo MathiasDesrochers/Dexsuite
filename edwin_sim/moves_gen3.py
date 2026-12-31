@@ -153,6 +153,22 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
         nonlocal first
         first = first or w
 
+    def joined(find, whole, g, skip=()):
+        """A way (``find``), and the whole motion with it (``whole``), its corners rounded. A way is looked for at every ``STEP``, a motion
+        is checked much finer: a way that just grazes something is then refused. A leaning hand passes closer to its neighbours:
+        for it a way with more air is looked for."""
+        why = ""
+        for pl.more in (0.0, 0.004, 0.010) if lean else (0.0,):
+            way, w = find()
+            pl.more = 0.0
+            if way is None:
+                return None, why or w
+            tr, w = pl.timed(whole(way), g, skip=skip, slow=SLOW)
+            if tr is not None:
+                return tr, ""
+            why = why or w
+        return None, why
+
     n = 0
     for _, i, j in pairs:
         if n >= tries:
@@ -187,36 +203,25 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
         if lift is None:
             fail("lifting: " + w)
             continue
-        way, w = _raised_carry(pl, lift[-1], lands[(i, j)][0], grasp.g_hold)
-        if way is None:
-            fail("carrying: " + w)
-            continue
-        carry, w = pl.timed([lift, way, lands[(i, j)]], grasp.g_hold, skip=stand, slow=SLOW)
+        land = lands[(i, j)]
+        carry, w = joined(lambda: _raised_carry(pl, lift[-1], land[0], grasp.g_hold), lambda way: [lift, way, land], grasp.g_hold, stand)
         if carry is None:
             fail("carrying: " + w)
             continue
         pl.hold(None)
         pl.set_pieces(here)
-        go, w = pl.connect(home, qa, grasp.g_open)
-        if go is None:
-            fail("going to the piece: " + w)
-            continue
-        go, w = pl.timed([go, downs[i]], grasp.g_open, slow=SLOW)
+        go, w = joined(lambda: pl.connect(home, qa, grasp.g_open), lambda way: [way, downs[i]], grasp.g_open)
         if go is None:
             fail("going to the piece: " + w)
             continue
         R_end = Rt @ held.R
         put = Solid(piece.shape, piece.size, np.asarray(target, float), R_end)
         pl.set_pieces({pid: put, **others})
-        off, w = pl.line(lands[(i, j)][-1], p_place + [0, 0, above_place], Rt, grasp.g_open)
+        off, w = pl.line(land[-1], p_place + [0, 0, above_place], Rt, grasp.g_open)
         if off is None:
             fail("leaving the place: " + w)
             continue
-        ret, w = pl.connect(off[-1], pl.home, grasp.g_open)
-        if ret is None:
-            fail("going home: " + w)
-            continue
-        ret, w = pl.timed([off, ret], grasp.g_open, slow=SLOW)
+        ret, w = joined(lambda: pl.connect(off[-1], pl.home, grasp.g_open), lambda way: [off, way], grasp.g_open)
         if ret is None:
             fail("going home: " + w)
             continue

@@ -49,7 +49,7 @@ class Lab:
         monkeypatch.setenv("EDWIN_ARM_LOGIN", "a:b")
         self.kind = kind
         self.table(said)
-        self.true = {n: P.Place(n, P.nominal(n).pos + d, P.nominal(n).yaw + t * DEG) for n, (d, t) in off.items()}
+        self.true = {n: P.Place(n, P.nominal(n).pos * [1, 1, 0] + d, P.nominal(n).yaw + t * DEG) for n, (d, t) in off.items()}      # d's z: from the table
         for n in (1, 2, 3, 4):
             seats.give("gen3_lite", f"N{n}", n)
         others.saw("N1", SimpleNamespace(q=BROKEN, grip=0.0), "2026-12-29 23:48")

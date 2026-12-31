@@ -26,6 +26,8 @@ from edwin_real.place import Place
 DEG = model.DEG
 TIP_GAP = 0.010            # m: the fingertips stop this far above the table (4 mm in the sim, which knows its table)
 SIDE_GAP = 0.012           # m: the fingers open this much wider than the piece, each side (6 mm in the sim)
+LEAN_GAP = 0.008           # m: the same for a hand that leans. It has one way to turn, so on cells of 68 mm its fingers open between a cube and the next
+#                            two: 7 mm to its own, 7.5 to theirs (with 12, 11 and under 4)
 NEAR = 0.005               # m: the table's margin during a measured move
 SQUEEZE = 0.010            # m: the fingers are asked to close this much past the piece's width, no more
 WIDTH_OFF = 0.006          # m: what the fingers stopped on may be this much wider or narrower than the piece
@@ -167,7 +169,7 @@ def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0, spo
         raise NoPlan(f"{to} is taken by {taken[0]}")
     b = blocks[pid]
     if any(pl.leans):
-        grasps = [(v, M.cube_grasp(b.side, 0.0, lean=v, tip_gap=TIP_GAP, side_gap=SIDE_GAP)) for v in pl.leans]
+        grasps = [(v, M.cube_grasp(b.side, 0.0, lean=v, tip_gap=TIP_GAP, side_gap=LEAN_GAP)) for v in pl.leans]
     else:
         g = M.cube_grasp(b.side, 0.0)
         tip = g.up + b.side / 2 - M.TIP_GAP

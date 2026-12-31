@@ -60,6 +60,9 @@ def build(t, poses, board=()):
         w.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.05, pos[2] / 2, 0], pos=[pos[0], pos[1], pos[2] / 2], rgba=[0.08, 0.08, 0.09, 1.0],
                    contype=0, conaffinity=0)
         child = mujoco.MjSpec.from_file(G.model_path({1: RED, 2: BLUE, 3: RED}.get(a, (0.45, 0.45, 0.45))))
+        if a not in T.ARMS:                                  # the broken arm has no camera on (the planners keep its room all the same)
+            for b in [b for b in child.bodies if b.name == "camera_link"]:
+                child.delete(b)
         f = w.add_frame(pos=list(pos), quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
         f.attach_body(next(b for b in child.bodies if b.name == "base_link"), f"a{a}_", "")
     m = s.compile()

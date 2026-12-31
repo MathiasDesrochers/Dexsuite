@@ -69,6 +69,7 @@ class Planner:
         self.base_pos = np.asarray(bases[arm_id][0], float)
         self.base_R = G.rotz(bases[arm_id][1])
         self.base_yaw = float(bases[arm_id][1])
+        self.more = 0.0                    # m: this much more air than MARGIN, while a way is looked for (``moves_gen3.plan``)
         self.leans = tuple(float(v) for v in lean) if isinstance(lean, (tuple, list)) else (float(lean),)
         self.lean = self.leans[0]
         # outward: along the board's axis (the world's) that goes from this base over the board's middle
@@ -267,7 +268,7 @@ class Planner:
                 need = MARGIN[w2]
             if w2 in ("piece", "fixed") and self.link[g2] in skip:
                 continue
-            if c.dist < need + (0.0 if w2 == "table" else extra):
+            if c.dist < need + (0.0 if w2 == "table" else extra + self.more):
                 out.add(f"{self.link[g1]} - {self.link[g2]}")
         return sorted(out)
 
