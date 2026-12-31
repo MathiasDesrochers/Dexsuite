@@ -81,14 +81,14 @@ def view(T, pts, board, share: float, aspect: float = 16 / 9) -> tuple[np.ndarra
     return out, 2 * math.degrees(math.atan(half))
 
 
-def warp(rgb: np.ndarray, T, fov: float, T2, fov2: float, size: tuple) -> np.ndarray:
-    """The picture taken at ``T`` as the same camera turned to ``T2`` would have taken it. ``size``: (columns, rows). What the picture taken
-    doesn't show is black."""
+def warp(rgb: np.ndarray, T, fov: float, T2, fov2: float, size: tuple, lens: tuple = (0.0, 0.0)) -> np.ndarray:
+    """The picture taken at ``T`` as the same camera turned to ``T2`` would have taken it. ``size``: (columns, rows). ``lens``: how far
+    (px) its lens is from the middle of the picture taken. What that one doesn't show is black."""
     from PIL import Image
 
     h, w = rgb.shape[:2]
     f, f2 = h / 2 / math.tan(math.radians(fov / 2)), size[1] / 2 / math.tan(math.radians(fov2 / 2))
-    K = np.array([[f, 0, -w / 2], [0, -f, -h / 2], [0, 0, -1.0]])                 # camera's axes -> (column, row, 1), up to a scale
+    K = np.array([[f, 0, -w / 2 - lens[0]], [0, -f, -h / 2 - lens[1]], [0, 0, -1.0]])                 # camera's axes -> (column, row, 1), up to a scale
     K2 = np.array([[f2, 0, -size[0] / 2], [0, -f2, -size[1] / 2], [0, 0, -1.0]])
     H = K @ np.asarray(T, float)[:3, :3].T @ np.asarray(T2, float)[:3, :3] @ np.linalg.inv(K2)
     H = H / H[2, 2]
@@ -96,12 +96,12 @@ def warp(rgb: np.ndarray, T, fov: float, T2, fov2: float, size: tuple) -> np.nda
     return np.asarray(im)
 
 
-def cut(rgb: np.ndarray, T, fov: float, t, player: int, size: tuple | None = None) -> tuple[np.ndarray, np.ndarray, float]:
+def cut(rgb: np.ndarray, T, fov: float, t, player: int, size: tuple | None = None, lens: tuple = (0.0, 0.0)) -> tuple[np.ndarray, np.ndarray, float]:
     """(the picture this player gets, the pose and the field of view that go with it) out of the one taken at ``T``. ``size``: the others'
     (default: the same as it came)."""
     size = tuple(size or (rgb.shape[1], rgb.shape[0]))
     T2, fov2 = view(T, must_see(t, player), corners(t), share_wanted(t), size[0] / size[1])
-    return warp(rgb, T, fov, T2, fov2, size), T2, fov2
+    return warp(rgb, T, fov, T2, fov2, size, lens), T2, fov2
 
 
 def standing(t, player: int, table: str | None = None) -> np.ndarray:

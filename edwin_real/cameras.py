@@ -56,6 +56,11 @@ FILM_FLOOR = 18e9            # bytes of disk the films leave free
 LIGHT = {"exposure": 166, "gain": 64, "white_balance": 4600}        # the camera's own starting values: 1/60 s
 
 
+def late(fps: float) -> float:
+    """The same for a camera that gives fewer frames a second."""
+    return LATE if fps >= 14 else 2.2 / fps
+
+
 @dataclass
 class Shot:
     rgb: np.ndarray
@@ -94,6 +99,8 @@ def _work(conn, spec: dict):
                     conn.send(("on", cam.lock(m[1])))
                 elif m[0] == "show":
                     cam.show(m[1])
+                elif m[0] == "photo":
+                    cam.photo(*m[1:])
                 elif m[0] == "break":
                     cam.fault = m[1]
                 elif m[0] == "film":
@@ -117,7 +124,7 @@ def _work(conn, spec: dict):
             conn.send(("beat", f.t, n, missing, film.lost if film else 0))
             if film:
                 film.add(f)
-            ready = [a for a in asks if n > WARM and f.t - LATE >= a[1]]
+            ready = [a for a in asks if n > WARM and f.t - late(fps) >= a[1]]
             for a in ready:
                 conn.send(("shot", a[0], f.t, f.n, f.fourcc, f.size, f.raw))
                 asks.remove(a)
@@ -283,10 +290,11 @@ class Keeper(threading.Thread):
 
     count = itertools.count(1)
 
-    def __init__(self, seat, spec, opening: threading.Lock, say=print, on: bool = True):
-        """``spec``: f() -> what to open now, or a text saying why it can't be."""
+    def __init__(self, seat, spec, opening: threading.Lock, say=print, on: bool = True, smaller=None):
+        """``spec``: f() -> what to open now, or a text saying why it can't be. ``smaller``: f() asks for the usual pictures instead of bigger ones,
+        for a camera that never gave one."""
         super().__init__(daemon=True, name=f"camera {seat}")
-        self.seat, self.spec, self.opening, self.say = seat, spec, opening, say
+        self.seat, self.spec, self.opening, self.say, self.smaller = seat, spec, opening, say, smaller
         self.on, self.end, self.first = threading.Event(), threading.Event(), threading.Event()
         if on:
             self.on.set()
@@ -299,8 +307,8 @@ class Keeper(threading.Thread):
         with self.lock:
             if m[0] == "film":
                 self.film = m if m[1] else None
-            if m[0] == "show":                                   # only the last one counts
-                self.todo = [x for x in self.todo if x[0] != "show"]
+            if m[0] in ("show", "photo"):                        # only the last one counts
+                self.todo = [x for x in self.todo if x[0] not in ("show", "photo")]
                 self.told = [m]
             self.todo.append(m)
 
@@ -330,6 +338,10 @@ class Keeper(threading.Thread):
                 self.state = "off"
                 continue
             self.restarts += 1
+            if self.smaller and not self.first.is_set() and ("silent" in why or " gives " in why):
+                self.say(f"camera {self.seat}: no bigger pictures from it ({why}). The usual ones then")
+                self.smaller()
+                self.smaller = None
             self.state = f"{why}: started again"
             self.say(f"camera {self.seat}: {why}. Starting it again")
             pause = 0.2 if self.frames > had + 30 else min(5.0, 1.0 + time.monotonic() - t0)
@@ -347,7 +359,7 @@ class Keeper(threading.Thread):
             self.starts, self.pid = self.starts + 1, p.pid
             with self.lock:
                 self.todo = [*self.told, *([self.film] if self.film else []),
-                             *(x for x in self.todo if x[0] not in ("show", "film"))]
+                             *(x for x in self.todo if x[0] not in ("show", "photo", "film"))]
             heard = time.monotonic()
             while not self.end.is_set() and self.on.is_set():
                 with self.lock:
@@ -401,11 +413,14 @@ class Cameras:
     def __init__(self, seats=SEATS, pretend: bool = False, one: bool = False, say=print, find=None, modes: dict | None = None):
         """``find``: f() -> [camfind.Found] (tests). ``modes``: {seat: ((wide, high), frames/s, format)}."""
         self.pretend, self.one, self.say, self._find = pretend, one, say, find
+        from edwin_real import eye
+
         self.modes = {s: (WIDE_MODE if s == "table" else ARM_MODE) for s in seats}
-        self.modes.update(modes or {})
+        self.modes.update(modes or ({} if pretend else eye.modes(seats)))
         self.light_now = load_light()
         self._opening, self._only = threading.Lock(), threading.Lock()
-        self.keepers = {s: Keeper(s, lambda s=s: self._spec(s), self._opening, say, on=not one) for s in seats}
+        self.keepers = {s: Keeper(s, lambda s=s: self._spec(s), self._opening, say, on=not one,
+                                  smaller=(lambda s=s: self.modes.update({s: ARM_MODE})) if s != "table" and self.modes[s] != ARM_MODE else None) for s in seats}
         self._started = False
 
     def _spec(self, seat):
@@ -471,9 +486,9 @@ class Cameras:
         from edwin_real.webcam import to_rgb
 
         t, n, fourcc, size, raw = a.got
-        came = a.wall + (t - a.after)
-        return Shot(to_rgb(raw, fourcc, size), seat, a.wall, came - LATE,
-                    {"camera": seat, "asked": round(a.wall, 3), "began": round(came - LATE, 3), "frame": n, "light": k.light,
+        came = a.wall + (t - a.after) - late(self.modes[seat][1])
+        return Shot(to_rgb(raw, fourcc, size), seat, a.wall, came,
+                    {"camera": seat, "asked": round(a.wall, 3), "began": round(came, 3), "frame": n, "light": k.light,
                      "restarts": k.restarts})
 
     def _keeper(self, seat) -> Keeper:

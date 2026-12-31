@@ -117,6 +117,13 @@ def parser():
     c.add_argument("board", help="the board: tictactoe, tictactoe4, connect4, shape")
     c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
     c.add_argument("--turned", choices=("right", "left"), help="the arm two players share, on a table with three arms: its look to this side")
+    c = cmd("arm1", "the arm that only looks, its power off: its live picture, the outline the board must fill, which way to turn what; kept once it fits. "
+                    "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it")
+    c.add_argument("board", help="the board on the table: tictactoe, tictactoe4; or off")
+    c.add_argument("--fingers", choices=("closed", "open"), help="how its fingers are (default: as in the table's file)")
+    c.add_argument("--once", action="store_true", help="end as soon as it's kept")
+    c.add_argument("--port", type=int, default=8792, help="of the page with its picture")
+    c.add_argument("--pretend", action="store_true", help="on a pretend camera; nothing is kept")
     c = cmd("read", "where the arm is, its gripper, its faults")
     c.add_argument("--every", type=float, help="again every so many seconds, until Ctrl+C")
     c = cmd("joint", "turn one joint by a few degrees")
@@ -190,6 +197,10 @@ def connected(a, say=print):
                 from edwin_real import others
 
                 g.others = others.around(word, a.seat, g.camera)
+                if a.go:
+                    from edwin_real import eye
+
+                    eye.before_moving(say)
         with Arm(a.ip or usb.ARM_IP, word, g, **kw) as arm:
             try:
                 yield arm
@@ -363,15 +374,17 @@ def cameras(a) -> int:
 
 def do_pose(arm, a):
     """The look pose of a board, once, slowly, for somebody to watch the cable."""
-    from edwin_real import look, move
     from edwin_real import cameras as C
+    from edwin_real import eye, look, move
 
     mine = pl.square_arm(a.arm)
-    if mine == 2 and not a.turned:
-        raise Refused(f"two players share arm {a.arm}: say --turned right or --turned left")
+    alone = mine == 2 and not a.turned and eye.kept() is not None              # arm 1 looks for the other player: one look, from its own side
+    if mine == 2 and not a.turned and not alone:
+        raise Refused(f"two players share arm {a.arm}: say --turned right or --turned left. If arm 1's camera looks for one of them, place arm 1 first: "
+                      f"./edwin arm1 {a.board}")
     if mine and mine != 2 and a.turned:
         raise Refused(f"arm {a.arm} plays for one player: without --turned")
-    table = "square" if mine else None
+    table = eye.TABLE if alone else "square" if mine else None
     q, name = look.pose(a.board, mine or a.arm, a.turned, table), look.board(a.board, a.turned, table)
     more = f" --turned {a.turned}" if a.turned else ""
     if a.cable_ok:
@@ -407,6 +420,13 @@ def run(a) -> int:
         return cameras(a)
     if a.what == "match":
         return match(a)
+    if a.what == "arm1":
+        from edwin_real import eye
+
+        if a.board == "off":
+            print(eye.off())
+            return 0
+        return eye.place(a.board, a.fingers, a.pretend, a.port, a.once)
     if a.what == "pages":
         from edwin_real import pages
 

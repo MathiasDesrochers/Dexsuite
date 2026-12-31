@@ -180,7 +180,8 @@ def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:
 # ---- who has done which look pose with somebody watching the cable -----------------------------------------------------
 def board(scene: str, side: str | None = None, table: str | None = None) -> str:
     """What a look pose is called in ``cable.json``: the board, and the side for a shared arm's: its two looks are two poses. The square
-    table's are other poses again."""
+    table's are other poses again, the same ones whether arm 1 looks there or not."""
+    table = "square" if table == "square_eye" else table
     return " ".join(x for x in (scene, side, table) if x)
 
 

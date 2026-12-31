@@ -28,6 +28,7 @@ CROSS = 0.007                     # m: nearer than that to another line, a point
 MET = 0.30                        # the share of the lines' points in the picture that must be met: on a full board the cubes hide most
 BARE = 0.5                        # a line with more of it on bare paper than this isn't where the board is said to be
 BEST = 0.010, 1.0                 # m, deg: it says it can't rather than give a place that may be more wrong than that
+SEEN, GONE = 60, 0.25              # so many points of the lines must show to say anything; more than this share of them gone: it shifted
 PIXEL = 0.35                      # px: a line's middle is never trusted better than that (lens, paper that isn't quite flat)
 THIN = 0.0012                     # m: a line's width
 
@@ -45,6 +46,10 @@ class Found:
     size: tuple
     lens: tuple = (0.0, 0.0)
     points: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+
+    def pixels(self, pts) -> np.ndarray:
+        """(column, row) of points of the table (m) in its picture."""
+        return _project(self.T, focal(self.fov, self.size[1]), np.asarray(pts, float), self.size, self.lens)[0]
 
 
 class NotFound(RuntimeError):
@@ -134,6 +139,9 @@ def _turned(T, d):
     return out
 
 
+turned = _turned
+
+
 def focal(fov: float, high: int) -> float:
     return high / 2 / math.tan(math.radians(fov / 2))
 
@@ -203,8 +211,9 @@ def _across(g, uv, n, reach: float, wide: float):
 DARK = 0.045                       # a line is at least this much darker than the paper on both its sides
 
 
-def _fit(g, T, f, size, pts, across, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0, 0.0)):
-    """The place that fits the lines' points best, from one that's near: (T, f, lens, what's needed to judge it). None: no lines there."""
+def _fit(g, T, f, size, pts, across, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0, 0.0), same: bool = False):
+    """The place that fits the lines' points best, from one that's near: (T, f, lens, what's needed to judge it). None: no lines there.
+    ``same``: the zoom and the lens are known already, only the place is looked for."""
     f0, lens, seen, one = focal(FOV, size[1]), np.asarray(lens, float), None, size[1] / 1080
     for reach in reaches:
         uv, z = _project(T, f, pts, size, lens)
@@ -230,6 +239,8 @@ def _fit(g, T, f, size, pts, across, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0, 
         x, known, book = np.zeros(9), np.zeros(9), np.zeros(9)
         known[6], known[7:] = 1 / ZOOM_OFF ** 2, 1 / (LENS_OFF * one) ** 2
         book[6], book[7:] = f0 / f - 1, -lens
+        if same:
+            known[6:], book[6:] = 1e12, 0.0
         D, use = np.where(np.isfinite(d), d, 0), np.isfinite(d)[:, None]
         for _ in range(12):                                              # those far from what the others say count less and less
             r = d - J @ x
@@ -317,16 +328,52 @@ def find(rgb, lines, near, spread: tuple = (math.radians(7), 0.06), places=None,
 
 
 def follow(rgb, lines, last: Found, reach: int = 40, hidden=None) -> Found:
-    """The same, a moment later, from where it was: for a camera that should not have moved. ``reach``: px at 1080 rows. Raises ``NotFound``."""
-    g = _gray(rgb)
-    size = (g.shape[1], g.shape[0])
-    pts, across, _ = _samples(np.asarray(lines, float))
+    """The same, a moment later, from where it was. ``reach``: how far a line is looked for, px at 1080 rows. Raises ``NotFound``."""
+    g, size, pts, across, lens = _again(rgb, lines, last)
     k = size[1] / 1080
-    lens = np.asarray(last.lens) * size[1] / last.size[1]
     got = _fit(g, last.T, focal(last.fov, size[1]), size, pts, across, [max(3, reach * k), max(3, reach * k / 2), 9, 5, 3, 3], lens)
     if got is None:
         raise NotFound("the board isn't where it was, or something stands in front of it")
     return _judge(*got, lines, pts, size, hidden)
+
+
+def _again(rgb, lines, last):
+    g = _gray(rgb)
+    size = (g.shape[1], g.shape[0])
+    return (g, size, *_samples(np.asarray(lines, float))[:2], np.asarray(last.lens) * size[1] / last.size[1])
+
+
+def shifted(rgb, lines, first: Found, corners, limit: float = 4.0) -> float:
+    """How far (px at 1080 rows) the board's ``corners`` are from where they were at ``first``, for a camera that shouldn't have moved, with any
+    number of cubes on the board. Over ``limit`` it's only about right. Raises ``NotFound``: the board can't be seen there."""
+    g, size, pts, across, lens = _again(rgb, lines, first)
+    k, f = size[1] / 1080, focal(first.fov, size[1])
+    # where the lines were: still there, somewhere near, or bare paper now?
+    uv, z = _project(first.T, f, pts, size, lens)
+    n = _project(first.T, f, pts + 0.002 * across, size, lens)[0] - uv
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    wide = f * THIN / np.median(z)
+    d, dark, light = _across(g, uv, n, max(3.0, 2 * limit * k), wide)
+    there = (dark > DARK) & (np.abs(d) <= max(1.5, 0.75 * limit * k))
+    gone = ((dark > DARK) & ~there) | ((dark >= 0) & (dark < DARK) & (light > 0.8 * _paper(g, uv, n, there, wide)))
+    enough = there.sum() + gone.sum() >= SEEN
+    quiet = enough and gone.sum() < GONE * (there.sum() + gone.sum())
+    # and by how much: the place that fits best now
+    far = None
+    for reach in (14, 40, 90):
+        got = _fit(g, first.T, f, size, pts, across, [max(3, x * k) for x in (reach, reach / 2, 9, 5, 3, 3)], lens, True)
+        if got is not None:
+            T, _, _, seen = got
+            met, bare = int(seen["met"].sum()), int(seen["bare"].sum())
+            if met >= SEEN and bare < GONE * met:
+                now = Found(T, first.fov, (0, 0), 0, 0, size, tuple(lens))
+                far = moved(first, now, corners)
+                break
+    if quiet and (far is None or there.sum() < 2.5 * SEEN):       # too little of the board shows to say more than: the lines are where they were
+        return min(limit, far if far is not None else 0.0)
+    if far is None:
+        raise NotFound("the board isn't where it was in the picture, or something stands in front of it")
+    return far
 
 
 def moved(a: Found, b: Found, points, size: tuple = (1920, 1080)) -> float:

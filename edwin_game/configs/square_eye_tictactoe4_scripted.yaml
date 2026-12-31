@@ -1,0 +1,9 @@
+# The table as it was built, and the broken arm looks (table: square_eye): see square_eye_tictactoe4_seer.yaml. A fixed game, free.
+#   python -m edwin_game.run --config edwin_game/configs/square_eye_tictactoe4_scripted.yaml --games 1 --backend real   (or sim, text)
+name: square_eye_tictactoe4_scripted
+game: tictactoe
+settings: {robot: gen3_lite, arms: 3, table: square_eye, n: 4, teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4]}
+agents: {1: {kind: random}, 2: {kind: random}, 3: {kind: random}, 4: {kind: random}}
+conditions:
+  shared: {view: {kind: world_text}}
+  own: {view: {kind: own_text}}

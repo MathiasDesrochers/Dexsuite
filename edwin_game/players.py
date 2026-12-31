@@ -59,7 +59,9 @@ def who_does_what(player: int, config: dict | None) -> str:
     if not eye:
         return ""
     table = three_arms.table_of(config)
-    return (f"player {player} decides from arm {three_arms.real_number(eye, table)}'s camera, "
+    given = {int(v) for v in (config.get("seats") or {}).values()}           # with other seats, the arm that looks is the one that's left
+    looks = ({1, 2, 3, 4} - given).pop() if len(given) == 3 else three_arms.real_number(eye, table)
+    return (f"player {player} decides from arm {looks}'s camera, "
             f"arm {(config.get('seats') or {}).get(arm_of(player, config), three_arms.real_number(arm_of(player, config), table))} moves its cube")
 
 

@@ -108,12 +108,17 @@ def _told() -> dict:
         return {}
 
 
+def square() -> bool:
+    """``table.json`` says it's the table as it was built, whichever way arm 1 is used on it."""
+    return _table().get("table") in ("square", "square_eye")
+
+
 def square_arm(arm: int) -> int | None:
     """Which arm of the table as it was built (``three_arms``' "square") this real one is, by where ``table.json`` says it stands.
     None: ``table.json`` doesn't say ``"table": "square"``. There the hands lean, have other looks and other points to touch."""
     from edwin_sim import three_arms
 
-    if _table().get("table") != "square":
+    if not square():
         return None
     said = told(arm)
     for a in three_arms.ARMS if said else ():
@@ -139,7 +144,7 @@ def told(arm: int):
     except (ValueError, KeyError, TypeError):
         return None
     up = 0.0
-    if _table().get("table") == "square":
+    if square():
         from edwin_sim import three_arms
 
         up = three_arms.data("square")["base_up_mm"] / 1000.0

@@ -45,7 +45,7 @@ class PretendCam:
         from PIL import Image, ImageDraw
 
         self.seat, self.size, self.fps, self.n = seat, tuple(size), fps, 0
-        self.fault, self.light = "", {"exposure": 0, "gain": 0, "white_balance": 0}
+        self.fault, self.paper, self.light = "", None, {"exposure": 0, "gain": 0, "white_balance": 0}
         w, h = self.size
         im = Image.new("RGB", self.size, (GREY,) * 3)
         words = f"PRETEND CAMERA OF {'THE TABLE' if seat == 'table' else f'ARM {seat}'}"
@@ -63,6 +63,12 @@ class PretendCam:
         for pts, rgb in shapes:
             d.polygon([tuple(p) for p in pts], fill=tuple(rgb))
         self.base = np.asarray(im)
+
+    def photo(self, paper: "Paper", T, fov: float, shapes: list, hides):
+        """What the camera of the arm that only looks sees: the printed board too. ``paper``: drawn once."""
+        if self.paper is None or not np.array_equal(self.paper.what[0], paper.what[0]):
+            self.paper = paper
+        self.base = self.paper.photo(T, fov, self.size, shapes, hides)
 
     def frame(self, wait: float = 1.0) -> Frame | None:
         while self.fault == "hang":                      # it doesn't even answer: only killing its program helps
@@ -116,7 +122,12 @@ class Eyes(threading.Thread):
 
     def __init__(self, mirror, cams):
         super().__init__(daemon=True)
-        self.m, self.cams, self.end, self.last = mirror, cams, threading.Event(), {}
+        self.m, self.cams, self.end, self.last, self.one = mirror, cams, threading.Event(), {}, threading.Lock()
+        self.eye_q = self.paper = None                            # the arm that only looks: how it stands, if there's one
+        if getattr(mirror, "looks_only", None):
+            from edwin_real import eye
+
+            self.eye_q, self.paper = eye.plan(), Paper(mirror.game.board0.t)
         self.colours = {p: mirror.game.board0.t.L.COLORS[x.color] for p, x in mirror.game.board0.t.pieces.items() if x.movable}
 
     def run(self):
@@ -124,12 +135,21 @@ class Eyes(threading.Thread):
             self.once()
 
     def once(self):
+        with self.one:
+            self._once()
+
+    def _once(self):
         from edwin_game.picread import camera
         from edwin_real import look, model
 
         t = self.m.table
         at = tuple((k, b.at) for k, b in t.blocks.items())
         for seat in CODES:
+            if self.eye_q is not None and seat == self.m.looks_only:
+                self._eye(seat, at)
+                continue
+            if seat not in getattr(self.cams, "keepers", CODES):
+                continue
             if seat == "table":
                 if not getattr(self.m, "has_wide", True):
                     continue
@@ -149,6 +169,16 @@ class Eyes(threading.Thread):
             self.cams.tell(seat, ("show", cubes(t.blocks, t.spots, self.colours, T, size, fov)))
             self.last[seat] = key
 
+    def _eye(self, seat, at):
+        """The arm that only looks sees the printed board too: its camera is how anybody knows where it is."""
+        from edwin_real import eye
+
+        key = (at, tuple(np.round(self.eye_q, 5)))
+        if self.last.get(seat) != key:
+            t = self.m.table
+            self.cams.tell(seat, eye.eye_photo(self.paper, self.eye_q, self.cams.size(seat), eye.fingers_now(), t.blocks, t.spots, self.colours))
+            self.last[seat] = key
+
     def stop(self):
         self.end.set()
         if self.is_alive():
@@ -163,25 +193,30 @@ class Paper:
     DOT = 0.0004                                                 # m per pixel of the drawing
 
     def __init__(self, t):
-        from PIL import Image, ImageDraw
-
         from edwin_real.boardfind import grid_lines
 
         side = next(p.size[0] for p in t.pieces.values() if p.movable)
-        slots = [p for p in t.places.values() if p.kind == "slot"]
-        lines = grid_lines(t)
-        xy = np.concatenate([lines.reshape(-1, 2), *[np.asarray(p.xy) + side * np.array([[-1, -1], [1, 1]]) for p in slots]])
+        self.what = grid_lines(t), [(np.asarray(p.xy, float), p.owner) for p in t.places.values() if p.kind == "slot"], side
+        self.im = None
+
+    def __getstate__(self):                                      # small to send: it's drawn again where it's needed
+        return {"what": self.what, "im": None}
+
+    def _draw(self):
+        from PIL import Image, ImageDraw
+
+        lines, slots, side = self.what
+        xy = np.concatenate([lines.reshape(-1, 2), *[x + side * np.array([[-1, -1], [1, 1]]) for x, _ in slots]])
         self.lo, hi = xy.min(0) - 0.012, xy.max(0) + 0.012
         w, h = np.ceil((hi - self.lo) / self.DOT).astype(int)
         im = Image.new("RGB", (int(w), int(h)), (236, 236, 232))
         d, at = ImageDraw.Draw(im), lambda p: tuple(((np.asarray(p) - self.lo) / self.DOT * [1, -1] + [0, h]).tolist())       # noqa: E731
         for a, b in lines:
             d.line([at(a), at(b)], fill=(25, 25, 25), width=3)
-        for p in slots:
-            x = np.asarray(p.xy)
+        for x, owner in slots:
             c = [at(x + side / 2 * np.array(s)) for s in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]
             d.line(c, fill=(70, 70, 70), width=1)
-            d.text(at(x + [-0.012, 0.002]), f"player {p.owner}", fill=(128, 128, 128))
+            d.text(at(x + [-0.012, 0.002]), f"player {owner}", fill=(128, 128, 128))
         c = np.zeros(2)
         for v in ([0.005, 0], [0, 0.005]):
             d.line([at(c - v), at(c + v)], fill=(60, 60, 60), width=1)
@@ -194,6 +229,8 @@ class Paper:
 
         from PIL import Image, ImageDraw
 
+        if self.im is None:
+            self._draw()
         W, H = fine * size[0], fine * size[1]
         f, T = H / 2 / math.tan(math.radians(fov / 2)), np.asarray(T, float)
         R, c = T[:3, :3], T[:3, 3]

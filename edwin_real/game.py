@@ -17,6 +17,9 @@ picture, and one of the table after each move, for people. The cameras' own prog
 Where a piece is, is what the arm says it did: no camera checks it yet. A move that went wrong half-way leaves its piece
 "somewhere": the game stops and says so.
 
+**An arm that only looks** (``table: square_eye``, ``eye.py``): real arm 1 stands up with its power off; its camera takes player 4's picture, and before
+each move of another arm it checks that the board is still where it was. It has to be placed first (``./edwin arm1 <board>``).
+
 **Three arms, four players** (``arms: 3``): only the table's three arms and their cameras are asked for. Which real arm is which
 arm of the table: ``seats`` (``tables.py``; ``--seats 4,2,3``). The game's ``arm`` is then a player; everything below that
 drives, reads, films or names an arm uses the real arm's own number.
@@ -29,7 +32,7 @@ import json
 import os
 import time
 
-from edwin_real import guards, look, move, tables
+from edwin_real import eye, guards, look, move, tables
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import Caps
@@ -51,10 +54,13 @@ def opener(real: bool, go: bool, out_dir: str, cameras: str = "", film: bool = F
 
     def table(game, album=None):
         need = (*sorted(_seats(game).values()), "table") if _wide(game, real) else tuple(sorted(_seats(game).values()))
-        if (album or cameras or film) and kept.get("need") != need:
+        only = looks_only(game)
+        if only:                                             # its camera watches the board even in a game without pictures
+            need = tuple(sorted({only, *need}, key=str)) if album or cameras or film else (only,)
+        if (album or cameras or film or only) and kept.get("need") != need:
             if "cams" in kept:
                 kept["cams"].close()
-            kept.update(cams=open_cameras(not real, cameras, need), need=need)
+            kept.update(cams=open_cameras(not real, cameras, need, **({"modes": {only: eye.MODE}} if only else {})), need=need)
             if film:
                 kept["cams"].film(os.path.join(out_dir, "film"))
         return RealMirror(game, real, out_dir, album, kept.get("cams"), speed, wide="table" in need)
@@ -78,15 +84,21 @@ def _seats(game) -> dict:
         raise SystemExit(f"not started: {e}") from None
 
 
-def open_cameras(pretend: bool, address: str = "", need: tuple = (*ARMS, "table")):
-    """The cameras this table needs, on: one per arm, by the arm's number, and the wide one. Raises ``SystemExit`` with what to do."""
+def looks_only(game) -> int | None:
+    """The real arm that never moves and whose camera takes a player's picture, if this table has one."""
+    return eye.SEAT if tables.three(game.settings) and tables.table_of(game.settings) == eye.TABLE else None
+
+
+def open_cameras(pretend: bool, address: str = "", need: tuple = (*ARMS, "table"), modes: dict | None = None):
+    """The cameras this table needs, on: one per arm, by the arm's number, and the wide one. Raises ``SystemExit`` with what to do.
+    ``modes``: other pictures than the usual ones, by camera."""
     from edwin_real import cameras as C
 
     try:
         if address not in ("", "yes") or (not pretend and C.Remote().alive()):
             cams = C.Remote(address if address not in ("", "yes") else f"http://127.0.0.1:{C.PORT}").start()
         else:
-            cams = C.Cameras(need, pretend=pretend).start()
+            cams = C.Cameras(need, pretend=pretend, **({"modes": modes} if modes else {})).start()
         state = {s: cams.state().get(str(s), {"state": "the cameras' program doesn't have it"}) for s in need}
         off = [f"camera {s}: {x['state']}" for s, x in state.items() if x["state"] != "on" and not getattr(cams, "one", False)]
     except CameraError as e:
@@ -120,7 +132,8 @@ class RealMirror:
         self.game, self.album, self.cams, self.eyes, self.speed = game, album, cams, None, float(speed)
         self.has_wide = wide
         self.three, self.seats = tables.three(game.settings), _seats(game)
-        self.which = tables.table_of(game.settings)          # "square": the table as it was built
+        self.which = tables.table_of(game.settings)          # "square": the table as it was built; "square_eye": with arm 1 looking
+        self.looks_only, self.watch = looks_only(game), None
         self.arms = tuple(sorted(self.seats.values()))       # the real arms of this table, by their own numbers
         self.wide = os.path.join(out_dir, "wide", *str(getattr(game, "tag", "game")).split("/"))
         self.n_frames, self.rows, self.serials = 0, [], {}
@@ -139,7 +152,7 @@ class RealMirror:
                 raise SystemExit("not started: " + "; ".join(away) + ". Each arm first: ./edwin --seat N --go home --table, then "
                                  "grip close")
             if album and real and str(getattr(game, "view_kind", "own_picture")).startswith("own"):
-                looks = {p: (self.hand(p), self.side(p)) for p in game.active_arms}
+                looks = {p: (self.hand(p), self.side(p)) for p in game.active_arms if not self.eye_of(p)}
                 new = [(a, s) for a, s in looks.values() if look.cable_seen(self.serials[a], look.board(game.scene, s, self.which)) != "free"]
                 if new:
                     turned = "".join(f" (arm {a} also needs --turned {s})" for a, s in new if s)
@@ -152,11 +165,38 @@ class RealMirror:
                 self.eyes = Eyes(self, cams)
                 self.eyes.once()
                 self.eyes.start()
+            if self.looks_only:
+                self.watch = self._watch(real)
         except BaseException as e:
             self.close()
             if isinstance(e, tables.BadSeats):
                 raise SystemExit(f"not started: {e}") from None
             raise
+
+    def _watch(self, real: bool) -> eye.Watch:
+        """Arm 1's camera, from where somebody placed it. A pretend one is placed here, from its first picture."""
+        scene, t = self.game.scene, self.game.board0.t
+        take = lambda: self.cams.take(self.looks_only)                                                      # noqa: E731
+        try:
+            if real:
+                k = eye.kept()
+                if k is None or k.scene != scene:
+                    raise SystemExit(f"not started: arm {self.looks_only} " + ("isn't placed yet" if k is None else "was placed over another board") + ": its camera takes "
+                                     f"a player's picture. Its power stays off, somebody stands it up: ./edwin arm1 {scene}")
+            else:
+                p = eye.Placing(scene)
+                k = p.keep(p.see(take().rgb), write=False)
+            w = eye.Watch(k, eye.What(scene, t), take)
+            w.look()
+        except (Refused, CameraError) as e:
+            raise SystemExit(f"not started: {e}") from None
+        return w
+
+    def eye_of(self, player: int) -> bool:
+        """Does the arm that only looks take this player's picture?"""
+        from edwin_game import players
+
+        return players.eye_of(player, self.game.settings) is not None
 
     def hand(self, player: int) -> int:
         """The real arm that plays for this player."""
@@ -216,6 +256,12 @@ class RealMirror:
                 s.block = None
             if arm in self.pretend:                          # the pretend fingers meet a cube, unless told to miss it
                 self.pretend[arm].block = None if len(tries) < fail_tries else self.table.blocks[piece].side
+            if self.watch:
+                try:
+                    self.watch.look()
+                except Refused as e:                         # nothing has moved, and nothing will
+                    tries.append({"ok": False, "reason": f"{type(e).__name__}: {e}", "error_m": None, "sim_s": None, "wall_s": round(time.time() - t0, 1)})
+                    break
             try:
                 r = self.table.do_move(arm, piece, to, speed=self.speed)
             except (ArmError, Refused) as e:                 # half-way: nobody knows where the piece is
@@ -259,7 +305,7 @@ class RealMirror:
         """The same call as ``SimMirror.picture``: the table checked against the game's board before and after. An own
         picture: the arm goes to its look pose, stops, its own camera takes a frame that began after the stop, it goes
         back. The world picture: the wide camera's, every arm at home. ``arm``: the player; a shared arm turns to that player's
-        side for its picture."""
+        side for its picture. The player of the arm that only looks: nobody moves, that arm's camera takes it, cut around the board."""
         from edwin_game.pictures import PictureError, in_order
 
         t0, want = time.time(), in_order(game.board)
@@ -285,7 +331,13 @@ class RealMirror:
             if kind == "world_picture":
                 shot, info = self.cams.take("table"), {"look_s": 0.0}
                 rgb = shot.rgb
+            elif kind == "own_picture" and self.eye_of(player):
+                shot = self.watch.look()                     # every arm is at home: ``check`` said so
+                rgb, info = self.watch.picture(shot.rgb, player, self.cams_size())
+                info.update(look_s=0.0, turned=False)
             elif kind == "own_picture":
+                if self.watch:
+                    self.watch.look()
                 rest = {k: move.solid(b, spots=self.table.spots) for k, b in self.table.blocks.items()}
                 shot, info = look.look(self.table.links[arm], self.table.planner(arm), self.table.places[arm],
                                        look.pose(game.scene, game.arm_of(player), self.side(player), self.which), lambda: self.cams.take(arm), rest, self.speed)
@@ -299,11 +351,17 @@ class RealMirror:
             raise no(f"arm {arm}'s picture: {type(e).__name__}: {e}", self.differences(want)) from e
         finally:
             self.table._one.release()
-        if shot.seat != (arm if kind == "own_picture" else "table"):
+        if shot.seat != ("table" if kind != "own_picture" else self.looks_only if self.eye_of(player) else arm):
             raise no(f"arm {arm} got the picture of camera {shot.seat}")
         path = self.album.save(rgb, game, player, kind, way="pretend" if self.pretend else "real", **{**info, **shot.info})
         self.album.info[path]["wall_s"] = round(time.time() - t0, 1)
         return path
+
+    def cams_size(self) -> tuple:
+        """The size of the pictures the other players get."""
+        from edwin_real.cameras import ARM_MODE
+
+        return ARM_MODE[0]
 
     def differences(self, expect: dict) -> dict:
         at = {k: b.at for k, b in self.table.blocks.items()}
