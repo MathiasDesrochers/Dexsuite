@@ -169,6 +169,12 @@ class Layout:
         pl.air = pl.airs[0]
         return pl
 
+    def gaps(self) -> dict:
+        """What the real arms keep between their fingers and the table, and beside a cube (``moves_gen3.cube_grasp``)."""
+        from edwin_real import move
+
+        return {"tip_gap": move.TIP_GAP, "side_gap": move.SIDE_GAP}
+
     def _in_reach(self, arm: int, xy) -> bool:
         """Every cell of its boards, and the arm's own players' waiting places: planned one by one (S22)."""
         mine = [p for ps in (waiting(self._board, self._table).get(k, []) for k in PLAYERS if arm_of(k) == arm) for p in ps]

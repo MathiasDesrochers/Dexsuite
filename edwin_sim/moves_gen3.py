@@ -32,6 +32,7 @@ class Grasp:
     up: float
     g_open: float
     g_hold: float
+    ahead: float = 0.0         # m: how much farther out than the piece's middle a leaning hand takes it
 
 
 @dataclass
@@ -48,6 +49,13 @@ class Plan:
         return self.to_piece.duration + self.carry.duration + self.back.duration
 
 
+# m: the fingers are a little closer together toward the hand (5 deg at a cube's width, by Kinova's meshes): they hold a cube by its
+# top edges, all along them if the hand is straight, by the corner nearest to the hand if it leans. That corner is this far, and h/2 x
+# tan(lean), from the middle of the cube: without moving the hand out as much the cube swings, and falls (S22, in physics, nothing
+# but the fingers holding it, from 13 deg on).
+AHEAD = 0.006
+
+
 def cube_grasp(side: float, yaw: float, height: float | None = None, lean: float = 0.0, tip_gap: float | None = None,
                side_gap: float | None = None) -> Grasp:
     """``lean``: the hand leans that much (``gen3lite.hand_leaning``): ``up`` is then along the hand, and the lowest edge of the
@@ -59,7 +67,7 @@ def cube_grasp(side: float, yaw: float, height: float | None = None, lean: float
         half = h / 2 / math.cos(lean) - side / 2 * math.tan(lean)               # the pads' part that faces the piece all across
         z = (max(up - half, 0.120), min(up + half, max(G.Grip.tip_z(g) for g in np.linspace(0.0, 0.6, 13)) - 0.004))
         return Grasp([G.wrap(yaw + k * math.pi / 2) for k in range(4)], up, G.Grip.angle_for(side + 2 * wide, *z),
-                     G.Grip.angle_for(side, *z))
+                     G.Grip.angle_for(side, *z), h / 2 * math.tan(lean) + AHEAD * min(1.0, math.degrees(lean) / 10))
     tip = max(G.Grip.tip_z(g) for g in np.linspace(0.0, 0.6, 13))
     up = tip + TIP_GAP - h / 2                        # hand's frame above the piece's middle
     z = (max(tip + TIP_GAP - h, 0.120), tip - 0.004)  # the heights of the hand's frame where the pads face the piece
@@ -117,8 +125,8 @@ def plan(pl: Planner, pid: str, piece: Solid, others: dict, grasp: Grasp, target
     home = pl.home if q_start is None else np.asarray(q_start, float)
     lean = getattr(pl, "lean", 0.0)
     up = np.array([0.0, 0.0, grasp.up])
-    if lean:                                          # the piece's middle on the hand's own axis
-        up = -pl.hand(pl.out)[:, 2] * grasp.up
+    if lean:                                          # along the hand, which leans, and a little farther out
+        up = -pl.hand(pl.out)[:, 2] * grasp.up + grasp.ahead * np.array([math.cos(pl.out), math.sin(pl.out), 0.0])
     p_pick, p_place = np.asarray(piece.pos, float) + up, np.asarray(target, float) + up
 
     def ends(p, yaws, lift):
@@ -316,7 +324,7 @@ def spec(t, pid, target, piece: Solid, lean: float = 0.0):
     p, pl = t.pieces[pid], t.places[target]
     if p.kind == "cube":
         yaw = math.atan2(piece.R[1, 0], piece.R[0, 0])
-        g = cube_grasp(p.size[0], yaw, p.size[2], lean)
+        g = cube_grasp(p.size[0], yaw, p.size[2], lean, **(t.L.gaps() if lean else {}))
         return g, np.r_[pl.xy, pl.z + p.size[2] / 2 + DROP], [k * math.pi / 2 for k in range(-1, 3)], LIFT
     ax = piece.R[:, 2]
     g = disc_grasp(p.size[0], p.size[1], math.atan2(ax[1], ax[0]))
@@ -371,6 +379,10 @@ def run_move(t, arm_id, pid, target, who=None):
     arm.weld(p)
     hand_p, hand_R = arm.hand_pose()
     off0 = hand_R.T @ (p.pose()[0] - hand_p)
+    want = np.array([0.0, 0.0, grasp.up])
+    if grasp.ahead:                                   # a leaning hand takes it a little farther out (``plan``)
+        out = arm.planner.out
+        want = want - grasp.ahead * hand_R.T @ np.array([math.cos(out), math.sin(out), 0.0])
     ok, why = arm.run(mv.carry)
     if not ok:
         return stop("carrying: " + why)
@@ -390,7 +402,7 @@ def run_move(t, arm_id, pid, target, who=None):
     reasons += probs
     return {"ok": not reasons, "reason": "; ".join(reasons) if reasons else "done", "moved": True,
             "error_m": round(err, 4), "yaw_pick": round(mv.yaw_pick, 3), "yaw_place": round(mv.yaw_place, 3),
-            "off_in_hand_mm": np.round(1000 * (off0 - [0, 0, grasp.up]), 2).tolist()}
+            "off_in_hand_mm": np.round(1000 * (off0 - want), 2).tolist()}
 
 
 def _after(t, arm, before, others0):

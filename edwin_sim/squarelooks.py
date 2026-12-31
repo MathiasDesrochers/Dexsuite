@@ -7,10 +7,11 @@ Words, fixed before the first run (S22):
 - A camera place is said in the board's axes, for a player who sits at -y: ``across`` (x), ``back`` (how far behind the board's
   middle), ``up``, ``pitch`` and ``turn``. Players 3 and 4 sit at +y: the same, mirrored. So players 1 and 2 can have one view, held
   by two different arms, and players 3 and 4 its mirror image.
-- A look counts when the whole board (the outline of its cells on the table, a cube on every cell) and a cube on each of the
+- A look counts when the whole board (the outline of its cells on the table, all along, a cube on every cell) and a cube on each of the
   player's own waiting places are in the picture, ``KEEP`` of each half side at most, nothing of the arm in front, its fingers
   open; at most 65 deg steep; the joints 5 deg inside Kinova's limits; the camera 10 mm off the arm's own links; the real arms'
-  planner, with a cube on every place, finds nothing nearer than it allows, and a way there from home.
+  planner, with a cube on every place, finds nothing nearer than it allows, and a way there from home. The other arms are ``ROOM``
+  away (the arms never stand quite where they were said to), ``WAY`` on the way there.
 - The look that counts and shows the board biggest wins; one place for all four if there is one within 10 % of the best.
 """
 
@@ -31,6 +32,8 @@ from edwin_sim.gen3lite import GRIP_OPEN, rotz
 from edwin_sim.twolooks import Side
 
 KEEP = 0.93          # of each half side: the collar may sit 1.5 deg off
+ROOM = 0.080, 0.130  # m: in its look the arm stays that far from one that plays, and from the broken one: a base may stand 5 cm and
+WAY = 0.055          # 8 deg off (``tables``); on the way there, from one that plays
 TABLE = "square"
 
 
@@ -90,7 +93,9 @@ class Eye(Side):
         s = np.linspace(-1, 1, 5)
         rim = np.array([[a * half, b * half, c * size[2]] for a in s for b in s for c in (0, 1)])
         own = [p for p in t.places.values() if p.kind == "slot" and p.owner == player]
-        self.need = np.concatenate([out, *[np.r_[p.xy, 0.0] + cube for p in cells], *[np.r_[p.xy, 0.0] + rim for p in own]])
+        edge = np.linspace(-w, w, 13)
+        line = np.array([[x, y, 0.0] for e in edge for x, y in ((e, -w), (e, w), (-w, e), (w, e))])           # a finger may stand between two corners
+        self.need = np.concatenate([out, line, *[np.r_[p.xy, 0.0] + cube for p in cells], *[np.r_[p.xy, 0.0] + rim for p in own]])
         self.board = (self.need - self.at.pos) @ self.R             # in the arm's frame, for ``refuse``
         self.face = out
         self.Tc, self.lens_h = self.one.cam["T"][:3, :3], np.asarray(self.one.cam["lens"], float)
@@ -125,9 +130,15 @@ class Eye(Side):
         lens = (lens - self.at.pos) @ self.R
         for flip in (False, True):
             for q in self.joints(lens, self.R.T @ Rz @ P.camera_axes(at[3], flip)):
-                bad = self.refuse(q, lens)
+                bad = self.refuse(q, lens) or self.crowded(q)
                 (why if bad else out).append(bad or (q, flip))
         return out, why or ["no joint angles reach it"]
+
+    def crowded(self, q) -> str:
+        for k, (x, _) in self.others.nearest(np.asarray(q, float), 0.0).items():
+            if x < ROOM[k not in T.ARMS]:
+                return f"too near {f'arm {k}' if k in T.ARMS else k}"
+        return ""
 
     def trip(self, q):
         """What the real look does before it moves (``edwin_real.look.plan``), and the safety check's own measure on the way:
@@ -156,6 +167,9 @@ class Eye(Side):
         for i in np.unique(np.searchsorted(gone, np.arange(0, gone[-1], 0.006))):
             for k, (x, _) in self.others.nearest(Qs[min(i, len(Qs) - 1)], 1.0).items():
                 near[k] = min(near.get(k, 9.0), x)
+        close = [k for k, v in near.items() if k in T.ARMS and v < WAY]
+        if close:
+            return None, f"{1000 * near[close[0]]:.0f} mm from arm {close[0]} on the way"
         there_near = {str(k): round(1000 * x, 1) for k, (x, _) in self.others.nearest(np.asarray(q, float), 0.0).items()}
         return {"s": round(fine.seconds, 1), "near_mm": {str(k): round(1000 * v, 1) for k, v in near.items()}, "in_the_look_mm": there_near}, ""
 
