@@ -27,6 +27,7 @@ EVERY = 0.006                     # m between two points looked at on a line
 CROSS = 0.007                     # m: nearer than that to another line, a point says nothing: both are dark
 MET = 0.30                        # the share of the lines' points in the picture that must be met: on a full board the cubes hide most
 BARE, BARE_ALL = 0.5, 0.10        # a line with more of it on bare paper than this isn't where the board is said to be; all of them together
+SHEETS = 0.0004, 0.09              # m, deg: how far off each printed sheet lies, cut and taped by hand (one sigma, each way)
 BEST = 0.010, 1.0                 # m, deg: it says it can't rather than give a place that may be more wrong than that
 SEEN, GONE = 60, 0.25              # so many points of the lines must show to say anything; more than this share of them gone: it shifted
 PIXEL = 0.35                      # px: a line's middle is never trusted better than that (lens, paper that isn't quite flat)
@@ -219,7 +220,8 @@ def _fit(g, T, f, size, pts, across, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0, 
         uv, z = _project(T, f, pts, size, lens)
         uv2, _ = _project(T, f, pts + 0.002 * across, size, lens)
         n = uv2 - uv
-        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        long = np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        n /= long
         wide = f * THIN / np.median(z)
         inside = (z > 0.05) & (uv[:, 0] > 4) & (uv[:, 0] < size[0] - 4) & (uv[:, 1] > 4) & (uv[:, 1] < size[1] - 4)
         if inside.sum() < 40:
@@ -255,7 +257,7 @@ def _fit(g, T, f, size, pts, across, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0, 
         r = d - J @ x
         met = ok & (np.abs(r) < max(1.5, 0.75 * wide))
         # bare: no line within reach, and all as light as the paper beside the lines that were met
-        seen = dict(uv=uv, inside=inside, met=met, bare=inside & ~met & (dark < DARK) & (light > 0.8 * _paper(g, uv, n, met, wide)), r=r, A=A)
+        seen = dict(uv=uv, inside=inside, met=met, bare=inside & ~met & (dark < DARK) & (light > 0.8 * _paper(g, uv, n, met, wide)), r=r, A=A, W=(J * (w / s ** 2)[:, None]).T, px=long[:, 0] / 0.002)
     return T, f, lens, seen
 
 
@@ -268,7 +270,7 @@ def _paper(g, uv, n, met, wide) -> float:
     return float(np.median(g[i, j]))
 
 
-def _judge(T, f, lens, seen, lines, pts, size, hidden) -> Found:
+def _judge(T, f, lens, seen, lines, pts, across, size, hidden) -> Found:
     met, inside = seen["met"], seen["inside"]
     see = inside if hidden is None else inside & (met | ~hidden(seen["uv"], size))
     share = float(met.sum() / max(1, see.sum()))
@@ -287,8 +289,18 @@ def _judge(T, f, lens, seen, lines, pts, size, hidden) -> Found:
     known = np.diag(np.r_[np.zeros(6), 1 / ZOOM_OFF ** 2, [1 / (LENS_OFF * size[1] / 1080) ** 2] * 2])
     C = np.linalg.inv((seen["A"] - known) / 6 + known)
     within = 2 * math.sqrt(np.trace(C[3:6, 3:6])), 2 * math.degrees(math.sqrt(np.trace(C[:3, :3])))
+    # and the sheets it's printed on: the lines of one are off together
+    B, along = np.linalg.inv(seen["A"]), np.abs(across[:, 0]) > 0.5
+    for q in range(4):
+        one = (pts[:, 0] > 0) == bool(q & 1), (pts[:, 1] > 0) == bool(q & 2)
+        here, mid = one[0] & one[1], pts[one[0] & one[1], :2].mean(0)
+        turn = (pts[:, 0] - mid[0]) * across[:, 1] - (pts[:, 1] - mid[1]) * across[:, 0]
+        for by, how in ((here & along, SHEETS[0]), (here & ~along, SHEETS[0]), (here * turn, math.radians(SHEETS[1]))):
+            v = B @ (seen["W"] @ (by * seen["px"])) * how
+            C = C + np.outer(v, v)
     if within[0] > BEST[0] or within[1] > BEST[1]:
         raise NotFound(f"the board is seen, but not well enough: the camera could be {1000 * within[0]:.0f} mm or {within[1]:.1f} degrees off")
+    within = 2 * math.sqrt(np.trace(C[3:6, 3:6])), 2 * math.degrees(math.sqrt(np.trace(C[:3, :3])))
     return Found(T, fov_of(f, size[1]), within, share, off, size, (float(lens[0]), float(lens[1])), seen["uv"][met])
 
 
@@ -325,7 +337,7 @@ def find(rgb, lines, near, spread: tuple = (math.radians(7), 0.06), places=None,
                 best = v, got
     if best is None:
         raise NotFound("the board isn't in the picture, or its lines can't be told from the rest")
-    return _judge(*best[1], lines, pts, size, hidden)
+    return _judge(*best[1], lines, pts, across, size, hidden)
 
 
 def follow(rgb, lines, last: Found, reach: int = 40, hidden=None) -> Found:
@@ -335,7 +347,7 @@ def follow(rgb, lines, last: Found, reach: int = 40, hidden=None) -> Found:
     got = _fit(g, last.T, focal(last.fov, size[1]), size, pts, across, [max(3, reach * k), max(3, reach * k / 2), 9, 5, 3, 3], lens)
     if got is None:
         raise NotFound("the board isn't where it was, or something stands in front of it")
-    return _judge(*got, lines, pts, size, hidden)
+    return _judge(*got, lines, pts, across, size, hidden)
 
 
 def _again(rgb, lines, last):

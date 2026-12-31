@@ -65,6 +65,24 @@ def test_where_it_stands_from_its_picture(scene):
     assert mm < 5 and deg < 0.5 and np.abs(eye.joints(f.T) - q).max() < 1.5 * DEG
 
 
+def test_the_sheets_taped_a_little_off():
+    """The board is printed on several sheets: with each quarter 0.4 mm off, the place is as good as it says, no better."""
+    w, q = eye.What("tictactoe"), eye.plan()
+    paper = Paper(w.t)
+    paper._draw()
+    a, k = np.asarray(paper.im).copy(), round(0.0004 / Paper.DOT)
+    i, j = round(paper.h + paper.lo[1] / Paper.DOT), round(-paper.lo[0] / Paper.DOT)                       # the board's middle in the drawing
+    for part, by in (((slice(None, i), slice(None, j)), (k, k)), ((slice(i, None), slice(None, j)), (-k, k)), ((slice(None, i), slice(j, None)), (0, -k))):
+        a[part] = np.roll(a[part], by, (0, 1))
+    from PIL import Image
+
+    paper.im = Image.fromarray(a)
+    T = eye.cameras_at(q)
+    f = eye.Placing("tictactoe").find(paper.photo(T, boardfind.FOV, HD))
+    mm, deg = off(f.T, T)
+    assert 0.3 < mm < 1000 * f.within[0] and deg < f.within[1] and 8 < 1000 * f.within[0] < 25
+
+
 def test_it_says_when_it_can_not(tmp_path):
     p = eye.Placing("tictactoe")
     grey = np.full((1080, 1920, 3), 150, np.uint8)
