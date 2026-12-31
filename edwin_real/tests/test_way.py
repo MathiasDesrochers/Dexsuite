@@ -105,3 +105,12 @@ def test_the_holders_side(pair, with_camera, make_guards):
     assert passes([*ways[-2::-1], FOLD], ways[-1], with_camera, 2.0), "it can't come back with the camera on"
     with pytest.raises(Refused, match="--camera"):
         look.collar_way(FOLD, make_guards())
+
+
+def test_already_there(arm_on):
+    """An arm that waits where it's asked to wait: nothing is sent. A way of a thousandth of a degree lasts less than the arm takes for a point."""
+    said = []
+    for off in (0.0, 0.0005, 0.02):
+        with arm_on(q=move.table_home() + np.array([off, 0, 0, 0, 0, 0]) * DEG, said=said) as (s, arm):
+            s.grip = s._grip_to = 1.0
+            assert way.go(arm, move.table_home(), 1.0, "to wait") == [] and "there already" in said[-1]

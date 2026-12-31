@@ -85,12 +85,12 @@ def tilted(s, true, slope, q):
     return s.q if will[2] < min(was[2], -slope * (will[0] + 0.11)) else q
 
 
-def session(seat, tmp_path, off=(), up=0.035, slope=0.0):
+def session(seat, tmp_path, off=(), up=0.035, slope=0.0, sag=weight):
     n = P.nominal(seat)
     true = P.Place(seat, n.pos + [0.018, -0.012, up], n.yaw + 3 * DEG)            # its base isn't quite where somebody said
     with StandIn(q=move.table_home(), rate=10) as s:
         s.grip, s._grip_to, s.table = 1.0, 1.0, -true.pos[2]
-        s.sag = weight(s)
+        s.sag = sag(s)
         if slope:                                                                 # the table goes down along the sheet, mm a m
             s._held_up = lambda q, f=s._held_up: tilted(s, true, slope, q)
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
@@ -115,6 +115,14 @@ def test_a_table_that_slopes(tmp_path):
     p, true, who, said = session(1, tmp_path, slope=0.018)
     assert not any("NO" in x for x in said) and 0.6 * DEG < p.lean < 1.5 * DEG
     assert np.linalg.norm((p.pos - true.pos)[:2]) < 0.002
+
+
+@pytest.mark.parametrize("seat", (1, 2))
+def test_the_paper_holds_a_whole_step_back(seat, tmp_path):
+    """The fingertips end a step right on the paper and don't feel it yet: the next one can't move them at all. It isn't an arm that
+    doesn't start (seen once in fifteen, in the pretend lab, 30 Dec)."""
+    p, true, who, said = session(seat, tmp_path, up=0.0360001, sag=lambda s: lambda: np.zeros(6))
+    assert [x for x in said if x.startswith("NO")] == [] and np.linalg.norm(p.pos - true.pos) < 0.0015
 
 
 def split(keys):

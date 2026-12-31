@@ -20,6 +20,7 @@ DEG = model.DEG
 WIDE = 40.0 * DEG            # a pose between may be this far outside the two ends, joint by joint
 PATIENCE = 20.0              # s to look for one
 AFTER = 1.5                  # s to look for a better one
+THERE = 0.05 * DEG           # it stands there: a way that short lasts less than the arm takes for a point
 OUT = 10.0 * DEG             # a joint that comes out of the fold stops this far inside its limit
 
 
@@ -106,6 +107,9 @@ def go(arm, goal, speed: float = 1.0, what: str = "") -> list:
     ways = goal(s.q, grip) if callable(goal) else find(s.q, goal, arm.guards, grip, speed)
     if len(ways) > 1:
         arm.say(f"{what or 'there'}: not straight, by {np.round(ways[0] / DEG).astype(int).tolist()} deg")
+    if len(ways) == 1 and np.abs(ways[0] - s.q).max() < THERE:
+        arm.say(f"{what or 'there'}: it's there already")
+        return out
     for k, q in enumerate(ways if arm.go else ways[:1]):
         out.append(arm.go_to(q, speed, what + (f", {k + 1} of {len(ways)}" if len(ways) > 1 else "")))
     return out

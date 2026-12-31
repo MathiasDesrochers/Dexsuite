@@ -38,6 +38,8 @@ FELT = 0.0003                  # m: the fingertips end that much higher than the
 STUCK = (0.002, 0.0014)        # m: or, asked to go down by the first, they end higher than before by the second, against what's asked
 UNDER = 0.085                  # m: how far under the arm's base the table may be, as long as no mark has said it: its plate is that high
 SOFT = 0.3                     # how fast those small steps are (``--speed``)
+NOTHING = 0.005 * DEG          # a step that small lasts less than the arm takes for a point: it's there
+HELD = 1.5 * DEG               # a small step may end this far from where it was asked to: the paper can hold all of its 2 mm back
 TURN, UP = 12.0 * DEG, 30.0 * DEG     # a small step that turns a joint more than this isn't one; the same for lifting the hand
 ROOM = 0.030                   # m over what the guards keep from another arm: the steps around a mark need some
 TIP = np.array([0.0, 0.0, model.TIP_CLOSED])
@@ -181,8 +183,9 @@ class Touch:
         q, off, askew = self.ik.solve(to - self.R @ TIP, self.R, self.q)
         if off > 2e-4 or askew > 2e-3 or np.abs(q - self.q).max() > turn:
             raise Refused("the arm can't bring its hand there from where it is")
-        with self._low(), _quiet(self.arm):
-            self.arm.go_to(q, speed, "a small step")
+        if np.abs(q - self.arm.read().q).max() > NOTHING:
+            with self._low(), _quiet(self.arm):
+                self.arm.go_to(q, speed, "a small step")
         self.q, self.at = q, np.asarray(to, float)
 
     @contextlib.contextmanager
@@ -190,16 +193,16 @@ class Touch:
         """The guards for a step near the paper: they stop the fingertips 8 mm under the marks touched so far: the table may slope a
         little. What keeps them from pushing hard is that each step is small, and feels the paper."""
         g = self.arm.guards
-        old = g.floor, g.margin
+        old = g.floor, g.margin, self.arm.at_goal
         z = -UNDER
         if self.tips:
             wide = model.hand_point(self.q, TIP)[2] - (g.lowest(self.q)[0][0] + g.floor.point[2])         # the guards take the fingers
             z = min(t[2] for t in self.tips.values()) - 0.010 - max(0.0, wide)                            # half open: they reach lower
-        g.floor, g.margin = Floor(np.array([0.0, 0.0, z])), g.min_margin
+        g.floor, g.margin, self.arm.at_goal = Floor(np.array([0.0, 0.0, z])), g.min_margin, HELD
         try:
             yield
         finally:
-            g.floor, g.margin = old
+            g.floor, g.margin, self.arm.at_goal = old
 
     def _higher(self) -> float:
         z = [model.hand_point(self.arm.read().q, TIP)[2] for _ in range(5)]

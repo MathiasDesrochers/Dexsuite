@@ -153,6 +153,7 @@ class Arm:
         self._log = open(log, "a", buffering=1) if log else None
         self._undo_dir = undo_dir
         self._undo: list = []                    # (what, function) to run before closing
+        self.at_goal = AT_GOAL                   # rad: that near its end a path is done
         self._moving = False
         self._left = None                        # (when, joints) at the end of our last move
         self._events: list = []
@@ -569,7 +570,7 @@ class Arm:
             off = float(np.abs(s.q - goal).max())
             still_since = (still_since or time.time()) if s.still else None
             rest = time.time() - still_since if still_since else 0.0
-            if off < AT_GOAL and still_since and (ended or (rest > 0.5 and el > fine.seconds + FIRST[1])):      # (a move of a
+            if off < self.at_goal and still_since and (ended or (rest > 0.5 and el > fine.seconds + FIRST[1])):      # (a move of a
                 #                                      fraction of a degree is "there" before it starts)
                 rep.took_s, rep.end_off_deg = el, off / DEG
                 return
