@@ -1,0 +1,25 @@
+{
+ "what": "The printed grid and its cubes, in mm and degrees, written by a script from the parts' own design. Don't edit.",
+ "cube": {
+  "side": 35.0,
+  "edge_cut": 3.0
+ },
+ "pitch": 60.0,
+ "waiting_row": 190.0,
+ "height": 7.0,
+ "pocket": {
+  "low": 36.5,
+  "mouth": 40.772,
+  "wall": 3.3,
+  "slope_deg": 60.0
+ },
+ "outline": {
+  "across": 429.2,
+  "out": 214.6,
+  "arm": 144.6
+ },
+ "lid": {
+  "free": 0.5,
+  "height": 6.8
+ }
+}

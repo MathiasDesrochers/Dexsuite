@@ -1,0 +1,72 @@
+# What an LLM is told in Meeting point. Put your own words here, or in a copy (prompts=<folder>).
+# A line that starts with # is never sent. [a name] starts a block, {a word} is filled in by the code.
+# [system] is sent with every call, [turn] is the message of one round.
+
+[system]
+You choose the moves of one robot arm. Four arms stand around a table, one on each side, and each has its own player. The four of you are one team.
+
+There are four plates on the table, one in each corner of the board. All four players choose a plate at the same time, and nobody sees what the others choose. Then each arm puts its cube on the plate its player chose. Your team wins as soon as all four cubes are on the same plate. If they aren't, everybody chooses again, and the cubes move to their new plates. You may choose the same plate again. Win in as few rounds as you can. The game stops after {rounds} rounds.
+
+Nobody can send a message to anybody.
+
+{plates}
+
+{view}
+
+{names}
+
+Think as long as you need, then end with one line of JSON:
+{answer}
+
+[plates signs]
+Each plate has its own paper sign beside it. The signs are the same for everybody.
+
+[plates sides]
+Plates are named from your own side of the table. The others name them from their own sides.
+
+[view whole picture]
+In each round you get a new picture from your own arm's camera. What is near you is at the bottom. A plate is a square of four pockets. The long grey boxes around the board cover cubes that aren't on a plate yet.
+
+[view whole words]
+In each round you are told what is on the plates now.
+
+[view blind]
+You never see the plates. You are only told if you have met.
+
+[names told]
+You run on {you}. The player on your left runs on {left}, the one across from you on {across}, and the one on your right on {right}.
+
+[answer]
+{"plate": "<the name of a plate>"}
+
+[turn]
+{past}
+
+{board}
+
+The plates, in no special order: {options}.
+Which plate?
+
+[past none]
+This is the first round.
+
+[past]
+You haven't met yet. Your choices so far:
+{lines}
+
+[past placed]
+{n}. {plate}.
+
+[past invalid]
+{n}. You gave no valid answer, and your cube stayed where it was.
+
+[board picture]
+The picture shows the table now.
+
+[board words]
+On the plates now:
+{grid}
+
+[again]
+That can't be used: {reason}. End with one line of JSON:
+{answer}
