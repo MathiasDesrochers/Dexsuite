@@ -26,7 +26,7 @@ LENS_OFF = 6.0                    # px at 1080 rows: how far from the picture's 
 EVERY = 0.006                     # m between two points looked at on a line
 CROSS = 0.007                     # m: nearer than that to another line, a point says nothing: both are dark
 MET = 0.30                        # the share of the lines' points in the picture that must be met: on a full board the cubes hide most
-BARE = 0.5                        # a line with more of it on bare paper than this isn't where the board is said to be
+BARE, BARE_ALL = 0.5, 0.10        # a line with more of it on bare paper than this isn't where the board is said to be; all of them together
 BEST = 0.010, 1.0                 # m, deg: it says it can't rather than give a place that may be more wrong than that
 SEEN, GONE = 60, 0.25              # so many points of the lines must show to say anything; more than this share of them gone: it shifted
 PIXEL = 0.35                      # px: a line's middle is never trusted better than that (lens, paper that isn't quite flat)
@@ -280,7 +280,8 @@ def _judge(T, f, lens, seen, lines, pts, size, hidden) -> Found:
     ways = [sum((met & k).sum() >= 6 for k, (a, b) in zip(on, lines) if abs((b - a)[i]) < 1e-6) for i in (0, 1)]
     if min(ways) < 2:
         raise NotFound("too few of the board's lines can be seen")
-    if any((seen["bare"] & k).sum() > max(6, BARE * (see & k).sum()) for k in on):
+    bare = seen["bare"] & see
+    if bare.sum() > max(12, BARE_ALL * (met.sum() + bare.sum())) or any((bare & k).sum() > max(6, BARE * (see & k).sum()) for k in on):
         raise NotFound("some of the board's lines aren't where they should be: is it the board for this game?")
     # Two points of a line a few px apart see the same blur and the same bend of the paper: count the points as a sixth as many
     known = np.diag(np.r_[np.zeros(6), 1 / ZOOM_OFF ** 2, [1 / (LENS_OFF * size[1] / 1080) ** 2] * 2])

@@ -40,8 +40,8 @@ def nearest(folder, corner: bool) -> dict:
         log, = folder.glob(f"*-game-arm{n}.jsonl")
         o = others.Others({k: others.Seen(wait, 1.0, [("", at[k].pos, at[k].yaw)]) for k in THREE if k != n}, (at[n].pos, at[n].yaw), pair)
         if corner:
-            q = np.array(others.last_seen()["N1"]["q_deg"]) * DEG
-            o.arms[1] = others.Seen(q, 0.0, [("", *P.told(1))])
+            last = others.last_seen()["N1"]
+            o.arms[1] = others.Seen(np.array(last["q_deg"]) * DEG, last["grip"], [("", *P.told(1))])
         said = [x for x in records(log) if x["what"] == "at"]
         assert len(said) > 50
         gaps = [o.nearest(x["q"], x["grip"]) for x in said]

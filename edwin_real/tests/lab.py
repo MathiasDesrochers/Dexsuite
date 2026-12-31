@@ -37,8 +37,9 @@ CAMERAS = {"CAM-X": 4, "CAM-Y": 2, "CAM-Z": 3}                                  
 
 
 class Lab:
-    def __init__(self, home, monkeypatch, said: dict, rate: float = RATE, kind: str | None = None, off: dict = OFF):
-        """``said``: where the arms stand (``table.json``); ``kind``: "square"; ``off``: how far each truly is from there."""
+    def __init__(self, home, monkeypatch, said: dict, rate: float = RATE, kind: str | None = None, off: dict = OFF, eye_q=None):
+        """``said``: where the arms stand (``table.json``); ``kind``: "square"; ``off``: how far each truly is from there. ``eye_q``: arm 1 stands
+        like that (rad), a camera on its hand: it only looks (``eye.py``)."""
         from test_touch import Somebody, weight
 
         import edwin_real.__main__ as main
@@ -47,7 +48,7 @@ class Lab:
         self.let_go: list = []                                # [(arm, joints (rad))]: where each cube was let go
         monkeypatch.setenv("EDWIN_REAL_HOME", str(home))
         monkeypatch.setenv("EDWIN_ARM_LOGIN", "a:b")
-        self.kind = kind
+        self.kind, self.eye_q = kind, eye_q
         self.table(said)
         self.true = {n: P.Place(n, P.nominal(n).pos * [1, 1, 0] + d, P.nominal(n).yaw + t * DEG) for n, (d, t) in off.items()}      # d's z: from the table
         for n in (1, 2, 3, 4):
@@ -107,6 +108,8 @@ class Lab:
         # ---- the cameras
         found = [camfind.Found(f"/dev/none{i}", "RealSense D435i", f"1-{i}", s, 5000, True) for i, s in enumerate(CAMERAS)]
         found.append(camfind.Found("/dev/none9", "Wide", "1-9", "CAM-W", 480, False))
+        if eye_q is not None:
+            found.append(camfind.Found("/dev/none8", "RealSense D435i", "1-8", "CAM-V", 5000, True))
         monkeypatch.setattr(camfind, "find", lambda *a, **k: found)
         monkeypatch.setattr(camlook, "first", self.picture)
         everyone = camlook.everyone
@@ -121,6 +124,12 @@ class Lab:
                 lab.opened.append(tuple(seats_))
                 super().__init__(seats_, pretend=True, **kw)
 
+            def start(self_, *a):
+                super().start(*a)
+                if 1 in self_.keepers and lab.eye_q is not None:
+                    lab.arm1_sees(self_)
+                return self_
+
         monkeypatch.setattr(C, "Cameras", Pretend)
         monkeypatch.setattr(camlook, "Cameras", Pretend)
         start, stop = G.RealMirror.__init__, G.RealMirror.close
@@ -130,7 +139,8 @@ class Lab:
             if m.cams is not None and not m.pretend:
                 from edwin_real.pretendcam import Eyes
 
-                m.eyes = Eyes(SimpleNamespace(table=m.table, game=m.game, pretend=self.arms, has_wide=m.has_wide), m.cams)
+                m.eyes = Eyes(SimpleNamespace(table=m.table, game=m.game, pretend=self.arms, has_wide=m.has_wide, looks_only=m.looks_only), m.cams)
+                m.eyes.eye_q = self.eye_q
                 m.eyes.once()
                 m.eyes.start()
 
@@ -145,6 +155,13 @@ class Lab:
     def table(self, said: dict):
         """Somebody writes where the arms stand."""
         (self.home / "table.json").write_text(json.dumps({"arms": said, **({"table": self.kind} if self.kind else {})}))
+
+    def arm1_sees(self, cams, scene: str = "tictactoe"):
+        """What arm 1's camera shows from where it stands now: the printed board, without cubes."""
+        from edwin_real import eye
+        from edwin_real.pretendcam import Paper
+
+        cams.tell(1, eye.eye_photo(Paper(eye.stand(getattr(self, "scene", scene))), self.eye_q, cams.size(1), eye.fingers_now()))
 
     def picture(self, f, frames=1, wait=0):
         """What a camera sees while the hands open one by one: its own fingers large, the others' small."""
