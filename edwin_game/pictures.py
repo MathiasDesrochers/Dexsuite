@@ -50,7 +50,7 @@ class Album:
         Image.fromarray(rgb).save(path, compress_level=3)
         if "camera_at" in more:                 # a real arm's: for ``picread``, which finds the places by where the camera was
             with open(path + ".json", "w") as f:
-                json.dump({"camera_at": more["camera_at"]}, f)
+                json.dump({k: more[k] for k in ("camera_at", "fov_deg") if k in more}, f)
         self.info[path] = {"path": os.path.abspath(path), "sha256": fingerprint(path), "game": getattr(game, "tag", None),
                            "turn": game.turn, "arm": arm, **taken_by(game, arm, kind), "kind": kind, "board": played(game.board), **more}
         return path
@@ -61,6 +61,9 @@ def taken_by(game, arm: int, kind: str) -> dict:
     settings = getattr(game, "settings", None)
     if kind != "own_picture" or not players.shared(settings):
         return {}
+    eye = players.eye_of(arm, settings)
+    if eye:                                     # taken by the arm that never moves
+        return {"robot_arm": None, "look": None, "looks_through": eye}
     return {"robot_arm": players.arm_of(arm, settings), "look": players.look_of(arm, settings)}
 
 
@@ -209,7 +212,10 @@ def shoot(views, arm: int, kind: str, drive: bool) -> tuple:
     else:
         raise ValueError(f"no picture in view {kind}")
     unseen = sorted(k for k in {**look.pieces, **look.places} if k not in look.seen and k in on_board(views.t))
-    return look.rgb, {"look_s": look.seconds, "not_seen": unseen, "seen": sorted(k for k in look.seen)}
+    more = {"look_s": look.seconds, "not_seen": unseen, "seen": sorted(k for k in look.seen)}
+    if look.whole is not None:                  # cut around the board: where the camera was and how it was zoomed, for ``picread``
+        more.update(camera_at=look.T.round(6).tolist(), fov_deg=round(look.fov, 4))
+    return look.rgb, more
 
 
 def on_board(t) -> set:

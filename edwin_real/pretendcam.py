@@ -153,3 +153,63 @@ class Eyes(threading.Thread):
         self.end.set()
         if self.is_alive():
             self.join(2)
+
+
+# ---- the printed board, for the camera that has to find it -----------------------------------------------------------
+class Paper:
+    """The sheets ``mat.py`` prints, lying on the table, as a camera sees them: the board's lines, the waiting squares, white paper on
+    a darker table. ``photo`` takes a picture of them."""
+
+    DOT = 0.0004                                                 # m per pixel of the drawing
+
+    def __init__(self, t):
+        from PIL import Image, ImageDraw
+
+        from edwin_real.boardfind import grid_lines
+
+        side = next(p.size[0] for p in t.pieces.values() if p.movable)
+        slots = [p for p in t.places.values() if p.kind == "slot"]
+        lines = grid_lines(t)
+        xy = np.concatenate([lines.reshape(-1, 2), *[np.asarray(p.xy) + side * np.array([[-1, -1], [1, 1]]) for p in slots]])
+        self.lo, hi = xy.min(0) - 0.012, xy.max(0) + 0.012
+        w, h = np.ceil((hi - self.lo) / self.DOT).astype(int)
+        im = Image.new("RGB", (int(w), int(h)), (236, 236, 232))
+        d, at = ImageDraw.Draw(im), lambda p: tuple(((np.asarray(p) - self.lo) / self.DOT * [1, -1] + [0, h]).tolist())       # noqa: E731
+        for a, b in lines:
+            d.line([at(a), at(b)], fill=(25, 25, 25), width=3)
+        for p in slots:
+            x = np.asarray(p.xy)
+            c = [at(x + side / 2 * np.array(s)) for s in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]
+            d.line(c, fill=(70, 70, 70), width=1)
+            d.text(at(x + [-0.012, 0.002]), f"player {p.owner}", fill=(128, 128, 128))
+        c = np.zeros(2)
+        for v in ([0.005, 0], [0, 0.005]):
+            d.line([at(c - v), at(c + v)], fill=(60, 60, 60), width=1)
+        self.im, self.h = im, int(h)
+
+    def photo(self, T, fov: float, size: tuple, shapes: list = (), hides: np.ndarray | None = None, centre=(0.0, 0.0), table=(120, 112, 104), fine: int = 2):
+        """(rows, columns, 3): seen by a camera at ``T`` (x right, y up, looking along -z). ``shapes``: over it, as ``PretendCam.show``'s;
+        ``hides``: what the camera's own fingers cover; ``centre``: (px) how far the lens's middle is from the picture's."""
+        import math
+
+        from PIL import Image, ImageDraw
+
+        W, H = fine * size[0], fine * size[1]
+        f, T = H / 2 / math.tan(math.radians(fov / 2)), np.asarray(T, float)
+        R, c = T[:3, :3], T[:3, 3]
+        # picture (column, row) -> a ray -> the table -> the drawing
+        ray = R @ np.array([[1 / f, 0, -(W / 2 + fine * centre[0]) / f], [0, -1 / f, (H / 2 + fine * centre[1]) / f], [0, 0, -1.0]])
+        floor = np.array([-c[2] * ray[0] + c[0] * ray[2], -c[2] * ray[1] + c[1] * ray[2], ray[2]])                           # x, y on the table, over w
+        k = 1 / self.DOT
+        M = np.array([k * (floor[0] - self.lo[0] * floor[2]), -k * (floor[1] - self.lo[1] * floor[2]) + self.h * floor[2], floor[2]])
+        M = M / M[2, 2]
+        im = self.im.transform((W, H), Image.Transform.PERSPECTIVE, M.ravel()[:8].tolist(), Image.Resampling.BILINEAR, fillcolor=tuple(table))
+        if shapes:
+            d = ImageDraw.Draw(im)
+            for pts, rgb in shapes:
+                d.polygon([(fine * (u + centre[0]), fine * (v + centre[1])) for u, v in pts], fill=tuple(rgb))
+        a = np.asarray(im.reduce(fine) if fine > 1 else im)
+        if hides is not None:
+            m = np.asarray(Image.fromarray((hides * 255).astype(np.uint8)).resize(size, Image.Resampling.BILINEAR)) > 127
+            a = np.where(m[..., None], np.uint8(28), a)
+        return a

@@ -2,8 +2,10 @@
 With ``arms: 3`` (in a game's settings and in its scene's config) three Gen3 lite play for four players: players 1 and 3
 have arms 1 and 3, players 2 and 4 share arm 2, which turns to its right for one and to its left for the other.
 
+On the table where the broken arm looks (``table: square_eye``) player 4's pictures are that arm's (``eye_of``), and arm 2 moves its pieces.
+
 Everywhere in a game ``arm``, ``owner``, ``agents``, ``teams`` and ``turn_order`` mean the player. Only what drives a motor
-or takes a picture asks ``arm_of``. The numbers are ``edwin_sim/three_arms.json``'s
+or takes a picture asks ``arm_of`` (or ``eye_of``). The numbers are ``edwin_sim/three_arms.json``'s
 (``edwin_sim/three_arms.py``).
 
 Also here: the words for a player. ``view.calls_them: arm | player`` picks how a prompt calls the ones around the table
@@ -37,12 +39,28 @@ def arm_of(player: int, config: dict | None) -> int:
 
 def look_of(player: int, config: dict | None) -> str | None:
     """``right`` or ``left``: which way the shared arm turns for this player's picture; None for an arm of its own."""
-    return three_arms.look_of(player) if shared(config) else None
+    return three_arms.look_of(player, three_arms.table_of(config)) if shared(config) else None
+
+
+def eye_of(player: int, config: dict | None) -> str | None:
+    """The arm that takes this player's pictures and never moves, if it isn't the one that moves its pieces."""
+    return three_arms.eye_of(player, three_arms.table_of(config)) if shared(config) else None
 
 
 def seat_of(player: int, config: dict | None) -> int:
     """The side of the table this player is told it from: where its picture is taken from."""
-    return three_arms.sees_as(player) if shared(config) else int(player)
+    return three_arms.sees_as(player, three_arms.table_of(config)) if shared(config) else int(player)
+
+
+def who_does_what(player: int, config: dict | None) -> str:
+    """Where one arm looks and another moves, for people (the log, the film, the page), never for a player: "player 4 decides from arm 1's
+    camera, arm 4 moves its cube". '' for a player whose own arm does both. The numbers are those painted on the lab's arms."""
+    eye = eye_of(player, config)
+    if not eye:
+        return ""
+    table = three_arms.table_of(config)
+    return (f"player {player} decides from arm {three_arms.real_number(eye, table)}'s camera, "
+            f"arm {(config.get('seats') or {}).get(arm_of(player, config), three_arms.real_number(arm_of(player, config), table))} moves its cube")
 
 
 # ---------------------------------------------------------------------- the words

@@ -22,7 +22,7 @@ import time
 import numpy as np
 
 from edwin_sim import three_arms
-from edwin_sim.armview import Views, to_pixels, where
+from edwin_sim.armview import FOV_V, Views, to_pixels, where
 
 # (player, place): a drawn game that fills the board, X for 1 and 3, O for 2 and 4; the shape game is 1 and 3 alone
 GAMES = {
@@ -77,7 +77,9 @@ class Watch:
 
 def turned(t, player, T) -> float:
     """How far the picture is turned (degrees) from upright for its player: 0 is the seat it sees from at the bottom."""
-    d = np.r_[np.array(t.L.ARM_DIRS[three_arms.sees_as(player)], float), 0.0]
+    from edwin_sim import layout_gen3_lite
+
+    d = np.r_[np.array(layout_gen3_lite.ARM_DIRS[three_arms.sees_as(player, three_arms.table_of(t.config))], float), 0.0]
     uv, _ = to_pixels(T, np.array([0.05 * d, -0.05 * d]))            # nearer to that seat, farther from it
     x, y = uv[0] - uv[1]
     return math.degrees(math.atan2(x, y))                          # rows go down: the nearer point is lower, so y > 0
@@ -87,7 +89,7 @@ def board_cells(t):
     return [k for k, p in t.places.items() if p.kind in ("spot", "cell", "column")]
 
 
-def cut(t, views, T) -> dict:
+def cut(t, views, T, fov=FOV_V) -> dict:
     """{cell cut by the picture's edge: how far outside its worst corner is, px}. A column: the rack's face, as the camera sees it."""
     from edwin_sim.armview import rack_cells
 
@@ -99,7 +101,7 @@ def cut(t, views, T) -> dict:
     for k in board_cells(t):
         x, y = t.places[k].xy
         pts = racks[k].reshape(-1, 3) if racks else [(x + a * half, y + b * half, 0.0) for a in (-1, 1) for b in (-1, 1)]
-        uv, z = to_pixels(T, pts, views.res)
+        uv, z = to_pixels(T, pts, views.res, fov)
         far = float(max(np.max(-uv), np.max(uv - np.array(views.res)))) if np.all(z > 0) else math.inf
         if far > 0:
             out[k] = round(far, 1)
@@ -110,7 +112,7 @@ def look(t, views, player, out, pictures):
     with Watch(t, t.arm_of(player)) as w:
         s = views.look(player)
     miss = [k for k in board_cells(t) if k not in s.seen]
-    r = {"player": player, "arm": t.arm_of(player), "seconds": s.seconds, "board_not_seen": miss, "cut_px": cut(t, views, s.T),
+    r = {"player": player, "arm": t.arm_of(player), "seconds": s.seconds, "board_not_seen": miss, "cut_px": cut(t, views, s.T, s.fov),
          "touched": sorted(w.seen), "turned_deg": round(turned(t, player, s.T), 1), "home": t.arms[t.arm_of(player)].at_home()}
     if pictures:
         import imageio

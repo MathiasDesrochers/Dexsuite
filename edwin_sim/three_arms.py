@@ -12,6 +12,10 @@ nowhere else. ``EDWIN_THREE_ARMS`` in the environment: another such file, to try
 45 degrees in its middle, so each arm stands 452 mm from the middle and looks past it. Straight down it doesn't reach the far
 cells: the hand leans outward (``lean_deg``). Its numbers are ``three_arms_square.json``'s: where the arms stand (``bases``), the
 broken arm at the fourth corner (``still``), a look for each player, the waiting places. ``EDWIN_THREE_ARMS_SQUARE``: another such file.
+
+**The same table, the broken arm looking** (``table: square_eye``): it stands up with its power off and never moves; its camera is player 4's,
+and arm 2 moves player 4's pieces. So who **looks** and who **moves** are said separately (``eye_of``, ``arm_of``). Each player then sees the
+table from its own side, and arm 2 has one look, from its own (``"2"``). Its numbers are the file's ``eye``: what differs from ``square``.
 """
 
 from __future__ import annotations
@@ -25,7 +29,8 @@ import numpy as np
 
 FILE = os.environ.get("EDWIN_THREE_ARMS") or os.path.join(os.path.dirname(__file__), "three_arms.json")
 SQUARE = os.environ.get("EDWIN_THREE_ARMS_SQUARE") or os.path.join(os.path.dirname(__file__), "three_arms_square.json")
-TABLES = (None, "square")
+EYE = "square_eye"
+TABLES = (None, "square", EYE)
 SAME_PLACE = 0.001     # m
 
 
@@ -35,9 +40,17 @@ def _read(path: str) -> dict:
         return json.load(f)
 
 
+@functools.lru_cache(maxsize=4)
+def _with_the_eye(path: str) -> dict:
+    d = _read(path)
+    e = d["eye"]
+    return {**d, "players": e["players"], "still": e["still"],
+            "boards": {k: {**b, "looks": {**{n: v for n, v in b["looks"].items() if n in "13"}, **e["looks"][k]}} for k, b in d["boards"].items()}}
+
+
 def data(table: str | None = None) -> dict:
-    """The numbers of the table: ``None``, the one around which three arms stand 320 mm from the middle; or "square"."""
-    return _read(SQUARE if table == "square" else FILE)
+    """The numbers of the table: ``None``, the one around which three arms stand 320 mm from the middle; "square", or "square_eye"."""
+    return _with_the_eye(SQUARE) if table == EYE else _read(SQUARE if table else FILE)
 
 
 ARMS = tuple(int(a) for a in data()["arms"])
@@ -51,12 +64,13 @@ def is_on(config: dict | None) -> bool:
         raise ValueError(f"arms: {n}: a table has 4 arms, or 3 (two players share one)")
     which = (config or {}).get("table")
     if which not in TABLES or which and n != 3:
-        raise ValueError(f"table: {which}: there is 'square', the one three arms play on as it was built (arms: 3), or none said")
+        raise ValueError(f"table: {which}: there is 'square', the one three arms play on as it was built (arms: 3), 'square_eye', the same with "
+                         "the broken arm looking for player 4, or none said")
     return n == 3
 
 
 def table_of(config: dict | None) -> str | None:
-    """Which three-arm table: "square", or None for the first one."""
+    """Which three-arm table: "square" or "square_eye", the one that was built; or None for the first one."""
     return (config or {}).get("table") if is_on(config) else None
 
 
@@ -65,26 +79,37 @@ def leans(table: str | None, arm: int) -> tuple:
     return tuple(math.radians(v) for v in data(table)["lean_deg"][str(arm)]) if table else (0.0,)
 
 
-def _player(player: int) -> dict:
+def _player(player: int, table: str | None = None) -> dict:
     try:
-        return data()["players"][str(int(player))]
+        return data(table)["players"][str(int(player))]
     except KeyError:
         raise ValueError(f"no player {player}: players are {PLAYERS[0]} to {PLAYERS[-1]}") from None
 
 
 def arm_of(player: int) -> int:
-    """The arm that plays for this player."""
+    """The arm that plays for this player: the same on every table."""
     return int(_player(player)["arm"])
 
 
-def look_of(player: int) -> str | None:
-    """Which way the shared arm turns for this player's picture, "right" or "left"; None for an arm of one's own."""
-    return _player(player).get("look")
+def look_of(player: int, table: str | None = None) -> str | None:
+    """Which way the shared arm turns for this player's picture, "right" or "left"; None for an arm of one's own, and where the broken
+    arm looks: nobody turns there."""
+    return _player(player, table).get("look")
 
 
-def sees_as(player: int) -> int:
+def eye_of(player: int, table: str | None = None) -> str | None:
+    """The arm that takes this player's picture and never moves (its name in ``still``); None: the arm that moves takes it."""
+    return _player(player, table).get("eye")
+
+
+def sees_as(player: int, table: str | None = None) -> int:
     """The seat whose picture this player's looks like: its own, but for the two that share an arm."""
-    return int(_player(player).get("sees_as", player))
+    return int(_player(player, table).get("sees_as", player))
+
+
+def real_number(arm, table: str | None = None):
+    """The number painted on an arm of the lab's table, for what people read. ``arm``: one that plays, or a ``still`` one's name."""
+    return data(table).get("eye", {}).get("real", {}).get(str(arm), arm) if table else arm
 
 
 def _board(board: str, table: str | None = None) -> dict:
@@ -110,8 +135,8 @@ def look_q(board: str, side: str, table: str | None = None) -> np.ndarray:
 
 
 def look_name(player: int, table: str | None = None) -> str | None:
-    """What this player's look is called for ``look_q``; None: the look every arm of a table for four has."""
-    return look_of(player) or (str(arm_of(player)) if table else None)
+    """What this player's look is called for ``look_q``; None: the look every arm of a table for four has. Not for a player with an ``eye_of``."""
+    return look_of(player, table) or (str(arm_of(player)) if table else None)
 
 
 def stands(arm: int, table: str) -> tuple:
@@ -124,6 +149,16 @@ def still(table: str | None) -> dict:
     """The arms that stand there and never move: {name: ((x, y, z), yaw, joints (rad), how far to stay from it (m))}."""
     return {k: (np.array([*v["base"][:2], data(table)["base_up_mm"] / 1000]), math.radians(v["base"][2]), np.radians(v["q_deg"]), float(v["keep_m"]))
             for k, v in data(table).get("still", {}).items()} if table else {}
+
+
+def fingers(name: str, table: str | None) -> float:
+    """How closed the fingers of an arm of ``still`` are: 0 open, 1 closed (Kinova's ratio). ``EDWIN_EYE_FINGERS=open``: to look at the other way."""
+    how = data(table)["still"][name].get("fingers", "open")
+    if table == EYE:
+        how = os.environ.get("EDWIN_EYE_FINGERS") or how
+    if how not in ("open", "closed"):
+        raise ValueError(f"the fingers of {name}: {how} (open | closed)")
+    return float(how == "closed")
 
 
 @functools.lru_cache(maxsize=1)
@@ -160,7 +195,7 @@ class Layout:
         from edwin_real.place import Place
 
         at = {a: Place(a, *stands(a, self._table)) for a in ARMS}
-        gone = {k: others.Seen(q, 0.0, [("", pos, yaw)], keep, True, "then") for k, (pos, yaw, q, keep) in still(self._table).items()}
+        gone = {k: others.Seen(q, fingers(k, self._table), [("", pos, yaw)], keep, True, "then") for k, (pos, yaw, q, keep) in still(self._table).items()}
         o = others.Others(gone, (at[arm].pos, at[arm].yaw), _pair())
         boxes, keep = o.boxes(at[arm])
         pl = move.planner(at[arm], {a: p for a, p in at.items() if a != arm}, self.HOME_Q, others.KEEP_MARKS, ({**solids, **boxes}, keep),

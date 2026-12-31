@@ -21,7 +21,8 @@ What a picture shows is read from the picture, never from the known positions (r
   them every disc in it. See-through walls count as see-through.
 
 **Three arms, four players** (``arms: 3``, ``three_arms.py``): every ``arm`` below is then a player, 1 to 4. ``look(2)`` turns
-arm 2 to its right and ``look(4)`` turns the same arm to its left; each picture is its player's own.
+arm 2 to its right and ``look(4)`` turns the same arm to its left; each picture is its player's own. Where the broken arm looks for player 4
+(``table: square_eye``), nobody moves for ``look(4)``: its camera takes the picture, which is then cut around the board (``eyecut.py``).
 
 Nothing here goes to an LLM by itself.
 """
@@ -44,6 +45,7 @@ PIECE_SHARE, PIECE_PX, PLACE_SHARE = 0.30, 200, 0.50
 FACE_SHARE = 0.50                                # a Jenga block is seen when at least this much of one of its faces shows
 DEPTH_TOL = 0.004                                # m
 CLEAR = 0.99                                     # alpha under this: see-through
+EYE_STEPS = 120                                  # steps of 10 ms: how long the picture of an arm that only looks is given
 OPEN_EVERY, CLOSE_STEPS = 5, 60                  # steps of 10 ms: how often the way is tested, how long closing may take
 
 # Where the camera sits on each robot: the gripper's link, and the turn from the camera file's axes (z toward the
@@ -237,10 +239,11 @@ def disc_in_cell(t, place, k):
 
 # ====================================================================== the cameras
 class Look:
-    """One picture and what it shows."""
+    """One picture and what it shows. ``T``, ``fov``: where the camera was and its field of view (deg), for the picture as it is here."""
 
-    def __init__(self, arm, rgb, T, pieces, places, seconds):
-        self.arm, self.rgb, self.T, self.seconds = arm, rgb, T, seconds
+    def __init__(self, arm, rgb, T, pieces, places, seconds, fov=FOV_V):
+        self.arm, self.rgb, self.T, self.seconds, self.fov = arm, rgb, T, seconds, fov
+        self.whole = None                                # an arm that only looks: its camera's whole picture, before it's cut
         self.pieces, self.places = pieces, places        # {id: the share of it that shows}
         self.seen = {k for k, v in {**pieces, **places}.items() if v[1]}
         self.faces = {}                                  # Jenga: {block: {face: the share of it that shows}}
@@ -279,7 +282,8 @@ class Views:
     def camera_pose(self, arm: int):
         """(4, 4): the arm's camera now, from its gripper's pose in the sim."""
         link, turn = MOUNTS[self.robot]
-        ln = self._arm(arm).ent.get_link(link)
+        eye = self.t.eye_of(arm)
+        ln = (self.t.still[eye] if eye else self._arm(arm).ent).get_link(link)
         num = lambda v: v.cpu().numpy().reshape(-1).astype(float)
         return rigid(quat_mat(num(ln.get_quat())), num(ln.get_pos())) @ rigid(turn, np.zeros(3)) @ camera_on_gripper()["T"]
 
@@ -289,6 +293,8 @@ class Views:
 
     def look_q(self, arm: int) -> np.ndarray:
         """The look pose's joints, the gripper as it is now."""
+        if self.t.eye_of(arm):
+            raise KeyError(f"nobody goes to look for player {arm}: the camera of {self.t.eye_of(arm)} does")
         p = self.poses.get(self.robot, {})
         q = p.get(self.t.name, p.get("*"))
         if isinstance(q, dict):
@@ -323,6 +329,16 @@ class Views:
         the moment of the picture."""
         from edwin_sim.gen3lite import GRIP_CLOSED, GRIP_OPEN, tip_angle
 
+        if self.t.eye_of(arm):                           # nobody moves
+            t0 = self.t.world.t
+            if drive:
+                self.t.world.step(EYE_STEPS)
+            shot = self._shoot(arm)
+            if on_shot:
+                on_shot(shot)
+            shot.seconds = round((self.t.world.t - t0) * self.t.world.dt, 2)
+            self._last[arm] = (self._stamp(), shot)
+            return shot
         a = self._arm(arm)
         q, t0 = self.look_q(arm), self.t.world.t
         if drive and self.robot != "so_101":
@@ -396,6 +412,11 @@ class Views:
         rgb, depth, ids = self._render(cam)
         pieces, places = self.shows(T, depth, ids)
         look = Look(arm, rgb, T, pieces, places, 0.0)
+        if self.t.eye_of(arm):                           # what it shows was read off the whole picture: the cut keeps the board and its own pieces
+            from edwin_sim.eyecut import cut
+
+            look.whole = rgb
+            look.rgb, look.T, look.fov = cut(rgb, T, FOV_V, self.t, arm)
         look.faces = {pid: self.faces_shown(p, T, depth, ids) for pid, p in self.t.pieces.items() if p.kind == "block"}
         return look
 
@@ -490,7 +511,7 @@ class Views:
         T[2, 3] = WORLD_UP
         rgb, depth, ids = self._render(self.t.cams["world"])
         pieces, places = self.shows(T, depth, ids, fov_v=float(self.t.cams["world"].fov))
-        return Look(None, rgb, T, pieces, places, 0.0)
+        return Look(None, rgb, T, pieces, places, 0.0, float(self.t.cams["world"].fov))
 
     def get_view(self, arm: int, kind: str, drive: bool = True) -> dict:
         """One arm's view: {"arm", "kind", and "picture" (rows, columns, 3) or "text"}. An own view makes the arm look,

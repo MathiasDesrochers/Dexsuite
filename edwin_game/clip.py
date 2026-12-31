@@ -77,13 +77,20 @@ def seat(setup: dict) -> str:
 
 
 def who_moves(setup: dict, arm: int) -> str:
-    """"Arm 2", or "Player 2 (arm 2, turned right)" for the two players of a shared arm."""
+    """"Arm 2", or "Player 2 (arm 2, turned right)" for the two players of a shared arm; "Player 4 (arm 1 looks, arm 4 moves)" where one arm
+    looks and another moves."""
     word = f"{seat(setup).capitalize()} {arm}"
     if seat(setup) == "arm":
         return word
     from edwin_sim import three_arms
 
-    side = three_arms.look_of(arm)
+    from edwin_game import players
+
+    config = setup.get("scene_config") or {}
+    if players.eye_of(arm, config):
+        looks, moves = re.findall(r"\barm (\d)", players.who_does_what(arm, config))
+        return word + f" (arm {looks} looks, arm {moves} moves)"
+    side = players.look_of(arm, config)
     return word + (f" (arm {three_arms.arm_of(arm)}, turned {side})" if side else "")
 
 
@@ -150,6 +157,8 @@ def result_text(recs: list[dict]) -> tuple[str, str]:
 
 def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
     """The clip's parts, in order: {"frames": [from, to] or None (a still moment), "hold_s", "turn", "title", ...}."""
+    from edwin_game import players
+
     setup = recs[0]
     colors = arm_colors(setup)
     by_key = {m["key"]: m for m in marks}
@@ -181,16 +190,22 @@ def segments(recs: list[dict], marks: list[dict]) -> list[dict]:
             if not m:
                 continue
             look = by_key.get(f"look:{r['turn']}")
+            said = players.who_does_what(arm, setup.get("scene_config"))         # where one arm looks and another moves, say so all along
+            said = f"{said[0].upper()}{said[1:]}." if said else ""
             if look:
                 out.append({"frames": [look["from"], look["to"]], "hold_s": 0, "arm": arm, "head": head + " looks",
-                            "line": "It takes a picture of the board with the camera on its own hand.", "count": count,
+                            "line": f"{said} Nobody moves for the picture." if said else
+                            "It takes a picture of the board with the camera on its own hand.", "count": count,
                             "shot": look["shot"], "own": look["own"]})
             head += f" · {place_words(setup['game'], r['move']['to'])}"
             line = reason_of(r)
+            quote = bool(line)
+            if said and not line:
+                line = said
             if r.get("result") == "arm_failed":
                 head += " · the arm didn't make it"
             out.append({"frames": [m["from"], m["to"]], "hold_s": 0, "arm": arm, "head": head, "line": line,
-                        "count": count, "quote": bool(line),
+                        "count": count, "quote": quote, **({"who": said} if said and quote else {}),
                         "to": r["move"]["to"] if r["result"] == "moved" else None})
             if look:
                 out[-1].update(own=look["own"], pick=look.get("pick"))
@@ -307,7 +322,7 @@ class Painter:
         d.text((pad, y0 + 14 * k), self.title, font=self.f["title"], fill=INK)
         d.text((right, y0 + 14 * k), f"{seg['count']}   {self.speed}".strip(), font=self.f["small"], fill=GREY,
                anchor="ra")
-        d.text((pad, y0 + 50 * k), self.subtitle, font=self.f["small"], fill=GREY)
+        d.text((pad, y0 + 50 * k), seg.get("who") or self.subtitle, font=self.f["small"], fill=INK if seg.get("who") else GREY)
         x = pad
         if seg["arm"] in self.colors:
             s = int(34 * k)
@@ -427,7 +442,7 @@ class FilmPainter(Painter):
         y, pad = self.h + 18, 28
         d.text((pad, y), self.title, font=self.f["title"], fill=INK)
         d.text((W - pad, y), f"{seg['count']}   {self.speed}".strip(), font=self.f["small"], fill=GREY, anchor="ra")
-        d.text((pad, y + 40), self.subtitle, font=self.f["small"], fill=GREY)
+        d.text((pad, y + 40), seg.get("who") or self.subtitle, font=self.f["small"], fill=INK if seg.get("who") else GREY)
         x = pad
         if seg["arm"] in self.colors:
             d.rounded_rectangle([x, y + 90, x + 38, y + 128], radius=8, fill=self.colors[seg["arm"]][1])
@@ -524,11 +539,13 @@ def film(log_path: str, raw: str, view: str | None = None, part: tuple[int, int]
             pl = sim.tab.places[m["to"]]
             w, h = look.rgb.shape[1], look.rgb.shape[0]
             if pl.kind == "column":                                         # the ring goes where the disc will lie
-                ring, _ = to_pixels(look.T, disc_in_cell(sim.tab, pl.id, list(where(sim.tab).values()).count(pl.id)))
+                ring, _ = to_pixels(look.T, disc_in_cell(sim.tab, pl.id, list(where(sim.tab).values()).count(pl.id)),
+                                    (w, h), look.fov)
                 uv = [ring.mean(0)]
                 wide = float(np.linalg.norm(ring - uv[0], axis=1).max()) / w
             else:
-                uv, _ = to_pixels(look.T, [[*pl.xy, pl.z], [pl.xy[0] + 0.02, pl.xy[1], pl.z], [pl.xy[0], pl.xy[1] + 0.02, pl.z]])
+                uv, _ = to_pixels(look.T, [[*pl.xy, pl.z], [pl.xy[0] + 0.02, pl.xy[1], pl.z], [pl.xy[0], pl.xy[1] + 0.02, pl.z]],
+                                  (w, h), look.fov)
                 wide = float(np.linalg.norm(uv[1:] - uv[0], axis=1).max()) / w
             sim.marks.append({"key": f"look:{r['turn']}", "from": start, "to": sim.n_frames, "shot": shot[0],
                               "own": name, "look_s": look.seconds,

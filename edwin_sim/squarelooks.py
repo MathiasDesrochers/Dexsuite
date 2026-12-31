@@ -16,6 +16,10 @@ Words, fixed before the first run (S22):
   ``SHARE`` of the picture, the one that stays farthest from every other arm wins, in the look and on the way there; from ``ENOUGH`` on
   more room buys nothing, and the bigger board wins. One place for all four players if it leaves ``ALL_FOUR``, else one for
   players 1 and 3 and one for the shared arm's two.
+
+Where the broken arm looks for player 4 (``--table square_eye``, S24), arm 2 has one look, from its own side: a camera place is then said
+for a player who sits at -x, the view of player 1 turned a quarter. ``--like 1``: not the roomiest look but the one nearest to player 1's,
+so that the players see alike.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ ROOM = 0.080, 0.130  # m: in its look the arm stays that far from one that plays
 SHARE, ENOUGH, ALL_FOUR = 0.30, 0.200, 0.150
 WAY = 0.055          # 8 deg off (``tables``); on the way there, from one that plays
 TABLE = "square"
+LIKE = 0.02, 0.02, 0.02, 2.5, 3.0            # what counts as one step away, for --like
 
 
 def stand(scene):
@@ -56,7 +61,7 @@ def real_planner(arm):
     at = {a: Pl.Place(a, *T.stands(a, TABLE)) for a in T.ARMS}
     seen = {a: others.Seen(H, 1.0, [("", p.pos, p.yaw)], others.KEEP_MARKS) for a, p in at.items() if a != arm}
     for k, (pos, yaw, q, keep) in T.still(TABLE).items():
-        seen[k] = others.Seen(q, 0.0, [("", pos, yaw)], keep, True, "then")
+        seen[k] = others.Seen(q, T.fingers(k, TABLE), [("", pos, yaw)], keep, True, "then")
     o = others.Others(seen, (at[arm].pos, at[arm].yaw), others.Pair(True))
     known = {a: p for a, p in at.items() if a != arm}
     return move.planner(at[arm], known, H, o.keeps(known), o.boxes(at[arm], known), T.leans(TABLE, arm)), o, H, at[arm]
@@ -115,7 +120,10 @@ class Eye(Side):
     def camera(self, at):
         """(lens, turn about the vertical) on the table."""
         across, back, up, _, turn = at
-        s = 1.0 if self.player in (1, 2) else -1.0
+        seat = T.sees_as(self.player, TABLE)
+        if seat == 2:                                            # at -x: the view from -y, a quarter turned
+            return np.array([-back, -across, up]), rotz(math.radians(turn))
+        s = 1.0 if seat == 1 else -1.0
         return np.array([across, -s * back, up]), rotz(s * (math.pi / 2 + math.radians(turn)))
 
     def view(self, at):
@@ -193,13 +201,19 @@ def around(at):
             if SPAN[j][0] - 1e-6 <= at[j] + s * STEP[j] <= SPAN[j][1] + 1e-6]
 
 
+def apart(at, like) -> float:
+    """How many steps of the finest grid lie between two camera places."""
+    return float(np.linalg.norm((np.asarray(at) - np.asarray(like)) / np.asarray(LIKE)))
+
+
 def score(room, share):
     return min(room, ENOUGH) + 0.02 * share
 
 
 def one(job):
     """One player: {place: (room, share, its joints, the roomiest first)} of those that count."""
-    scene, player, seconds, fine = job
+    global TABLE
+    scene, player, seconds, fine, TABLE, like = job
     e, t0 = Eye(scene, player), time.time()
     got, why, tried = {}, {}, set()
 
@@ -219,6 +233,13 @@ def one(job):
             got[at] = (float(ways[0][0]), float(v[0]), [(q, flip) for _, q, flip in ways])
 
     todo = grid((1,) * 5) if fine else grid()
+    if like:                                                   # the nearest to that one first; a dozen that count will do
+        todo = sorted({tuple(like), *around(tuple(like)), *todo}, key=lambda at: apart(at, like))
+        for at in todo:
+            if time.time() - t0 > seconds or len(got) >= 12:
+                break
+            do(at)
+        return player, got, len(tried), sorted(why.items(), key=lambda v: -v[1])[:6]
     np.random.default_rng(0).shuffle(todo)                     # if the time runs out, no side was forgotten
     for at in map(tuple, todo):
         if time.time() - t0 > 0.7 * seconds:
@@ -236,7 +257,8 @@ def one(job):
 
 
 def finish(job):
-    scene, player, at, ways = job
+    global TABLE
+    scene, player, at, ways, TABLE = job
     e, last = Eye(scene, player), ""
     out = []
     for q, flip in ways[:4]:
@@ -256,36 +278,45 @@ def main():
     ap.add_argument("--players", default="1,2,3,4")
     ap.add_argument("--tries", type=int, default=8, help="the best places whose way there is looked for")
     ap.add_argument("--fine", action="store_true", help="every camera place, not every second one: where few show the board big enough")
+    ap.add_argument("--table", default="square", choices=[x for x in T.TABLES if x])
+    ap.add_argument("--like", help="the look (its name in the table's file) this one should be nearest to; for one player")
     ap.add_argument("--out")
     a = ap.parse_args()
+    global TABLE
+    TABLE, like = a.table, None
+    if a.like:
+        k = T.data(a.table)["boards"][a.scene]["looks"][a.like]
+        like = (*(v / 1000 for v in k["camera_mm"]), k["pitch_deg"], k["turn_deg"])
     players = [int(p) for p in a.players.split(",")]
     t0 = time.time()
     say = lambda s: print(f"[{time.time() - t0:4.0f} s] {s}", flush=True)
     looks = {}
     with mp.get_context("spawn").Pool(a.jobs) as pool:
         got = {}
-        for p, g, tried, why in pool.imap_unordered(one, [(a.scene, p, a.seconds, a.fine) for p in players]):
+        for p, g, tried, why in pool.imap_unordered(one, [(a.scene, p, a.seconds, a.fine, TABLE, like) for p in players]):
             got[p] = g
-            best = sorted(g, key=lambda k: -score(*g[k][:2]))[:3]
+            best = sorted(g, key=lambda k: apart(k, like) if like else -score(*g[k][:2]))[:3]
             say(f"player {p}: {tried} places tried, {len(g)} count; roomiest (mm, share, place) {[(round(1000 * g[k][0]), round(g[k][1], 3), k) for k in best]}; refused: {why}")
 
         def together(who, least):
             """The place that serves these players best, by the one with the least room, its way there found: {player: look} or {}."""
             at_all = set.intersection(*[set(got[p]) for p in who])
-            worth = lambda at: score(min(got[p][at][0] for p in who), got[who[0]][at][1])
+            worth = lambda at: -apart(at, like) if like else score(min(got[p][at][0] for p in who), got[who[0]][at][1])
             best = [at for at in sorted(at_all, key=lambda at: -worth(at)) if min(got[p][at][0] for p in who) >= least][:a.tries]
             say(f"players {who}: {len(at_all)} places serve them; best {[(round(1000 * min(got[p][at][0] for p in who)), round(got[who[0]][at][1], 3), at) for at in best[:3]]}")
             found = {}
-            for p, k, w in pool.map(finish, [(a.scene, p, at, got[p][at][2]) for at in best for p in who], chunksize=1):
+            for p, k, w in pool.map(finish, [(a.scene, p, at, got[p][at][2], TABLE) for at in best for p in who], chunksize=1):
                 if k:
                     found.setdefault(tuple(k["at"]), {})[p] = k
                 else:
                     say(f"  player {p}: {w[:160]}")
             whole = [f for f in found.values() if len(f) == len(who) and min(k["room_mm"] for k in f.values()) >= 1000 * least]
+            if like:
+                return min(whole, key=lambda f: apart(f[who[0]]["at"], like), default={})
             return max(whole, key=lambda f: score(min(k["room_mm"] for k in f.values()) / 1000, f[who[0]]["share"]), default={})
 
-        looks = together(players, ALL_FOUR)
-        if not looks:
+        looks = together(players, ROOM[0] if like else ALL_FOUR)
+        if not looks and not like:
             for who in ([p for p in players if not T.look_of(p)], [p for p in players if T.look_of(p)]):
                 looks |= together(who, ROOM[0]) if who else {}
     for p, k in looks.items():

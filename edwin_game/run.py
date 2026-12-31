@@ -199,6 +199,8 @@ def play_game(cfg: dict, cond: dict, seed: int, ctx: Ctx, path: str, backend: st
                    "attempts": []}
             if players.shared(game.settings):   # ``arm`` is the player: here, the arm that moves for it and the way it looks
                 rec.update(robot_arm=game.arm_of(arm), look=players.look_of(arm, game.settings))
+                if players.eye_of(arm, game.settings):          # one arm looks and another moves: said on its every turn, for people
+                    rec.update(looks_through=players.eye_of(arm, game.settings), who=players.who_does_what(arm, game.settings))
             if view["legal"] != "free":         # the list as the agent got it, the taken places in it
                 rec["listed"] = listed
             if view["picture"] and os.path.isfile(view["picture"]):

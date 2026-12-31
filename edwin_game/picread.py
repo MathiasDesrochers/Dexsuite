@@ -75,7 +75,11 @@ def camera(t, scene: str, arm: int, kind: str) -> tuple:
     from edwin_sim import three_arms
 
     table = three_arms.table_of(t.config)
-    side = three_arms.look_name(arm, table) if players.shared(t.config) else None        # arms: 3: the shared arm, turned for this player
+    side = three_arms.look_name(arm, table) if players.shared(t.config) and not players.eye_of(arm, t.config) else None        # arms: 3: the shared arm, turned for this player
+    if players.eye_of(arm, t.config):                # an arm that stands there and only looks: its picture is cut around the board
+        from edwin_sim import eyecut
+
+        return eyecut.view(eyecut.standing(t, arm), eyecut.must_see(t, arm), eyecut.corners(t), eyecut.share_wanted(t))
     pos, yaw = t.L.arm_base_pose(players.arm_of(arm, t.config))
     B = np.eye(4)
     B[:2, :2], B[:3, 3] = [[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]], pos
@@ -89,18 +93,19 @@ def camera(t, scene: str, arm: int, kind: str) -> tuple:
     return T, V.FOV_V
 
 
-def _where_it_was(path: str, T: np.ndarray) -> np.ndarray:
+def _where_it_was(path: str, T: np.ndarray, fov: float) -> tuple[np.ndarray, float]:
     """A real arm doesn't stand quite where the sim has it: its picture comes with where its camera was, by its joints and its marks
-    (``<picture>.json``). Taken only near the place this seat looks from: another seat's picture still reads as a wrong board."""
+    (``<picture>.json``), and with its field of view if it was cut. Taken only near the place this seat looks from: another seat's picture still reads as a wrong board."""
     try:
         with open(path + ".json") as f:
-            at = np.array(json.load(f)["camera_at"], float)
+            d = json.load(f)
+        at = np.array(d["camera_at"], float)
     except (OSError, ValueError, KeyError):
-        return T
+        return T, fov
     if at[2, 1] < 0:
         at = at @ np.diag([-1.0, -1.0, 1.0, 1.0])
     turn = math.degrees(math.acos(float(np.clip((np.trace(at[:3, :3].T @ T[:3, :3]) - 1) / 2, -1, 1))))
-    return at if np.linalg.norm(at[:3, 3] - T[:3, 3]) < NEAR[0] and turn < NEAR[1] else T
+    return (at, float(d.get("fov_deg", fov))) if np.linalg.norm(at[:3, 3] - T[:3, 3]) < NEAR[0] and turn < NEAR[1] else (T, fov)
 
 
 def outlines(t, eye, above: bool) -> dict:
@@ -158,7 +163,7 @@ def read(picture, scene: str, config: dict, arm: int, kind: str, detail: dict | 
     if isinstance(picture, str):
         from PIL import Image
 
-        T = _where_it_was(picture, T)
+        T, fov = _where_it_was(picture, T, fov)
         with Image.open(picture) as im:
             picture = np.asarray(im.convert("RGB"))
     colours = sorted({p.color for p in t.pieces.values() if p.movable})

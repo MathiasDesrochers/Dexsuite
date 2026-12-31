@@ -432,5 +432,102 @@
    }
   }
  },
- "looks_note": "Each player's look: \"1\" and \"3\" for the two arms that play for one player, \"right\" and \"left\" for the shared arm (players 2 and 4). camera_mm: across the board, behind its middle on the player's side, up (from the table). Found by edwin_sim/squarelooks.py, the bases 45 mm up; board_share: how much of the picture the board fills. seconds_there at the real arms' slow speed."
+ "looks_note": "Each player's look: \"1\" and \"3\" for the two arms that play for one player, \"right\" and \"left\" for the shared arm (players 2 and 4). camera_mm: across the board, behind its middle on the player's side, up (from the table). Found by edwin_sim/squarelooks.py, the bases 45 mm up; board_share: how much of the picture the board fills. seconds_there at the real arms' slow speed.",
+ "eye": {
+  "what": "table: square_eye. The same table, board and waiting places, but the broken arm stands up with its power off and only looks: its camera takes player 4's picture, and arm 2 moves player 4's pieces. Here is what differs: who looks for whom, how the broken arm stands, arm 2's look from its own side.",
+  "players": {
+   "1": {
+    "arm": 1
+   },
+   "2": {
+    "arm": 2
+   },
+   "3": {
+    "arm": 3
+   },
+   "4": {
+    "arm": 2,
+    "eye": "the broken arm"
+   }
+  },
+  "real": {
+   "1": 2,
+   "2": 4,
+   "3": 3,
+   "the broken arm": 1
+  },
+  "real_note": "The number painted on each arm, for what people read: the players' texts don't have it.",
+  "still": {
+   "the broken arm": {
+    "base": [
+     0.5125,
+     0.0,
+     -135.0
+    ],
+    "q_deg": [
+     -135.0,
+     1.0,
+     -26.4,
+     -140.6,
+     132.1,
+     -12.4
+    ],
+    "fingers": "closed",
+    "keep_m": 0.1
+   }
+  },
+  "still_note": "Found on paper: the hand high and far back, looking down past its own fingers. Both boards and player 4's pieces stay whole in its picture with every joint up to 2 degrees off, in 98 tries of 100 with the fingers closed and 95 with them open; every joint is 8 degrees or more from its stop; joints 2 and 3 hold no more than they do in the arm's old pose. Its picture is cut around the board (edwin_sim/eyecut.py), so the board is as big and as straight in it as in the others'.",
+  "looks": {
+   "tictactoe": {
+    "2": {
+     "q_rad": [
+      -1.5659,
+      -0.3461,
+      0.763,
+      1.6771,
+      2.1116,
+      2.4646
+     ],
+     "board_share": 0.303,
+     "camera_mm": [
+      -140,
+      220,
+      520
+     ],
+     "pitch_deg": 65.0,
+     "turn_deg": -3.0,
+     "fingers": "high",
+     "air_mm": 203.6,
+     "air_on_the_way_mm": 203.8,
+     "to_the_broken_arm_mm": 401.4,
+     "seconds_there": 19.1
+    }
+   },
+   "tictactoe4": {
+    "2": {
+     "q_rad": [
+      -1.5888,
+      -0.5986,
+      1.0653,
+      1.8076,
+      1.7228,
+      2.3452
+     ],
+     "board_share": 0.31,
+     "camera_mm": [
+      -80,
+      260,
+      360
+     ],
+     "pitch_deg": 52.5,
+     "turn_deg": 0.0,
+     "fingers": "high",
+     "air_mm": 132.7,
+     "air_on_the_way_mm": 133.3,
+     "to_the_broken_arm_mm": 336.8,
+     "seconds_there": 20.9
+    }
+   }
+  }
+ }
 }

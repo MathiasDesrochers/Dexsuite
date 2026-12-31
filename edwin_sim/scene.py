@@ -79,6 +79,7 @@ class Table:
         self.paths: str | None = os.environ.get("EDWIN_JOINT_PATHS")    # a folder: each move's joint path is written there
         self.world: World | None = None
         self.arms: dict[int, so101.Arm] = {}
+        self.still: dict = {}            # {name: entity}: arms that stand there and never move (three_arms.still)
         self.pieces: dict[str, Piece] = {}
         self.places: dict[str, Place] = {}
         self.teams = config.get("teams", L.TEAMS_DEFAULT)
@@ -128,14 +129,15 @@ class Table:
 
                 ents[a] = add_arm(gs, sc, bp, by, riser_color(name, config, t.teams, a))
             names[ents[a].idx] = f"arm {a}"
-        still = []                                           # the arm that is broken, on the table as it was built
-        for k, (bp, by, q, _) in (three_arms.still(three_arms.table_of(config)) if t.three else {}).items():
+        table = three_arms.table_of(config) if t.three else None
+        for k, (bp, by, _, _) in three_arms.still(table).items():        # the arm that is broken, on the table as it was built
             from edwin_sim.gen3lite_arm import add_arm
 
-            still.append((add_arm(gs, sc, bp, by, (0.45, 0.45, 0.45)), q))
-            names[still[-1][0].idx] = k
-        if t.three and three_arms.table_of(config):          # the plates they stand on
-            for bp in [L.arm_base_pose(a)[0] for a in L.ARM_DIRS] + [v[0] for v in three_arms.still(three_arms.table_of(config)).values()]:
+            looks = [p for p in t.players if three_arms.eye_of(p, table) == k]          # its camera's collar has its player's colour
+            t.still[k] = add_arm(gs, sc, bp, by, riser_color(name, config, t.teams, looks[0]) if looks else (0.45, 0.45, 0.45))
+            names[t.still[k].idx] = k
+        if table:                                            # the plates they stand on
+            for bp in [L.arm_base_pose(a)[0] for a in L.ARM_DIRS] + [v[0] for v in three_arms.still(table).values()]:
                 e = sc.add_entity(gs.morphs.Cylinder(radius=0.05, height=float(bp[2]) - 0.001, pos=(bp[0], bp[1], bp[2] / 2), fixed=True,
                                                      collision=False), surface=gs.surfaces.Default(color=(0.08, 0.08, 0.09)))
                 names[e.idx] = "a plate"
@@ -167,10 +169,10 @@ class Table:
             t.arms[a] = so101.Arm(t.world, e, a, bp, by, home=L.HOME_Q, camera=t.arm_camera)
             e.set_dofs_position(L.HOME_Q)
             e.control_dofs_position(L.HOME_Q)
-        for e, q in still:
+        for k, e in t.still.items():
             from edwin_sim.gen3lite_arm import stand_still
 
-            stand_still(e, q)
+            stand_still(e, three_arms.still(table)[k][2], three_arms.fingers(k, table))
         scenes.after_build(t)
         t.world.step(60)
         t._initial = {pid: p.pose() for pid, p in t.pieces.items()}
@@ -226,6 +228,10 @@ class Table:
     def arm_of(self, player: int) -> int:
         """The arm that plays for ``player``: the same number, but for player 4 of a three-arm table (arm 2)."""
         return three_arms.arm_of(player) if self.three else player
+
+    def eye_of(self, player: int) -> str | None:
+        """The arm that never moves and takes this player's pictures, if there's one (``three_arms.eye_of``)."""
+        return three_arms.eye_of(player, three_arms.table_of(self.config)) if self.three else None
 
     def who(self, player: int) -> str:
         """How a refusal names who asked: "arm 2", or "player 4" where players share an arm."""
@@ -311,7 +317,7 @@ class Table:
         out = {"scene": self.name, "t_sim_s": round(self.world.t * self.world.dt, 2), "arms": arms,
                "pieces": pieces, "places": places}
         if self.three:       # who plays with which arm: for the script, never for an LLM
-            out["players"] = [{"id": p, "arm": self.arm_of(p), "look": three_arms.look_of(p),
+            out["players"] = [{"id": p, "arm": self.arm_of(p), "look": three_arms.look_of(p, three_arms.table_of(self.config)),
                                "team": next((k for k, v in self.teams.items() if p in v), None)} for p in self.players]
         return out
 

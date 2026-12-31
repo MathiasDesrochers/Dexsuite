@@ -31,12 +31,13 @@ def add_arm(gs, sc, pos, yaw, collar_rgb):
                          material=gs.materials.Rigid(gravity_compensation=1.0))
 
 
-def stand_still(e, q):
-    """An arm nobody drives, held in this pose, its fingers open."""
+def stand_still(e, q, closed: float = 0.0):
+    """An arm nobody drives, held in this pose. ``closed``: its fingers, 0 open, 1 closed."""
+    g = G.GRIP_OPEN + closed * (G.GRIP_CLOSED - G.GRIP_OPEN)
     ja, jf = ([e.get_joint(n).dofs_idx_local[0] for n in names] for names in (G.JOINTS, G.FINGERS))
     out = np.zeros(e.n_dofs)
     out[ja] = q
-    out[jf] = (G.GRIP_OPEN, -G.GRIP_OPEN, G.tip_angle(G.GRIP_OPEN), G.tip_angle(G.GRIP_OPEN))
+    out[jf] = (g, -g, G.tip_angle(g), G.tip_angle(g))
     e.set_dofs_kp(KP, ja)
     e.set_dofs_kv(KV, ja)
     e.set_dofs_force_range(-G.TORQUE, G.TORQUE, ja)
