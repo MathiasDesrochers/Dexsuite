@@ -105,6 +105,22 @@ at the seat `table` it plays without the wide one, whose picture is only for peo
 - The shared arm's camera cable is watched at both its looks: `--seat 2 --camera --go pose tictactoe --turned right`, then
   `--turned left`, each noted with `--cable-ok`.
 
+### The table as it was built: a square, and arm 1 only looks
+```
+python -m edwin_game.run --config edwin_game/configs/square_eye_tictactoe_seer.yaml --games 1 --backend real
+```
+Four arms at the corners of a square of 64 cm, the board at 45 degrees (`table: square`, `edwin_sim/three_arms_square.json`). Real arm 1 is broken: its
+power stays off, it is never moved by this code. With `table: square_eye` it stands up at its corner and **only looks**: player 4 decides from arm 1's
+camera, arm 4 moves its cube. The log, the film and `summary.md` say so; the players aren't told. With `table: square` arm 4 turns to look for both players
+instead, and arm 1 stays folded.
+- **Place arm 1 first, with the board and its lines on the table and nothing on its cells:** `./edwin arm1 tictactoe`, then http://localhost:8792: its live
+  picture, a green outline the board must fill, and which joint to turn which way. Once it fits and holds still it's kept: where the camera is, from the
+  board's printed lines, so the arm's six joints. The other arms keep 10 cm away from there. `--fingers open` if its fingers are.
+- **Then arm 1 is watched:** before every move and every look of another arm, in a game or by a command, its camera takes a picture. If the board isn't where
+  it was, by 2 or 3 mm, nobody moves until arm 1 is placed again. `./edwin arm1 off` stops that, for when the marks' sheet covers the board.
+- Another board, or arm 1 touched: `./edwin arm1 <board>` again. In `pose <board>`, arm 4 then has one look, without `--turned`.
+- Its camera gives 1920 x 1080 at 6 pictures a second, or the others' 1280 x 720 if it can't. What the player gets is cut around the board.
+
 ## The cameras
 ```python
 from edwin_real.cameras import Cameras, Remote
@@ -165,7 +181,7 @@ all the arms. The closed fingertips touch its four marks; three give the base's 
 joint-path files and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `pages.py` the arms' web pages · `place.py`, `sheet.py`, `touch.py` the marks · `move.py` the move · `standin.py` the stand-in ·
 `draw.py` a move in pictures · `game.py` a game on four arms, or three · `tables.py` which real arm is which on a table of three · `usb.py` one plug per arm · `seats.py` who sits where ·
 `doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
-arm looks · `camlook.py`, `camtest.py` one picture, the hour's test · `whose.py` which camera is on which arm · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
+arm looks · `eye.py`, `boardfind.py` arm 1 that only looks: where it stands, from the printed board · `camlook.py`, `camtest.py` one picture, the hour's test · `whose.py` which camera is on which arm · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
 
 ## Not known until a real arm says
 Known since 30 Dec 2026, from three arms: a normal stop at 10 deg/s takes 0.15 s and half a degree; they stay within 0.8 deg of

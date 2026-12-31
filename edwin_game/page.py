@@ -15,6 +15,7 @@ import io
 import json
 import os
 
+from edwin_game import players
 from edwin_game.agents import make_agent
 from edwin_game.dryrun import make_client, tokens_in
 from edwin_game.games import make_game
@@ -35,6 +36,8 @@ BOARDS = {
     "tictactoe": ("Tic-tac-toe, 3 x 3", "tictactoe", {**FOUR, "n": 3}, 2, 3),
     "tictactoe4": ("Tic-tac-toe, 4 x 4, two blocked places", "tictactoe", {**FOUR, "n": 4, "blocked": ["B2", "C3"]}, 6, 3),
     "connect4": ("Connect Four", "connect4", {**FOUR, "discs_per_arm": 6}, 10, 3),
+    # player 4 is to move: arm 1 looks for it and never moves
+    "square_eye": ("Tic-tac-toe, 3 x 3, on the table where one arm only looks", "tictactoe", {**FOUR, "arms": 3, "table": "square_eye", "n": 3}, 3, 3),
 }
 CSS = """
 body{font:15px/1.5 system-ui,sans-serif;color:#1d2330;background:#f5f6f8;margin:0;padding:32px}
@@ -113,9 +116,9 @@ def card(kind: str, req: dict, picture: str | None, note: str = "") -> str:
 
 
 INTRO = """<h1>What one LLM receives</h1>
-<p>Four robot arms sit around a table. On its turn, an arm's LLM gets one message and answers with one move. Below, for four
-games, is that whole message in the four kinds of view we can give it. In each game it is the same moment, and arm 3 is about to
-play. Arm 3 sits at the far side of the picture taken from above, so its own view is that picture turned by half a turn.</p>
+<p>Four robot arms sit around a table. On its turn, an arm's LLM gets one message and answers with one move. Below, for a few
+games, is that whole message in the kinds of view we can give it. In each game it is the same moment, and arm 3 is about to
+play (player 4 where one arm only looks). Arm 3 sits at the far side of the picture taken from above, so its own view is that picture turned by half a turn.</p>
 <p>In an own view, nothing is named with a word the other arms share: no "C3", no "arm 1".</p>
 <p>With today's settings the text views also list the moves played so far, and the picture views don't. In the run that compares
 the four views, none of them does: only the way the board is shown changes.</p>"""
@@ -126,10 +129,12 @@ def build(boards, pictures: str, view: dict) -> tuple[str, dict]:
     for name in boards:
         g = moment(name)
         arm = g.to_move()
-        assert arm == 3, (name, arm)
-        out.append(f'<h2>{html.escape(BOARDS[name][0])}</h2><p class="sub">{len(g.history)} '
-                   f'move{"s" if len(g.history) > 1 else ""} played, arm 3 is next.</p><div class="grid">')
-        for kind in KINDS:
+        who = players.who_does_what(arm, g.settings)
+        assert arm == (4 if who else 3), (name, arm)
+        out.append(f'<h2>{html.escape(BOARDS[name][0])}</h2><p class="sub">{len(g.history)} move{"s" if len(g.history) > 1 else ""} played, '
+                   + (f"player 4 is next: {html.escape(who)}. Its LLM isn't told: it reads the same words as the others." if who else "arm 3 is next.")
+                   + '</p><div class="grid">')
+        for kind in ("own_picture", "own_text") if who else KINDS:
             pic = camera(g, arm, kind) if kind.endswith("picture") else None
             req = message(g, arm, kind, pic, view)
             note = "From straight above, the rack only shows the top disc of each column: this kind can't be used for this game." \

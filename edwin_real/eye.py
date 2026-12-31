@@ -465,8 +465,8 @@ def before_moving(say=print):
 # ====================================================================== the command
 PAGE = """<!doctype html><meta charset="utf-8"><title>arm 1</title>
 <style>body{margin:0;background:#111;color:#eee;font:22px/1.4 sans-serif}img{width:100%;max-width:1280px;display:block;margin:auto}
-#w{max-width:1240px;margin:12px auto;padding:0 20px}#w p{margin:4px 0}.ok{color:#5e5;font-weight:700}small{color:#999}</style>
-<img id="i"><div id="w"></div>
+#w,#w2{max-width:1240px;margin:12px auto;padding:0 20px}#w p{margin:4px 0}.ok{color:#5e5;font-weight:700}small{color:#999}</style>
+<img id="i"><div id="w"></div><div id="w2"><small>Arm 1 only looks: WHO.</small></div>
 <script>
 const i=document.getElementById('i'),w=document.getElementById('w');
 async function go(){try{const r=await fetch('/says');const s=await r.json();w.replaceChildren();
@@ -474,6 +474,12 @@ for(const x of s.words){const p=document.createElement('p');p.textContent=x;if(s
 const m=document.createElement('small');m.textContent='green: where the board must be. yellow: where it is. '+s.more;w.append(m);
 i.src='/picture.jpg?'+Date.now()}catch(e){w.textContent='the command has ended'}setTimeout(go,400)}go()
 </script>"""
+
+
+def _who() -> str:
+    from edwin_game import players
+
+    return players.who_does_what(player(), {"robot": "gen3_lite", "arms": 3, "table": TABLE})
 
 
 class Page:
@@ -491,7 +497,7 @@ class Page:
 
             def do_GET(self):
                 what = self.path.split("?")[0]
-                body, kind = {"/": (PAGE.encode(), "text/html; charset=utf-8"), "/says": (json.dumps(page.says).encode(), "application/json"),
+                body, kind = {"/": (PAGE.replace("WHO", _who()).encode(), "text/html; charset=utf-8"), "/says": (json.dumps(page.says).encode(), "application/json"),
                               "/picture.jpg": (page.jpg, "image/jpeg")}.get(what, (b"", ""))
                 self.send_response(200 if body else 404)
                 self.send_header("Content-Type", kind or "text/plain")

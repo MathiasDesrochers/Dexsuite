@@ -65,6 +65,11 @@ def who_does_what(player: int, config: dict | None) -> str:
             f"arm {(config.get('seats') or {}).get(arm_of(player, config), three_arms.real_number(arm_of(player, config), table))} moves its cube")
 
 
+def all_who(settings) -> list:
+    """That sentence for every player of every condition it is true for, each once: for a run's summary."""
+    return list(dict.fromkeys(w for s in settings for p in (1, 2, 3, 4) if (w := who_does_what(p, s))))
+
+
 # ---------------------------------------------------------------------- the words
 def calls_them(view: dict | None, config: dict | None) -> str:
     said = (view or {}).get("calls_them")

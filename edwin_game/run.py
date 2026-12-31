@@ -415,6 +415,8 @@ def write_md(path, run):
              f"- {'DRY RUN, nothing sent or paid; it would cost' if run.get('dry_run') else 'spend this run'} ${run['spend']['run_usd']:.4f} (budget ${run['spend']['budget_usd']}), "
              f"ledger ${run['spend']['ledger_after_usd']:.4f} (cap ${run['spend']['ledger_cap_usd']})", "",
              "## Where the pieces went", ""]
+    if run.get("who_does_what"):
+        lines[-2:-2] = [*(f"**{w[0].upper()}{w[1:]}.**" for w in run["who_does_what"]), ""]
     for name, c in run["conditions"].items():
         lines += where_table(name, c["where"])
     if run.get("read_check"):
@@ -556,6 +558,7 @@ def main(argv=None):
     run = {"run_id": run_id, "config_path": a.config, "game": cfg["game"], "seeds": seeds, "backend": a.backend,
            "concurrency": a.concurrency, "wall_s": wall, "games_played": len(results), "not_started": not_started,
            "fatal": ctx.fatal, "conditions": summarize(cfg["game"], results), "measure": meas,
+           **({"who_does_what": said} if (said := players.all_who(condition(cfg, n)["settings"] for n in cfg["conditions"])) else {}),
            **({"read_check": read} if read is not None else {}),
            **({"dry_run": "nothing was sent or paid: the dollars and tokens are estimates (dryrun.py)"} if a.dry_run else {}),
            **({"pictures": {"taken": len(camera.seconds), "tables_built": camera.builds,

@@ -67,6 +67,28 @@ def test_who_plays_with_which_arm():
         T.arm_of(5)
 
 
+def test_the_broken_arm_looks_for_player_4_and_never_moves(monkeypatch):
+    """``square_eye`` is the square table but for who looks: the same places, the same arms moving, player 4's picture from the arm that stands there."""
+    monkeypatch.delenv("EDWIN_EYE_FINGERS", raising=False)
+    assert T.table_of({"arms": 3, "table": "square_eye"}) == T.EYE
+    assert [T.eye_of(p, T.EYE) for p in (1, 2, 3, 4)] == [None, None, None, next(iter(T.still(T.EYE)))]
+    assert [T.eye_of(p, t) for t in (None, "square") for p in (1, 2, 3, 4)] == [None] * 8
+    assert [T.look_of(p, T.EYE) for p in (1, 2, 3, 4)] == [None] * 4 and [T.look_of(p, "square") for p in (2, 4)] == ["right", "left"]
+    assert [T.real_number(a, T.EYE) for a in (1, 2, 3, T.eye_of(4, T.EYE))] == [2, 4, 3, 1]
+    for board in ("tictactoe", "tictactoe4"):
+        assert T.waiting(board, T.EYE) == T.waiting(board, "square")
+        assert all(T.leans(T.EYE, a) == T.leans("square", a) for a in (1, 2, 3))
+    (base, yaw, q, keep), (base0, yaw0, q0, keep0) = (next(iter(T.still(t).values())) for t in (T.EYE, "square"))
+    assert np.allclose(base, base0) and yaw == yaw0 and keep == keep0 == 0.1 and not np.allclose(q, q0)     # the same corner; standing, not folded
+    name = T.eye_of(4, T.EYE)
+    assert T.fingers(name, T.EYE) == 1.0
+    monkeypatch.setenv("EDWIN_EYE_FINGERS", "open")
+    assert T.fingers(name, T.EYE) == 0.0
+    monkeypatch.setenv("EDWIN_EYE_FINGERS", "half")
+    with pytest.raises(ValueError):
+        T.fingers(name, T.EYE)
+
+
 @pytest.mark.parametrize("scene", BOARDS)
 def test_three_arms_four_players(scene):
     t = table(scene, arms=3)

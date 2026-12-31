@@ -20,8 +20,10 @@ from edwin_sim import three_arms
 
 THREE = {"robot": "gen3_lite", "arms": 3}
 FOUR = {"robot": "gen3_lite"}
+SQUARE, EYE = {**THREE, "table": "square"}, {**THREE, "table": "square_eye"}           # as it was built; the same, arm 1 looking for player 4
 BOARDS = {"tictactoe": ("tictactoe", {}), "tictactoe4": ("tictactoe", {"n": 4}), "shape": ("team_build", {}),
           "connect4": ("connect4", {})}
+CUBES = ("tictactoe", "tictactoe4")
 # what a prompt may say of an arm: the one that makes the reader's own move
 FINE = re.compile(r"with a robot arm\.|[Tt]he arm (?:then )?runs the whole motion itself")
 SHARING = re.compile(r"\bshar|\bsame arm|\bthree\b|\bturned\b|\barms?\b", re.I)
@@ -92,8 +94,10 @@ def test_text_and_sim_agree_on_every_move(board):
 # ---------------------------------------------------------------------- the words
 @pytest.mark.parametrize("kind", ("world_text", "own_text", "world_picture", "own_picture"))
 @pytest.mark.parametrize("board", BOARDS)
-@pytest.mark.parametrize("table", (THREE, FOUR), ids=("three", "four"))
+@pytest.mark.parametrize("table", (THREE, FOUR, SQUARE, EYE), ids=("three", "four", "square", "eye"))
 def test_no_prompt_says_who_shares_or_speaks_of_an_arm(board, kind, table):
+    if "table" in table and board not in CUBES:
+        pytest.skip("the square table has the two boards of cubes")
     for more in ({}, {"board": "blind"}, {"legal": "all"}, {"history": "all"}):
         if more.get("board") and kind.endswith("picture"):
             continue
@@ -103,6 +107,42 @@ def test_no_prompt_says_who_shares_or_speaks_of_an_arm(board, kind, table):
             assert not SHARING.findall(said), said
             if kind.startswith("own"):
                 assert not seats.shared_names(said)
+
+
+@pytest.mark.parametrize("kind", ("own_picture", "own_text"))
+@pytest.mark.parametrize("board", CUBES)
+def test_nobody_is_told_that_an_arm_only_looks(board, kind):
+    """The four players' words, the tool's included, are to the letter those of the table where arm 4 turns to look for player 4. A cell's row and
+    column alone may differ: players 2 and 4 look from their own sides here."""
+    a, b = (game(board, t, 5) for t in (SQUARE, EYE))
+    for _ in range(5):
+        for p in seats.ARMS:
+            x, y = (prompt(g, p, {"kind": kind}, "x.png") for g in (a, b))
+            assert not re.search(r"camera of|only look|broken|arm [1-4]", x + y, re.I)
+            assert (x == y) or p in (2, 4)
+            if kind == "own_picture":                          # in words, the board itself is drawn from that side too
+                assert re.sub(r"row \d, column \d", "a cell", x) == re.sub(r"row \d, column \d", "a cell", y)
+        m = a.legal_moves(a.to_move())[0]
+        a.play(m), b.play(m)
+
+
+@pytest.mark.parametrize("board", CUBES)
+def test_the_four_players_words_differ_by_turn_colours_and_list_alone(board):
+    """Without its order of turns, with its list put in order and its team's colour blanked, a player's text is the same for the four."""
+    said = set()
+    for p in seats.ARMS:
+        lines = prompt(game(board, EYE), p, {"kind": "own_picture"}, "x.png").splitlines()
+        moves = sorted(x for x in lines if x.startswith("- "))
+        text = "\n".join([x for x in lines if not x.startswith(("Turns go", "- "))] + moves)
+        said.add(re.sub(r"pieces are \w+, the other team's \w+\.", "pieces are COLOUR, the other team's COLOUR.", text))
+    assert len(moves) >= 9 and len(said) == 1, said
+
+
+def test_people_are_told_who_looks_and_who_moves():
+    say = "player 4 decides from arm 1's camera, arm 4 moves its cube"
+    assert [players.who_does_what(p, EYE) for p in seats.ARMS] == ["", "", "", say]
+    assert not players.all_who([THREE, FOUR, SQUARE, {}]) and players.all_who([EYE, EYE, SQUARE]) == [say]
+    assert players.who_does_what(4, {**EYE, "seats": {1: 2, 2: 4, 3: 3}}) == say
 
 
 @pytest.mark.parametrize("board", BOARDS)
@@ -161,14 +201,14 @@ def test_every_cell_goes_to_words_and_back_and_the_shared_arm_has_two_sides(boar
                 assert real_move(g, view, g.supply(p) and view["my_pieces"][0], said)[1:] == (c, "")
 
 
-@pytest.mark.parametrize("board", ("tictactoe", "tictactoe4", "shape"))
-def test_the_words_fit_the_picture(board):
+@pytest.mark.parametrize("board,table", [(b, THREE) for b in ("tictactoe", "tictactoe4", "shape")] + [(b, t) for b in CUBES for t in (SQUARE, EYE)])
+def test_the_words_fit_the_picture(board, table):
     """Where the shared arm's camera stands, a player's row 1 is lowest in its picture and its column 1 leftmost."""
     pytest.importorskip("mujoco")
     from edwin_game.picread import camera
     from edwin_sim.armview import to_pixels
 
-    g = game(board)
+    g = game(board, table)
     t = g.board0.t
     for p in seats.ARMS:
         bk = seats.book(g.scene, p, g.scene_config())
@@ -205,6 +245,16 @@ def test_a_whole_game_logs_the_player_and_the_arm(board, kind, tmp_path):
     assert all("robot_arm" not in r for r in played(tmp_path, board, 1, FOUR, kind=kind)[1])
 
 
+@pytest.mark.parametrize("board", CUBES)
+def test_the_log_says_who_looks_and_who_moves(board, tmp_path):
+    s, log = played(tmp_path, board, 1, EYE, view={"kind": "own_text"})
+    assert s["status"] == "done" and not s["illegal"]
+    for r in (r for r in log if r["type"] == "turn"):
+        assert (r["robot_arm"], r["look"]) == ({1: 1, 2: 2, 3: 3, 4: 2}[r["arm"]], None)
+        assert ("who" in r) == (r["arm"] == 4) and r.get("who", "player 4 decides from arm 1's camera").startswith("player 4 decides from arm 1's camera")
+    assert not any("who" in r for r in played(tmp_path, board, 1, SQUARE)[1])
+
+
 @pytest.mark.parametrize("view", ({"kind": "own_text"}, {"kind": "world_text"}, {"kind": "own_text", "arm_numbers": True}))
 def test_a_dry_game_of_four_llms_goes_through(view, tmp_path):
     pytest.importorskip("anthropic")
@@ -215,8 +265,8 @@ def test_a_dry_game_of_four_llms_goes_through(view, tmp_path):
     assert len({q["system"] for q in asked[:4]}) == 4                   # four players, each its own message
 
 
-@pytest.mark.parametrize("board", BOARDS)
-def test_whole_dry_games_never_name_an_arm_or_a_shared_place(board, tmp_path):
+@pytest.mark.parametrize("board,table", [(b, THREE) for b in BOARDS] + [(b, EYE) for b in CUBES])
+def test_whole_dry_games_never_name_an_arm_or_a_shared_place(board, table, tmp_path):
     """Every request of a game, refusals and second tries included."""
     pytest.importorskip("anthropic")
     from edwin_game.picturecheck import texts
@@ -224,7 +274,7 @@ def test_whole_dry_games_never_name_an_arm_or_a_shared_place(board, tmp_path):
     asked = []
     odd = ["ok"] * (2 if board == "shape" else 4) + ["taken", "ok", "garbled", "ok", "silent", "ok", "cut", "ok"]
     ctx = R.Ctx("dry", Spender("dry", 1e6, 1e6, str(tmp_path / "l.jsonl")), make_client(seen=asked.append, answers=odd))
-    s, _ = played(tmp_path, board, 2, view={"kind": "own_text", "legal": "all"}, kind="claude", ctx=ctx)
+    s, _ = played(tmp_path, board, 2, table, view={"kind": "own_text", "legal": "all"}, kind="claude", ctx=ctx)
     assert s["status"] == "done" and s["illegal"]
     for q in asked:
         said = FINE.sub("", "\n".join(texts(q, None)))
