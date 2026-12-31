@@ -49,7 +49,7 @@ def nearest(folder, corner: bool) -> dict:
     return out
 
 
-def a_whole_game(lab, line, n, corner, who=None, pitch=None):
+def a_whole_game(lab, line, n, corner, who=None, pitch=None, cube=None):
     """Played, ended by its rules, nobody refused, every cube on its cell, 25 mm kept."""
     lab.let_go.clear()
     r = lab.play(line)
@@ -62,7 +62,7 @@ def a_whole_game(lab, line, n, corner, who=None, pitch=None):
     assert not [u for u in x if u["type"] == "turn" and u["result"] != "moved"]
     who = who or {1: 4, 2: 2, 3: 3, 4: 2}
     assert [u["sim"]["real_arm"] for u in turns] == [who[u["arm"]] for u in turns] == [a for a, _ in lab.let_go]
-    off = [1000 * np.linalg.norm(lab.tip(a, q)[:2] - cells(n, pitch)[u["move"]["to"]]) for u, (a, q) in zip(turns, lab.let_go)]
+    off = [1000 * np.linalg.norm((cube or lab.tip)(a, q)[:2] - cells(n, pitch)[u["move"]["to"]]) for u, (a, q) in zip(turns, lab.let_go)]
     near = nearest(folder / "arms", corner)
     print(f"{n}x{n}: {len(turns)} moves; cubes let go {max(off):.1f} mm off their cell at most; mm to another arm, to the broken one: {near}")
     assert max(off) < 4.0 and min(a for a, _ in near.values()) >= 1000 * others.KEEP_MARKS

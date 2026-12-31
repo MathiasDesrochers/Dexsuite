@@ -12,7 +12,10 @@ Words, fixed before the first run (S22):
   open; at most 65 deg steep; the joints 5 deg inside Kinova's limits; the camera 10 mm off the arm's own links; the real arms'
   planner, with a cube on every place, finds nothing nearer than it allows, and a way there from home. The other arms are ``ROOM``
   away (the arms never stand quite where they were said to), ``WAY`` on the way there.
-- The look that counts and shows the board biggest wins; one place for all four if there is one within 10 % of the best.
+- Room before size: a cable, a camera's screws and an arm's own error take some of it. Among the looks that count and whose board fills
+  ``SHARE`` of the picture, the one that stays farthest from every other arm wins, in the look and on the way there; from ``ENOUGH`` on
+  more room buys nothing, and the bigger board wins. One place for all four players if it leaves ``ALL_FOUR``, else one for
+  players 1 and 3 and one for the shared arm's two.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from edwin_sim.twolooks import Side
 
 KEEP = 0.93          # of each half side: the collar may sit 1.5 deg off
 ROOM = 0.080, 0.130  # m: in its look the arm stays that far from one that plays, and from the broken one: a base may stand 5 cm and
+SHARE, ENOUGH, ALL_FOUR = 0.30, 0.200, 0.150
 WAY = 0.055          # 8 deg off (``tables``); on the way there, from one that plays
 TABLE = "square"
 
@@ -174,76 +178,116 @@ class Eye(Side):
         return {"s": round(fine.seconds, 1), "near_mm": {str(k): round(1000 * v, 1) for k, v in near.items()}, "in_the_look_mm": there_near}, ""
 
 
-def grid():
-    ax = [np.arange(-0.14, 0.061, 0.02), np.arange(0.10, 0.421, 0.02), np.arange(0.32, 0.661, 0.02), np.arange(45.0, 85.1, 2.5), (-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0)]
+STEP = 0.02, 0.02, 0.02, 2.5, 3.0            # of the finest grid: across, back, up, pitch, turn
+SPAN = (-0.14, 0.06), (0.10, 0.42), (0.32, 0.66), (45.0, 85.0), (-9.0, 9.0)
+
+
+def grid(k=(2, 2, 2, 2, 3)):
+    """Every ``k``-th camera place."""
+    ax = [np.arange(lo, hi + 1e-6, n * d) for (lo, hi), d, n in zip(SPAN, STEP, k)]
     return [tuple(round(float(v), 3) for v in p) for p in np.stack(np.meshgrid(*ax, indexing="ij"), -1).reshape(-1, 5)]
 
 
+def around(at):
+    return [tuple(round(at[i] + s * STEP[i], 3) if i == j else at[i] for i in range(5)) for j in range(5) for s in (-1, 1)
+            if SPAN[j][0] - 1e-6 <= at[j] + s * STEP[j] <= SPAN[j][1] + 1e-6]
+
+
+def score(room, share):
+    return min(room, ENOUGH) + 0.02 * share
+
+
 def one(job):
-    """One player: {place: (share, its joints)}, the ``most`` biggest that count, and every place its view allows."""
-    scene, player, most, seconds = job
+    """One player: {place: (room, share, its joints, the roomiest first)} of those that count."""
+    scene, player, seconds, fine = job
     e, t0 = Eye(scene, player), time.time()
-    seen = [(v[0], at) for at in grid() for v in [e.view(at)] if v]
-    seen.sort(reverse=True)
-    got, why, tried = [], {}, 0
-    for share, at in seen:
-        if len(got) >= most or time.time() - t0 > seconds:
-            break
-        tried += 1
+    got, why, tried = {}, {}, set()
+
+    def do(at):
+        if at in tried:
+            return
+        tried.add(at)
+        v = e.view(at)
+        if not v or v[0] < SHARE:
+            return
         ok, bad = e.best(at)
         for b in [] if ok else bad:
             why[b] = why.get(b, 0) + 1
         if ok:
-            got.append((share, at, ok))
-    return player, got, len(seen), seen[:1], tried, sorted(why.items(), key=lambda v: -v[1])[:6]
+            room = lambda q: min(x for x, _ in e.others.nearest(np.asarray(q, float), 0.0).values())
+            ways = sorted(((room(q), q, flip) for q, flip in ok), key=lambda w: -w[0])
+            got[at] = (float(ways[0][0]), float(v[0]), [(q, flip) for _, q, flip in ways])
+
+    todo = grid((1,) * 5) if fine else grid()
+    np.random.default_rng(0).shuffle(todo)                     # if the time runs out, no side was forgotten
+    for at in map(tuple, todo):
+        if time.time() - t0 > 0.7 * seconds:
+            break
+        do(tuple(float(v) for v in at))
+    done = set()
+    while time.time() - t0 < seconds:                          # then finer, around the best ones
+        top = [at for at in sorted(got, key=lambda k: -score(*got[k][:2])) if at not in done][:1]
+        if not top or len(done) > 40:
+            break
+        done.add(top[0])
+        for at in around(top[0]):
+            do(at)
+    return player, got, len(tried), sorted(why.items(), key=lambda v: -v[1])[:6]
 
 
 def finish(job):
     scene, player, at, ways = job
     e, last = Eye(scene, player), ""
     out = []
-    for q, flip in ways[:6]:
+    for q, flip in ways[:4]:
         go, bad = e.trip(q)
         if go:
+            go["room_mm"] = min(*go["near_mm"].values(), *go["in_the_look_mm"].values())
             out.append(dict(go, q_rad=[round(float(v), 4) for v in q], fingers="high" if flip else "low", at=at, share=round(float(e.view(at)[0]), 3)))
         last = bad or last
-    return player, min(out, key=lambda k: k["s"]) if out else None, last
+    return player, max(out, key=lambda k: min(k["room_mm"], 1000 * ENOUGH) - 0.5 * k["s"]) if out else None, last
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scene", required=True)
     ap.add_argument("--jobs", type=int, default=2)
-    ap.add_argument("--most", type=int, default=150)
-    ap.add_argument("--seconds", type=float, default=240)
+    ap.add_argument("--seconds", type=float, default=240, help="for each player")
     ap.add_argument("--players", default="1,2,3,4")
+    ap.add_argument("--tries", type=int, default=8, help="the best places whose way there is looked for")
+    ap.add_argument("--fine", action="store_true", help="every camera place, not every second one: where few show the board big enough")
     ap.add_argument("--out")
     a = ap.parse_args()
     players = [int(p) for p in a.players.split(",")]
     t0 = time.time()
     say = lambda s: print(f"[{time.time() - t0:4.0f} s] {s}", flush=True)
+    looks = {}
     with mp.get_context("spawn").Pool(a.jobs) as pool:
         got = {}
-        for p, g, n, top, tried, why in pool.imap_unordered(one, [(a.scene, p, a.most, a.seconds) for p in players]):
-            got[p] = {at: (s, ok) for s, at, ok in g}
-            say(f"player {p}: {n} views hold it all, the biggest {top}; {tried} tried, {len(g)} count; best {[(round(s, 3), at) for s, at, _ in g[:3]]}; refused: {why}")
-        shared = sorted(set.intersection(*[set(g) for g in got.values()]), key=lambda at: -got[players[0]][at][0])
-        say(f"places that serve all: {len(shared)}: {[(round(got[players[0]][at][0], 3), at) for at in shared[:5]]}")
-        looks = {}
-        for at in shared[:8]:
-            res = pool.map(finish, [(a.scene, p, at, got[p][at][1]) for p in players], chunksize=1)
-            if all(k for _, k, _ in res):
-                looks = {p: k for p, k, _ in res}
-                break
-            say(f"  {at}: " + "; ".join(f"player {p}: {w[:160]}" for p, k, w in res if not k))
+        for p, g, tried, why in pool.imap_unordered(one, [(a.scene, p, a.seconds, a.fine) for p in players]):
+            got[p] = g
+            best = sorted(g, key=lambda k: -score(*g[k][:2]))[:3]
+            say(f"player {p}: {tried} places tried, {len(g)} count; roomiest (mm, share, place) {[(round(1000 * g[k][0]), round(g[k][1], 3), k) for k in best]}; refused: {why}")
+
+        def together(who, least):
+            """The place that serves these players best, by the one with the least room, its way there found: {player: look} or {}."""
+            at_all = set.intersection(*[set(got[p]) for p in who])
+            worth = lambda at: score(min(got[p][at][0] for p in who), got[who[0]][at][1])
+            best = [at for at in sorted(at_all, key=lambda at: -worth(at)) if min(got[p][at][0] for p in who) >= least][:a.tries]
+            say(f"players {who}: {len(at_all)} places serve them; best {[(round(1000 * min(got[p][at][0] for p in who)), round(got[who[0]][at][1], 3), at) for at in best[:3]]}")
+            found = {}
+            for p, k, w in pool.map(finish, [(a.scene, p, at, got[p][at][2]) for at in best for p in who], chunksize=1):
+                if k:
+                    found.setdefault(tuple(k["at"]), {})[p] = k
+                else:
+                    say(f"  player {p}: {w[:160]}")
+            whole = [f for f in found.values() if len(f) == len(who) and min(k["room_mm"] for k in f.values()) >= 1000 * least]
+            return max(whole, key=lambda f: score(min(k["room_mm"] for k in f.values()) / 1000, f[who[0]]["share"]), default={})
+
+        looks = together(players, ALL_FOUR)
         if not looks:
-            for p in players:
-                for at in list(got[p])[:8]:
-                    _, k, w = finish((a.scene, p, at, got[p][at][1]))
-                    if k:
-                        looks[p] = k
-                        break
-                    say(f"  player {p} at {at}: {w[:160]}")
+            for who in ([p for p in players if not T.look_of(p)], [p for p in players if T.look_of(p)]):
+                looks |= together(who, ROOM[0]) if who else {}
     for p, k in looks.items():
         say(f"player {p}: {json.dumps(k)}")
     if a.out:

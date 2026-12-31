@@ -48,7 +48,7 @@ def watched():
 
 
 def test_who_is_who(tmp_path, monkeypatch):
-    assert tables.seats_of(SET) == {1: 2, 2: 4, 3: 3} and {r: round(a[0] / DEG) for r, a in tables.leans(SET).items()} == {2: 16, 4: 5, 3: 16}
+    assert tables.seats_of(SET) == {1: 2, 2: 4, 3: 3} and {r: round(a[0] / DEG) for r, a in tables.leans(SET).items()} == {2: 10, 4: 5, 3: 10}
     assert tables.leans({"robot": "gen3_lite", "arms": 3}) == {} == tables.leans({"robot": "gen3_lite"})
     monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
     assert P.square_arm(2) is None and P.points(2) == (1, 2, 3, 4)
@@ -99,7 +99,7 @@ def test_the_looks_and_a_cube(tmp_path, monkeypatch):
             assert lab.edwin(f"--seat {n} --camera --go grip close") == 0
         assert [a for a, _ in lab.let_go] == list(THREE)
         for a, q in lab.let_go:
-            assert np.linalg.norm(lab.tip(a, q)[:2] - move.places()["C4"]) < 0.004
+            assert np.linalg.norm(lab.cube(a, q)[:2] - move.places()["C4"]) < 0.004
 
 
 @pytest.mark.parametrize("n, kind", [(3, "seer"), (4, "seer"), (3, "scripted"), (4, "scripted")])
@@ -111,8 +111,18 @@ def test_a_whole_game(tmp_path, monkeypatch, capsys, n, kind):
         name = "tictactoe" if n == 3 else "tictactoe4"
         more = " --conditions shared" if kind == "scripted" else ""
         turns, _ = a_whole_game(lab, f"--config edwin_game/configs/square_{name}_{kind}.yaml{more} --games 1 --real-arms --go", n, True, WHO,
-                                0.068 if n == 4 else None)
+                                0.068 if n == 4 else None, lab.cube)
         if kind == "seer":
             assert all(a["engine"] == "ok" for u in turns for a in u["attempts"]), "a player read another board"
             assert {u["picture"]["camera"] for u in turns} == set(THREE)
         assert {u["arm"] for u in turns} == {1, 2, 3, 4}
+
+
+def test_the_mats_to_print():
+    from edwin_real import mat
+
+    for scene, pitch in (("tictactoe", 110), ("tictactoe4", 68)):
+        for paper in mat.PAPER:
+            data, nx, ny = mat.draw(scene, "square", paper)
+            assert (nx, ny) == (2, 3) and data.count(b"/Type /Page ") == 6 and f"each cell {pitch} mm".encode() in data
+            assert data.count(b"player 1, red") == 6 * (3 if scene == "tictactoe" else 4)          # on every page, each with its own window

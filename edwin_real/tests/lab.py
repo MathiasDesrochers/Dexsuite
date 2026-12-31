@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import math
 import os
 import shlex
 import threading
@@ -170,3 +171,14 @@ class Lab:
     def tip(self, n: int, q=None) -> np.ndarray:
         """Where this arm's closed fingertips are over the table (m), by where it truly stands."""
         return self.true[n].to_table(M.hand_point(np.array(self.arms[n].q) * DEG if q is None else q, touch.TIP))
+
+    def cube(self, n: int, q) -> np.ndarray:
+        """Where the middle of a 40 mm cube is that this arm lets go of there (m): a hand that leans takes it a little farther out than
+        its middle, as far as its lean says (``moves_gen3.cube_grasp``)."""
+        from edwin_sim.moves_gen3 import cube_grasp
+
+        down = M.frames(np.asarray(q, float)[None])[0][0, 5] @ [0.0, 0.0, 1.0]
+        lean = round(math.acos(min(1.0, -down[2])) / DEG)                       # whole degrees: the arm itself is up to 0.23 off
+        out = round(math.atan2(*-self.true[n].pos[1::-1]) / (math.pi / 2)) * math.pi / 2
+        ahead = cube_grasp(0.04, 0.0, lean=lean * DEG).ahead if lean > 1 else 0.0
+        return self.tip(n, q) - ahead * np.array([math.cos(out), math.sin(out), 0.0])

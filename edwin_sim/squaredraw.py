@@ -119,7 +119,8 @@ def main():
         if i == 0:
             for who in T.PLAYERS:
                 p = np.mean([x.xy for x in t.places.values() if x.kind == "slot" and x.owner == who], 0)
-                g.text(at((*p, 0.04)), f"player {who}", font=font(24), anchor="mm", **words)
+                p = p + (np.array([-0.13, 0.0]) if who in (1, 3) else np.array([0.0, 0.075 * np.sign(p[1])]))      # beside its cubes
+                g.text(at((*p, 0.0)), f"player {who}", font=font(24), anchor="mm", **words)
     out.save(a.out)
     print("written", a.out)
     # what each player sees

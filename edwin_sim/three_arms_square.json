@@ -124,29 +124,6 @@
      "to_the_broken_arm_mm": 307.5,
      "seconds_there": 32.4
     },
-    "right": {
-     "q_rad": [
-      -1.6276,
-      -0.8246,
-      0.6785,
-      1.8394,
-      1.9195,
-      2.3558
-     ],
-     "board_share": 0.401,
-     "camera_mm": [
-      -60,
-      300,
-      360
-     ],
-     "pitch_deg": 50.0,
-     "turn_deg": 0.0,
-     "fingers": "high",
-     "air_mm": 85.3,
-     "air_on_the_way_mm": 85.5,
-     "to_the_broken_arm_mm": 339.0,
-     "seconds_there": 22.6
-    },
     "3": {
      "q_rad": [
       0.2416,
@@ -170,28 +147,51 @@
      "to_the_broken_arm_mm": 282.8,
      "seconds_there": 37.7
     },
+    "right": {
+     "q_rad": [
+      -1.5659,
+      -0.3461,
+      0.763,
+      1.6771,
+      2.1116,
+      2.4646
+     ],
+     "board_share": 0.303,
+     "camera_mm": [
+      -140,
+      220,
+      520
+     ],
+     "pitch_deg": 65.0,
+     "turn_deg": -3.0,
+     "fingers": "high",
+     "air_mm": 203.6,
+     "air_on_the_way_mm": 203.8,
+     "to_the_broken_arm_mm": 401.4,
+     "seconds_there": 19.1
+    },
     "left": {
      "q_rad": [
-      -0.1403,
-      -0.8236,
-      0.5425,
-      1.2366,
-      1.9921,
-      0.5407
+      -0.3017,
+      -0.3461,
+      0.7078,
+      1.4393,
+      2.1352,
+      0.3636
      ],
-     "board_share": 0.401,
+     "board_share": 0.303,
      "camera_mm": [
-      -60,
-      300,
-      360
+      -140,
+      220,
+      520
      ],
-     "pitch_deg": 50.0,
-     "turn_deg": 0.0,
+     "pitch_deg": 65.0,
+     "turn_deg": -3.0,
      "fingers": "high",
-     "air_mm": 87.0,
-     "air_on_the_way_mm": 87.2,
-     "to_the_broken_arm_mm": 312.3,
-     "seconds_there": 16.8
+     "air_mm": 166.3,
+     "air_on_the_way_mm": 166.5,
+     "to_the_broken_arm_mm": 378.1,
+     "seconds_there": 14.2
     }
    },
    "waiting": {
@@ -286,29 +286,6 @@
      "to_the_broken_arm_mm": 299.9,
      "seconds_there": 29.6
     },
-    "right": {
-     "q_rad": [
-      -1.5737,
-      -0.8466,
-      0.8105,
-      1.8748,
-      1.7871,
-      2.3734
-     ],
-     "board_share": 0.321,
-     "camera_mm": [
-      -40,
-      280,
-      320
-     ],
-     "pitch_deg": 47.5,
-     "turn_deg": 0.0,
-     "fingers": "high",
-     "air_mm": 80.2,
-     "air_on_the_way_mm": 81.0,
-     "to_the_broken_arm_mm": 310.0,
-     "seconds_there": 22.7
-    },
     "3": {
      "q_rad": [
       0.2437,
@@ -332,28 +309,51 @@
      "to_the_broken_arm_mm": 274.6,
      "seconds_there": 36.8
     },
+    "right": {
+     "q_rad": [
+      -1.5888,
+      -0.5986,
+      1.0653,
+      1.8076,
+      1.7228,
+      2.3452
+     ],
+     "board_share": 0.31,
+     "camera_mm": [
+      -80,
+      260,
+      360
+     ],
+     "pitch_deg": 52.5,
+     "turn_deg": 0.0,
+     "fingers": "high",
+     "air_mm": 132.7,
+     "air_on_the_way_mm": 133.3,
+     "to_the_broken_arm_mm": 336.8,
+     "seconds_there": 20.9
+    },
     "left": {
      "q_rad": [
-      -0.2132,
-      -0.9408,
-      0.4788,
-      1.1991,
-      1.9572,
-      0.5241
+      -0.2045,
+      -0.5985,
+      0.9446,
+      1.2814,
+      1.7815,
+      0.5461
      ],
-     "board_share": 0.324,
+     "board_share": 0.31,
      "camera_mm": [
-      -20,
-      280,
-      320
+      -80,
+      260,
+      360
      ],
-     "pitch_deg": 47.5,
-     "turn_deg": 3.0,
+     "pitch_deg": 52.5,
+     "turn_deg": 0.0,
      "fingers": "high",
-     "air_mm": 94.7,
-     "air_on_the_way_mm": 94.8,
-     "to_the_broken_arm_mm": 271.5,
-     "seconds_there": 17.6
+     "air_mm": 132.1,
+     "air_on_the_way_mm": 132.3,
+     "to_the_broken_arm_mm": 311.7,
+     "seconds_there": 15.4
     }
    },
    "waiting": {
