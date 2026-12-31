@@ -17,7 +17,7 @@ from edwin_real.pretendcam import Paper
 pytest.importorskip("edwin_game.run")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import SQUARE, Lab  # noqa: E402
-from test_afternoon import a_whole_game  # noqa: E402
+from test_afternoon import a_whole_game, records  # noqa: E402
 from test_square import CAMERAS, THREE, WHO, marked, there  # noqa: E402
 
 DEG = M.DEG
@@ -152,7 +152,7 @@ def test_placed_watched_and_let_go(lab, capsys):
     capsys.readouterr()
     assert lab.edwin("--seat 2 --camera --go home") == 1 and "has shifted in arm 1's picture" in capsys.readouterr().out
     assert np.array_equal(at, lab.arms[2].q)                                                              # and nobody moved
-    assert lab.edwin("--seat 2 --camera read") == 0 and lab.edwin("--seat 2 --camera --go grip open --alone") in (0, 2)
+    assert lab.edwin("--seat 2 --camera read") == 0 and lab.edwin("--seat 2 --camera --go --alone grip open") in (0, 1)
     assert lab.edwin("arm1 off") == 0 and eye.kept() is None
     assert lab.edwin("--seat 2 --camera --go grip close") == 0
 
@@ -176,6 +176,31 @@ def test_a_whole_game(lab, n, kind):
         assert {u["arm"]: u["picture"]["camera"] for u in turns} == {1: 2, 2: 4, 3: 3, 4: 1}
         assert all(u.get("who") == "player 4 decides from arm 1's camera, arm 4 moves its cube" for u in turns if u["arm"] == 4)
         assert not any(u.get("who") for u in turns if u["arm"] != 4)
+
+
+@pytest.mark.parametrize("when", ("play", "picture"))
+def test_it_sinks_during_a_game(lab, monkeypatch, when):
+    """Arm 1 sinks by 1 degree at the elbow after the third move, or between the fourth player's picture and its move: nobody moves any more."""
+    from edwin_real.game import RealMirror
+
+    assert lab.edwin("arm1 tictactoe --once --port 0") == 0
+    was, calls, at = getattr(RealMirror, when), [], []
+
+    def then_it_sinks(self, *a, **k):
+        r = was(self, *a, **k)
+        calls.append(a)
+        if len(calls) == {"play": 3, "picture": 4}[when]:
+            lab.eye_q[2] += 1.0 * DEG
+            at.append({n: s.q.copy() for n, s in lab.arms.items()})
+        return r
+
+    monkeypatch.setattr(RealMirror, when, then_it_sinks)
+    lab.let_go.clear()
+    r = lab.play("--config edwin_game/configs/square_eye_tictactoe_seer.yaml --games 1 --real-arms --go")
+    x = records(next((lab.home / "runs" / r["run_id"] / "games").rglob("000000.jsonl")))
+    assert len(lab.let_go) == 3 and x[-1]["status"].startswith("stopped")                                 # three moves, not a fourth
+    assert any("has shifted in arm 1's picture" in json.dumps(u, ensure_ascii=False) for u in x if u["type"] == "stopped")
+    assert at and all(np.abs(lab.arms[n].q - q).max() < 0.3 for n, q in at[0].items())                    # (deg) nobody has left its place
 
 
 def test_the_seats_without_arm_1():
