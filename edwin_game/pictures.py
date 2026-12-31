@@ -213,7 +213,7 @@ def shoot(views, arm: int, kind: str, drive: bool) -> tuple:
         raise ValueError(f"no picture in view {kind}")
     unseen = sorted(k for k in {**look.pieces, **look.places} if k not in look.seen and k in on_board(views.t))
     more = {"look_s": look.seconds, "not_seen": unseen, "seen": sorted(k for k in look.seen)}
-    if look.whole is not None:                  # cut around the board: where the camera was and how it was zoomed, for ``picread``
+    if getattr(look, "whole", None) is not None:    # cut around the board: where the camera was and how it was zoomed, for ``picread``
         more.update(camera_at=look.T.round(6).tolist(), fov_deg=round(look.fov, 4))
     return look.rgb, more
 
