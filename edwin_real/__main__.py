@@ -119,7 +119,7 @@ def parser():
     c.add_argument("--turned", choices=("right", "left"), help="the arm two players share, on a table with three arms: its look to this side")
     c = cmd("arm1", "the arm that only looks, its power off: its live picture, the outline the board must fill, which way to turn what; kept once it fits. "
                     "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it. 'arm1 folded': somebody folded it back as it was")
-    c.add_argument("board", help="the board on the table: tictactoe, tictactoe4; or off")
+    c.add_argument("board", help="the board on the table: tictactoe, tictactoe4; or off, folded")
     c.add_argument("--fingers", choices=("closed", "open"), help="how its fingers are (default: as in the table's file)")
     c.add_argument("--once", action="store_true", help="end as soon as it's kept")
     c.add_argument("--port", type=int, default=8792, help="of the page with its picture")
