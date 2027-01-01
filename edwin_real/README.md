@@ -88,7 +88,8 @@ over the table, touched with closed fingers; after each drop the arm's own camer
 
 ## Arm 1 only looks: `arm1`
 Somebody stands it up by hand, its power off, its fingers closed. The page shows its live picture, the green outline the grid must fill, and which joint to
-turn which way. Once it fits and holds still it's kept: where the camera is, from the printed grid itself, so how the arm stands. The others keep 10 cm away.
+turn which way. Once it fits and holds still it's kept: where the camera is, from the printed grid itself, so how the arm stands, to about
+2 cm (its base is only known to a centimetre). If that isn't known to 5 cm, it isn't kept. With or without Meeting point's lids. The others keep 10 cm away.
 - **Then it's watched:** before every move and look of another arm, in a game or by a command. If the board isn't where it was in its picture, by 2 or 3 mm,
   nobody moves until it's placed again. `./edwin arm1 off` stops that.
 - It won't hold: the same camera on any stand on that side does the same job, `./edwin arm1 place --stand`. Put arm 1 back as it was left, then say so:

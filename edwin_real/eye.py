@@ -50,6 +50,8 @@ SHIFT = 4.0            # px at 1080 rows, 2 or 3 mm on the board: more, and nobo
 BASE_OFF = 0.010, 0.010, 1.0 * DEG             # how well it's known where arm 1 is bolted: across, up, turned (one sigma): nobody measured it
 HELD_OFF = 0.002, 1.0 * DEG                    # and how its camera sits in its holder
 NAMES = ("the base", "the shoulder", "the elbow", "the forearm", "the wrist", "the hand")
+KNOWN = 0.010, 1.2 * DEG, 8 * DEG              # the three together, for its camera against its plan: where it is (m), turned (rad), and a joint (one sigma)
+WRONG = 0.050          # m: how arm 1 stands has to be known to that, 19 times of 20: the others keep 100 mm away from where it's believed to be
 TOO_FAR = 15.0 * DEG   # a joint farther than that from the plan: another way of holding the hand there, not this one
 
 
@@ -91,31 +93,40 @@ def _apart(T, want) -> np.ndarray:
     return np.r_[want[:3, 3] - T[:3, 3], v * (math.atan2(s, c) / s if s > 1e-9 else 1.0)]
 
 
-def joints(T, near=None, at=None, mount=None) -> np.ndarray | None:
-    """The six joints (rad) that put the camera at ``T``: the solution nearest ``near`` (the plan). None: it has none near there."""
+def joints(T, near=None, at=None, mount=None, known: tuple = (1e-6, 1e-6, 8 * DEG)) -> np.ndarray | None:
+    """The six joints (rad) that put the camera at ``T``: the solution nearest ``near`` (the plan). None: it has none near there.
+
+    ``known``: how well the camera's place is known against the arm's (m, rad), and a joint against ``near`` (rad), one sigma each. With ``KNOWN``
+    it's the likeliest way to stand, and there's always one if the camera is where the arm can hold it. To the micrometre, there isn't: stretched out
+    as it stands, one millimetre of its reach is two degrees of its elbow, and a base that's a few millimetres off is out of reach."""
     near = plan() if near is None else np.asarray(near, float)
-    rng, best = np.random.default_rng(0), None
-    for k in range(6):
-        q = near + (rng.uniform(-8, 8, 6) * DEG if k else 0.0)
-        for _ in range(60):
-            q7 = np.vstack([q, q + 1e-6 * np.eye(6)])
-            Ts = cameras_at(q7, at, mount)
-            e = _apart(Ts[0], T)
-            if np.linalg.norm(e[:3]) < 1e-6 and np.linalg.norm(e[3:]) < 1e-6:
+    sure, q, hold = np.r_[np.full(3, 1 / known[0]), np.full(3, 1 / known[1])], near.copy(), 1e-3
+
+    def off(q):
+        e = _apart(cameras_at(q, at, mount), T)
+        r = np.r_[e * sure, (near - q) / known[2]]
+        return e, r, float(r @ r)
+
+    e, r, cost = off(q)
+    for _ in range(80):
+        J = np.stack([(e - _apart(t, T)) / 1e-6 for t in cameras_at(q + 1e-6 * np.eye(6), at, mount)], axis=1)
+        J = np.vstack([J * sure[:, None], np.eye(6) / known[2]])
+        JJ = J.T @ J
+        d = np.linalg.solve(JJ + hold * np.diag(np.diag(JJ)), J.T @ r)
+        d *= min(1.0, 0.3 / max(1e-9, np.abs(d).max()))
+        e2, r2, c2 = off(q + d)
+        if c2 <= cost:
+            done = np.abs(d).max() < 1e-7
+            q, e, r, cost, hold = q + d, e2, r2, c2, hold / 5
+            if done:
                 break
-            J = np.stack([(e - _apart(t, T)) / 1e-6 for t in Ts[1:]], axis=1)
-            d = J.T @ np.linalg.solve(J @ J.T + 1e-7 * np.eye(6), e)
-            q = q + d * min(1.0, 0.2 / max(1e-9, np.abs(d).max()))
         else:
-            if np.linalg.norm(e[:3]) > 1e-4 or np.linalg.norm(e[3:]) > 1e-3:
-                continue
-        q = near + (q - near + math.pi) % (2 * math.pi) - math.pi
-        if (np.abs(q) > model.LIMIT + 0.5 * DEG).any():
-            continue
-        far = float(np.abs(q - near).max())
-        if best is None or far < best[0] - 1e-6:
-            best = far, q
-    return None if best is None else best[1]
+            hold *= 10
+            if hold > 1e9:
+                break
+    if np.linalg.norm(e[:3]) > max(1e-4, 3 * known[0]) or np.linalg.norm(e[3:]) > max(1e-3, 3 * known[1]) or (np.abs(q) > model.LIMIT + 0.5 * DEG).any():
+        return None
+    return q
 
 
 def parts(q, at=None) -> np.ndarray:
@@ -129,17 +140,15 @@ def parts(q, at=None) -> np.ndarray:
 
 def how_wrong(found: boardfind.Found, q, n: int = 60) -> float:
     """m: 19 times of 20 no part of the arm is farther than this from where ``q`` has it, given how well the camera's place, the base's place
-    and the camera's seat in its holder are known."""
+    and the camera's seat in its holder are known: ``n`` arms that stand like that, each worked out again from what its camera would say."""
     rng, (pos, yaw), M, out = np.random.default_rng(0), base(), np.asarray(A.LENS, float), []
-    here = parts(q)
     for _ in range(n):
         d = np.r_[rng.normal(0, found.within[1] * DEG / 2 / math.sqrt(3), 3), rng.normal(0, found.within[0] / 2 / math.sqrt(3), 3)]
         m = np.r_[rng.normal(0, HELD_OFF[1] / math.sqrt(3), 3), rng.normal(0, HELD_OFF[0], 3)]
         at = pos + np.r_[rng.normal(0, BASE_OFF[0], 2), rng.normal(0, BASE_OFF[1])], yaw + rng.normal(0, BASE_OFF[2])
-        x = joints(boardfind.turned(found.T, d), q, at, boardfind.turned(M, m))
-        if x is not None:
-            out.append(np.linalg.norm(parts(x, at) - here, axis=1).max())
-    return float(np.percentile(out, 95)) if len(out) > n / 2 else math.inf
+        x = joints(boardfind.turned(cameras_at(q, at, boardfind.turned(M, m)), d), known=KNOWN)
+        out.append(math.inf if x is None else np.linalg.norm(parts(x) - parts(q, at), axis=1).max())
+    return float(np.sort(out)[int(0.95 * n)])
 
 
 # ====================================================================== what's kept of it
@@ -288,7 +297,8 @@ class Placing:
     camera is on a stand, not on arm 1's hand: it only has to see the board and stay still."""
 
     def __init__(self, stand: bool = False, glass_: boardfind.Glass = boardfind.BOOK):
-        self.stand, self.glass, self.grid, self.must = stand, glass_, boardfind.Grid(), must_see()
+        self.grids = boardfind.Grid(), boardfind.Grid("meeting")              # without lids, and with them: whichever is on the table
+        self.stand, self.glass, self.grid, self.must = stand, glass_, self.grids[0], must_see()
         self.q_plan, self.last = plan(), None
         self.T_plan = cameras_at(self.q_plan)
         self.hidden = None if stand else fingers.hidden(CLOSED)
@@ -303,11 +313,11 @@ class Placing:
             except boardfind.NotFound:
                 self.last = None
         self.k += 1
-        rng = np.random.default_rng(self.k)
+        rng, self.grid = np.random.default_rng(self.k), self.grids[(self.k - 1) % 2]
         if self.stand:
             Ts = around(rng, 14000)
         else:
-            wide = (6.0, 12.0)[(self.k - 1) % 2]                # the joints this far off the plan, a try each
+            wide = (6.0, 12.0)[(self.k - 1) // 2 % 2]           # the joints this far off the plan, a try each for both grids
             Ts = cameras_at(np.vstack([self.q_plan, self.q_plan + rng.uniform(-wide, wide, (5000 if wide < 10 else 12000, 6)) * DEG]))
         return boardfind.find(rgb, self.grid, self.T_plan, places=Ts, hidden=self.hidden, seed=self.k, glass=self.glass, most=self.most)
 
@@ -320,7 +330,7 @@ class Placing:
                                 "aim the camera at the board, from arm 1's side" if self.stand else "turn the arm until the board fills the green outline"])
         self.last, q, no = f, None, self.misses(f)
         if not self.stand:
-            q = joints(f.T, self.q_plan)
+            q = joints(f.T, self.q_plan, known=KNOWN)
             if q is None or np.abs(q - self.q_plan).max() > TOO_FAR:
                 self.first = None
                 return Says(False, ["the board is there, but arm 1 can't stand like that from where it's bolted, or it holds its hand there another way: start "
@@ -350,8 +360,12 @@ class Placing:
             return [f"its fingers hide part of the board or of arm {SEAT}'s own row"]
         return []
 
-    def keep(self, says: Says, rgb=None, write: bool = True) -> Kept:
+    def keep(self, says: Says, rgb=None, write: bool = True) -> Kept | None:
+        """It stays like that: written down, and told to the other arms. None: how arm 1 stands isn't known well enough from this picture."""
         k = Kept(says.found, None if self.stand else says.q, 0.0 if self.stand else how_wrong(says.found, says.q), time.strftime("%Y-%m-%d %H:%M"))
+        if k.wrong > WRONG:
+            self.first = None
+            return None
         if write:
             if k.q is not None:
                 _tell_others(k.q, CLOSED, f"{k.when}, by its own camera")
@@ -543,9 +557,13 @@ def place(pretend: bool = False, port: int = PORT, once: bool = False, stand: bo
                 done, more = None, "It moved since it was kept."
             if done is None and says.fits and p.still():
                 done = p.keep(says, shot.rgb, write=not pretend)
-                more = (f"Kept at {done.when}: the camera to within {1000 * done.found.within[0]:.0f} mm and {done.found.within[1]:.1f} degrees"
-                        + ("" if stand else f", the arm to within {1000 * done.wrong:.0f} mm") + ".")
-                say(("(pretend: nothing is written) " if pretend else "") + more + " If it sinks or somebody pushes it, no arm moves until it's placed again.")
+                if done is None:
+                    says = Says(False, [f"it fits, but from this picture how arm 1 stands isn't known to {1000 * WRONG:.0f} mm: more light on the board, nothing in front "
+                                        "of it"], says.found, says.q)
+                else:
+                    more = (f"Kept at {done.when}: the camera to within {1000 * done.found.within[0]:.0f} mm and {done.found.within[1]:.1f} degrees"
+                            + ("" if stand else f", the arm to within {1000 * done.wrong:.0f} mm") + ".")
+                    say(("(pretend: nothing is written) " if pretend else "") + more + " If it sinks or somebody pushes it, no arm moves until it's placed again.")
             page.show(p.drawn(shot.rgb, says), says if done is None else Says(True, [("the camera" if stand else "arm 1") + " is placed. " + more]), more)
             if done is None and says.words[:2] != told:
                 told = says.words[:2]

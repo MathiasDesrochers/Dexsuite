@@ -100,7 +100,7 @@ class Drawn:
     def __init__(self, game: str = "connect5"):
         from fourarms.drawn import Painter
 
-        self._run = lambda f, *a: Painter.thread().submit(f, *a).result()
+        self._run, self.game = lambda f, *a: Painter.thread().submit(f, *a).result(), game
         self._run(self._make, game)
 
     def _make(self, game):
@@ -135,6 +135,8 @@ class Drawn:
         from fourarms import drawn
         from fourarms.drawn import renderer
 
+        if self.m is None:                                                          # closed since: made again
+            self._make(self.game)
         for s, (q, grip, pos, yaw) in arms.items():
             self.d.qpos[self.joints[s]] = [*q, *self.A.finger_angles(self.A.GRIP_OPEN + grip * (self.A.GRIP_CLOSED - self.A.GRIP_OPEN))]
             self.m.body_pos[self.base[s]], self.m.body_quat[self.base[s]] = pos, (math.cos(yaw / 2), 0, 0, math.sin(yaw / 2))
@@ -163,7 +165,7 @@ class Drawn:
         return np.ascontiguousarray(a[y:y + size[1], x:x + size[0]])
 
     def close(self):
-        """Nothing more is drawn: its memory goes back."""
+        """Its memory goes back. The next picture, if there is one, makes it again."""
         from fourarms import drawn
 
         def end():

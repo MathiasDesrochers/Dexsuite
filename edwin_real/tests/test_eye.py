@@ -41,6 +41,28 @@ def test_the_joints_from_the_camera():
         assert got is not None and np.allclose(got, q, atol=1e-3)
 
 
+def test_how_it_stands_when_its_base_isnt_quite_there():
+    """Arm 1 stands almost stretched out, its base is known to a centimetre, its camera sits a little askew in its holder: there's still a way to
+    stand, every part of it where it really is to 3 cm, and the code knows how wrong it can be."""
+    rng, (pos, yaw), off = np.random.default_rng(5), eye.base(), []
+    for _ in range(60):
+        q = eye.plan() + rng.uniform(-2, 2, 6) * DEG
+        at = pos + rng.normal(0, .006, 3), yaw + rng.normal(0, .6) * DEG
+        held = boardfind.turned(np.asarray(A.LENS, float), np.r_[rng.uniform(-.5, .5, 3) * DEG, rng.uniform(-.001, .001, 3)])
+        got = eye.joints(eye.cameras_at(q, at, held), known=eye.KNOWN)
+        assert got is not None and np.abs(got - eye.plan()).max() < eye.TOO_FAR
+        off.append(np.linalg.norm(eye.parts(got) - eye.parts(q, at), axis=1).max())
+    says = eye.how_wrong(found(eye.cameras_at(eye.plan()), (0.009, 0.6)), eye.plan())
+    assert max(off) < 0.030 and np.percentile(off, 95) < says < eye.WRONG
+
+
+def test_not_kept_when_it_isnt_known(home):
+    """A picture that says too little of how arm 1 stands: nothing is written, and the other arms aren't told."""
+    p, T = eye.Placing(), eye.cameras_at(eye.plan())
+    assert p.keep(eye.Says(True, [], found(T, (0.120, 6.0)), eye.plan())) is None and eye.kept() is None and "N1" not in (others.last_seen() or {})
+    assert p.keep(eye.Says(True, [], found(T, (0.009, 0.6)), eye.plan())) is not None and eye.kept() is not None
+
+
 def test_its_place_by_hand():
     """Inside its limits, in nobody's way, the whole board and its own row in the picture with every joint up to two degrees off, 9 times of 10."""
     q = eye.plan()
@@ -101,6 +123,22 @@ def test_placed_on_a_pretend_camera(home, capsys):
     assert main(["arm1", "--pretend", "--once", "--port", "0"]) == 0
     said = capsys.readouterr().out
     assert "Kept at" in said and "nothing is written" in said and not (home / "eye.json").exists()
+
+
+@draws
+def test_placed_with_the_lids_in(home):
+    """Meeting point's nine lids on the table: it's found all the same, by the second look at most, and how it stands is right."""
+    d, rng, p = C.Drawn("meeting"), np.random.default_rng(3), eye.Placing()
+    q = eye.plan() + np.array([1.0, -0.8, 0.9, -1.0, 0.7, 1.2]) * DEG
+    cubes = {c: (*B.POCKETS[k], B.CUBE / 2) for c, k in B.HOME.items()}
+    for _ in range(2):
+        says = p.see(C.rough(d.photo(1, C.standing({1: (q, 1.0)}), cubes, HD, held=C._slightly(rng)), rng))
+        if says.found is not None:
+            break
+    assert says.fits, says.words
+    k = p.keep(says)
+    assert np.linalg.norm(eye.parts(k.q) - eye.parts(q), axis=1).max() < 0.02 and k.wrong < eye.WRONG
+    d.close()
 
 
 @draws
