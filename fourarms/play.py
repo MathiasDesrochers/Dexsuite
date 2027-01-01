@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from fourarms import __version__, tell, views
-from fourarms.board import CELLS, LETTER, PLATES, SEATS
+from fourarms.board import CELLS, LETTER, PLATES, SEATS, helper
 from fourarms.log import NOT_KNOWN, Log, machine
 from fourarms.players import free_player
 from fourarms.rules import GAMES, INVALID, PLACED, VERSION
@@ -80,6 +80,7 @@ class Game:
         self.told = {k: replace(s, see="words") if s.see == "picture" and getattr(p, "sees", "") == "words" else s for k, p in self.players.items()}
         self.game = GAMES[s.game](s.tries, s.invalid == "turn") if s.game == "connect5" else GAMES[s.game](s.rounds)
         self.past: dict[int, list] = {k: [] for k in SEATS}
+        self.pictures: dict[str, str] = {}                   # the newest one of each seat, for the screen
         self.n = 0
         self.started = time.time()
 
@@ -105,19 +106,23 @@ class Game:
     def look(self, seat: int) -> tell.Turn:
         s, picture = self.told[seat], None
         if s.see == "picture" and s.view != "blind":
-            self.live(game=self.log.name, seats=[seat], doing="looks")
+            self.live(game=self.log.name, seats=[seat], doing="looks", pictures=self.pictures)
             picture = self.table.picture(seat)
             if picture is None:
                 raise Stop(f"the table '{s.table}' has no picture: use see=words", "settings", True)
         t = tell.turn(s, seat, self.index, self.past[seat], self.table.where(), self.models, picture)
         t.raw = picture.image if picture is not None and s.keep == "all" else None
+        if t.image is not None:                              # kept now, so that the screen shows it while the LLM thinks
+            n = self.n + 1 + (SEATS.index(seat) if s.game == "meeting" else 0)
+            t.kept = {"picture": self.log.picture(t.image, f"{n:02d}-seat{seat}.png", s.keep != "none")}
+            self.pictures[str(seat)] = t.kept["picture"]["file"]
         return t
 
     def record(self, t: tell.Turn, choice, calls, outcome, **more) -> None:
         self.n += 1
         seat, kept = t.seat, {}
         if t.image is not None:
-            kept["picture"] = self.log.picture(t.image, f"{self.n:02d}-seat{seat}.png")
+            kept |= t.kept
             c = t.camera
             kept["camera"] = {"K": c.K.tolist(), "R": c.R.tolist(), "t": c.t.tolist()}
         if t.raw is not None:
@@ -133,8 +138,9 @@ class Game:
                        outcome=outcome, **more)
 
     def on_table(self, seat, do, *args):
-        arm = args[-1]
-        self.live(game=self.log.name, seats=[seat], doing="moves", to=arm)
+        pocket = args[-1]
+        arm = helper(pocket) if self.s.arm1 == "helped" and seat == 1 else seat
+        self.live(game=self.log.name, seats=[seat], doing="moves", to=pocket, arm=arm, pictures=self.pictures)
         return do(*args)
 
     def go(self) -> dict:
@@ -172,7 +178,7 @@ class Game:
             seat = g.seat
             t = self.look(seat)
             self.before = self.table.where()
-            self.live(game=self.log.name, seats=[seat], doing="thinks")
+            self.live(game=self.log.name, seats=[seat], doing="thinks", pictures=self.pictures)
             choice, calls = ask(self.told[seat], self.players[seat], t)
             out = g.play(seat, choice)
             more, bad = {}, None
@@ -198,7 +204,7 @@ class Game:
         while not g.over:
             turns = {k: self.look(k) for k in SEATS}
             self.before = self.table.where()
-            self.live(game=self.log.name, seats=list(SEATS), doing="thinks")
+            self.live(game=self.log.name, seats=list(SEATS), doing="thinks", pictures=self.pictures)
             with ThreadPoolExecutor(4) as pool:                      # all four at the same time
                 asked = {k: pool.submit(ask, self.told[k], self.players[k], turns[k]) for k in SEATS}
                 got = {k: f.result() for k, f in asked.items()}

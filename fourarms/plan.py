@@ -59,9 +59,10 @@ AHEAD = 0.006              # m: the fingers are closer together toward the hand,
 #                                 a little farther out, or it swings (seen in physics from 13 degrees on)
 
 # ---- how much air each kind of pair keeps (m)
-AIR = {"table": 0.0015, "grid": 0.002, "cube": 0.0025, "self": 0.004, "held": 0.0015}
+AIR = {"table": 0.0015, "grid": 0.002, "cube": 0.0025, "self": 0.0065, "held": 0.0015}
 NEAR_ARM, NEAR_STILL = 0.025, 0.100                          # an arm that plays, and arm 1, whose place is only known from its picture
 MORE_AIR = (0.035, 0.015, 0.003)                             # over that: the first that leaves a way
+LIMITS = 3.3 * DEG                                           # kept off every joint's limit
 STEP = 0.03                                                  # rad between the checked poses of a way
 
 
@@ -272,7 +273,7 @@ class IK:
 
     def solve(self, pos, R, seed, iters=80):
         """The joint angles that put the gripper's frame at (pos, R), from ``seed``: (q, how far off (m), how far turned (rad))."""
-        lo, hi = self.lo + 0.01, self.hi - 0.01
+        lo, hi = self.lo + LIMITS + 1e-3, self.hi - LIMITS - 1e-3
         q = np.clip(np.asarray(seed, float)[:6], lo, hi)
         jp, jr, w = np.zeros((3, self.m.nv)), np.zeros((3, self.m.nv)), 0.25                          # w: the metres a radian counts for
         pe = re = 1e9
@@ -307,7 +308,7 @@ class Planner:
         self.standing = standing if standing is not None else {a: Standing(pose("wait", a)) for a in SEATS if a != arm}
         self.out = round(math.atan2(-self.pos[1], -self.pos[0]) / (math.pi / 2)) * math.pi / 2         # outward: over the board's middle
         self.ik = IK()
-        self.lo, self.hi = self.ik.lo + 0.02, self.ik.hi - 0.02
+        self.lo, self.hi = self.ik.lo + LIMITS, self.ik.hi - LIMITS
         self.air, self.more = MORE_AIR[-1], 0.0
         self._ends: dict = {}
         self._build(bases, grid)
@@ -420,8 +421,8 @@ class Planner:
             for i, j in {tuple(sorted((int(self.m.geom_bodyid[a]), int(self.m.geom_bodyid[b])))) for a, b in c.geom[near]
                          if self.kind[a] == "me" and self.kind[b] == "me"}:
                 seen[(i, j)] = seen.get((i, j), 0) + 1
-        tips = tuple(sorted(self.m.body(k).id for k in ("left_finger_dist_link", "right_finger_dist_link")))               # closed, they meet
-        for (i, j) in {k for k, v in seen.items() if v > 0.9 * n} | {tips}:
+        its = [b for b in range(self.m.nbody) if self.m.body(b).name in (A.HAND, "camera_link") or "finger" in self.m.body(b).name]
+        for (i, j) in {k for k, v in seen.items() if v > 0.9 * n} | {(a, b) for a in its for b in its}:                      # the hand's own parts
             a, b = [g for g in mine if self.m.geom_bodyid[g] == i], [g for g in mine if self.m.geom_bodyid[g] == j]
             self.need[np.ix_(a, b)] = self.need[np.ix_(b, a)] = -np.inf
 
@@ -837,6 +838,7 @@ class Planner:
         if not touch:
             return [go, carry, need(self._join(lambda: self.connect(off[-1], self.wait, g.open), lambda way: [off, way], g.open, "back", shut), "going back")]
         up = need(self.timed([off], g.open, "up", shut), "leaving the pocket")
+        self.look_at(others)                                                             # the cube itself is what it touches
         ways = need(self._touches(off[-1], R1, v1, to), "touching the cube")
         legs = [need(self.timed([w], shut, "onto the cube"), "touching the cube") for w in ways[:-1]]
         back = need(self._join(lambda: self.connect(ways[-1][-1], self.wait, shut), lambda way: [ways[-1], way], shut, "back"), "going back")

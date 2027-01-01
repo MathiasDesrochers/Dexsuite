@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title>
+<style>
+:root{--ink:#1d2126;--soft:#5c646e;--line:#d9dde2;--back:#f6f7f8;--card:#fff;--orange:#d9660a;--blue:#2456b8;--bad:#b3261e;--good:#1b7f4b}
+@media (prefers-color-scheme:dark){:root{--ink:#e7eaee;--soft:#9aa3ad;--line:#343a42;--back:#15181c;--card:#1d2126;--orange:#f08a3a;--blue:#7fa6ef;--bad:#f2847c;--good:#6fcf97}}
+*{box-sizing:border-box}body{margin:0;background:var(--back);color:var(--ink);font:15px/1.5 system-ui,sans-serif;display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+nav{border-right:1px solid var(--line);padding:16px 0;overflow:auto;height:100vh;position:sticky;top:0}nav h1{font-size:15px;margin:0 16px 2px}nav p{margin:0 16px 12px;color:var(--soft);font-size:13px}
+nav button{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:6px 16px;cursor:pointer}nav button.on{background:var(--card);box-shadow:inset 3px 0 var(--ink)}nav small{color:var(--soft)}
+main{padding:20px 28px;max-width:1380px}h2{font-size:13px;color:var(--soft);font-weight:600;margin:22px 0 6px}h2:first-child{margin-top:0}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin:0;font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+img{max-width:100%;border:1px solid var(--line);border-radius:6px;display:block}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}.bad{color:var(--bad)}.good{color:var(--good)}
+@media (max-width:900px){body{grid-template-columns:1fr}nav{height:auto;position:static;max-height:30vh}.two{grid-template-columns:1fr}}
+</style></head><body><nav id="nav"></nav><main id="main"></main>
+<script>
+const D=__DATA__,$=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const say={placed:["placed","good"],taken:["taken, turn lost","bad"],"no valid answer":["no valid answer, turn lost","bad"]};
+const nav=document.getElementById("nav"),main=document.getElementById("main"),s=D.head.settings;
+nav.append($("h1","",document.title),$("p","",(D.head.game==="connect5"?"Connect 5":"Meeting point")+", view "+s.view+", names "+s.names));
+D.turns.forEach((t,i)=>{const b=$("button");b.append($("span","",`${t.n}. Arm ${t.seat} `),$("small","",(t.choice||"-")+" · "+say[t.outcome][0]));b.onclick=()=>draw(i);nav.append(b)});
+function draw(i){const t=D.turns[i],seat=D.seats[t.seat];[...nav.querySelectorAll("button")].forEach((b,k)=>b.classList.toggle("on",k===i));main.replaceChildren();
+ const a=$("div"),b=$("div"),two=$("div","two");
+ main.append($("h2","",`Turn ${t.n}: all that the player of arm ${t.seat} gets (${seat.model})`));
+ a.append($("h2","","The rules, the same at every turn"),$("pre","",seat.system));
+ if(t.picture){const im=$("img");im.src=t.picture.file;im.alt="the picture it gets";b.append($("h2","","Its picture, as it was sent"),im)}
+ b.append($("h2","","The message of this turn"),$("pre","",t.text));
+ t.calls.forEach((c,k)=>{b.append($("h2","",k?"Its next answer":"Its answer"));if(c.thought)b.append($("pre","","(thinking) "+c.thought));b.append($("pre","",c.dry?"(a dry run: nothing was sent, a free player stood in)\n"+c.text:c.text||"(empty)"));
+  if(c.refused)b.append($("h2","bad","Can't be used: "+c.refused))});
+ const o=$("h2",say[t.outcome][1],"What came of it: "+say[t.outcome][0]);b.append(o);
+ if(t.moved&&t.moved.cube)b.append($("pre","",`People see: arm ${t.moved.arm} moved ${t.moved.cube} from ${t.moved.start} to ${t.moved.end}. The player isn't told which arm.`));
+ two.append(a,b);main.append(two)}
+draw(Math.min(Math.max(D.turn-1,0),D.turns.length-1));
+document.onkeydown=e=>{const on=[...nav.querySelectorAll("button")].findIndex(b=>b.classList.contains("on"));if(e.key==="ArrowDown"||e.key==="ArrowRight")draw(Math.min(on+1,D.turns.length-1));if(e.key==="ArrowUp"||e.key==="ArrowLeft")draw(Math.max(on-1,0))};
+</script></body></html>

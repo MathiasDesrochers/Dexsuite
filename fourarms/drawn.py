@@ -46,13 +46,19 @@ class Painter:
     _lock = threading.Lock()
 
     @classmethod
-    def of(cls, game: str, signs: bool, helped: bool) -> "Painter":
-        """The painter of this kind of table; it's made once."""
+    def thread(cls) -> ThreadPoolExecutor:
+        """The one thread that draws."""
         with cls._lock:
             cls._thread = cls._thread or ThreadPoolExecutor(1, thread_name_prefix="painter")
-            k = (game, signs, helped)
+        return cls._thread
+
+    @classmethod
+    def of(cls, game: str, signs: bool, helped: bool) -> "Painter":
+        """The painter of this kind of table; it's made once."""
+        thread, k = cls.thread(), (game, signs, helped)
+        with cls._lock:
             if k not in cls._made:
-                cls._made[k] = cls._thread.submit(cls, *k).result()
+                cls._made[k] = thread.submit(cls, *k).result()
             return cls._made[k]
 
     def __init__(self, game: str, signs: bool, helped: bool):
@@ -60,7 +66,7 @@ class Painter:
         import mujoco
 
         self.mj = mujoco
-        self.m = scene.compiled(scene.build(game, signs))
+        self.m = scene.build(game, signs).compile()
         self.d = mujoco.MjData(self.m)
         self.helped = helped
         self.cube = {c: int(self.m.body_mocapid[self.m.body(c).id]) for c in B.CUBES}
@@ -94,12 +100,29 @@ class Painter:
         return self._thread.submit(self._look, seat, dict(where)).result()
 
 
+_ends: list = []
+
+
+def _close() -> None:
+    """At Python's end, on the thread that draws: elsewhere a screen's driver complains."""
+    if _ends and Painter._thread is not None:
+        try:
+            Painter._thread.submit(lambda: [f() for f in _ends]).result(5)
+        except Exception:
+            pass
+
+
+getattr(threading, "_register_atexit", lambda f: None)(_close)          # before the thread itself is ended
+
+
 def renderer(model, high: int = A.PICTURE[1], wide: int = A.PICTURE[0]):
     """MuJoCo's renderer, or what to do when this computer can't draw."""
     import mujoco
 
     try:
-        return mujoco.Renderer(model, high, wide)
+        r = mujoco.Renderer(model, high, wide)
+        _ends.append(r.close)
+        return r
     except Exception as e:
         raise SystemExit(f"This computer can't draw the table ({type(e).__name__}: {str(e)[:150]}).\nOn Linux without a screen: sudo apt install libegl1 libgl1-mesa-dri, "
                          "or libosmesa6 and MUJOCO_GL=osmesa.\n--table text needs no drawing.") from None

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Four arms</title>
+<style>
+:root{--ink:#1b1f24;--soft:#626b75;--line:#dfe3e7;--back:#f4f5f6;--card:#fff;--orange:#e8730f;--blue:#2b63c8;--good:#1b7f4b;--bad:#b3261e;--u:min(1vw,1.78vh)}
+*{box-sizing:border-box;margin:0}html,body{height:100%}body{background:var(--back);color:var(--ink);font:calc(var(--u)*1.25)/1.4 system-ui,"Segoe UI",sans-serif;overflow:hidden}
+#all{height:100vh;width:min(100vw,178vh);margin:auto;padding:calc(var(--u)*1.3);display:grid;gap:calc(var(--u)*1.2);grid-template-columns:1fr 1.06fr 1fr;grid-template-rows:1fr 1.5fr 1fr}
+.seat{display:flex;flex-direction:column;justify-content:center;min-height:0;min-width:0;align-items:center}
+.seat header{display:flex;gap:.6em;align-items:center;width:100%;margin-bottom:.35em;min-height:1.5em;white-space:nowrap}
+.chip{width:.95em;height:.95em;border-radius:.2em;flex:none}.seat b{font-weight:650}.who{color:var(--soft);overflow:hidden;text-overflow:ellipsis}
+.does{margin-left:auto;color:var(--soft)}.active .does{color:var(--ink);font-weight:650}
+.eye{width:100%;aspect-ratio:16/9;background:#e6e9ec;border-radius:.5em;overflow:hidden;outline:.18em solid transparent;display:grid;place-items:center;color:var(--soft);text-align:center}
+.active .eye{outline-color:var(--ink)}.eye img{width:100%;height:100%;object-fit:cover;display:block}.eye pre{font:calc(var(--u)*.8)/1.35 ui-monospace,Consolas,monospace;text-align:left;white-space:pre-wrap;padding:.8em;max-height:100%;overflow:hidden}
+.seat footer{width:100%;min-height:1.5em;margin-top:.35em}.taken{color:var(--bad)}.goes{color:var(--soft)}
+.up .eye,.up header,.up footer{width:calc(var(--u)*19.2)}
+#mid{min-height:0;display:grid;place-items:center}#mid svg{width:100%;height:100%}
+.corner{display:flex;flex-direction:column;justify-content:center;gap:.5em}.corner.r{text-align:right;align-items:flex-end}
+h1{font-size:2.1em;line-height:1.15;font-weight:700}.big{font-size:1.5em;font-weight:650}.soft{color:var(--soft)}
+.num{display:flex;gap:1.6em}.num div span{display:block;font-size:2.6em;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+button{font:inherit;padding:.45em 1em;border:1px solid var(--line);border-radius:.4em;background:var(--card);color:var(--ink);cursor:pointer}button:hover{border-color:var(--soft)}
+.won{color:var(--good)}.lost{color:var(--bad)}
+</style></head><body>
+<div id="all">
+ <div class="corner"><h1 id="title">Four arms</h1><p class="big">Messages between them: <span id="messages">0</span></p><p class="soft" id="view"></p></div>
+ <div class="seat up" data-s="3"></div>
+ <div class="corner r"><div class="num" id="num"></div></div>
+ <div class="seat" data-s="4"></div><div id="mid"></div><div class="seat" data-s="1"></div>
+ <div class="corner"><p class="big" id="now"></p><p class="soft" id="then"></p></div>
+ <div class="seat up" data-s="2"></div>
+ <div class="corner r"><p class="big" id="end"></p><button id="ask">Who are they?</button></div>
+</div>
+<script>
+const $=(t,a={},...k)=>{const e=document.createElementNS(t.startsWith("s:")?"http://www.w3.org/2000/svg":"http://www.w3.org/1999/xhtml",t.replace("s:",""));for(const[n,v]of Object.entries(a))n==="text"?e.textContent=v:e.setAttribute(n,v);e.append(...k);return e};
+const id=x=>document.getElementById(x),HEX={orange:"var(--orange)",blue:"var(--blue)"};
+let map,names=null,game=null,step=null,last="";
+const seats=Object.fromEntries([...document.querySelectorAll(".seat")].map(e=>[e.dataset.s,e]));
+for(const[s,e]of Object.entries(seats)){const eye=$("div",{class:"eye"});
+ e.append($("header",{},$("span",{class:"chip"}),$("b",{text:"Arm "+s}),$("span",{class:"who"}),$("span",{class:"does"})),eye,$("footer"))}
+function place(p){return p.includes("-")?"":p}
+function board(x){const v=$("s:svg",{viewBox:"-232 -232 464 464"}),meet=x.game==="meeting",lids=new Set(meet?map.lids:[]),line=new Set((x.end&&x.end.lines||[]).flat());
+ v.append($("s:path",{d:"M-145-215H145V-145H215V145H145V215H-145V145H-215V-145H-145Z",fill:"#fff",stroke:"#d4d9de"}));
+ for(const[p,[a,b]]of Object.entries(map.pockets)){if(lids.has(p))continue;const w=p.includes("-");
+  v.append($("s:rect",{x:a-20,y:-b-20,width:40,height:40,rx:3,fill:w?"#f1f3f5":"#dfe3e7"}))}
+ if(!meet)[..."ABCDE"].forEach((c,i)=>{const k=(i-2)*60,say=(a,b,q)=>v.append($("s:text",{x:a,y:b,text:q,"font-size":13,fill:"#7a838c","text-anchor":"middle","dominant-baseline":"central"}));say(k,156,c);say(-156,-k,i+1)});
+ if(meet&&x.signs)for(const[n,[a,b]]of Object.entries(map.signs)){const g=$("s:g",{transform:`translate(${a} ${-b})`,fill:"#3a4149"});
+  const d={circle:"M-17 0a17 17 0 1 0 34 0a17 17 0 1 0-34 0",triangle:"M0-20L19 13H-19Z",star:"M0-20L5-6.5H19.5L8 2.5L12 16.5L0 8.5L-12 16.5L-8 2.5L-19.5-6.5H-5Z",heart:"M0 17C-26-2-16-19-6-16C-2-15 0-11 0-9C0-11 2-15 6-16C16-19 26-2 0 17Z"}[n];g.append($("s:path",{d}));v.append(g)}
+ for(const[c,k]of Object.entries(x.cubes)){const[a,b]=map.pockets[k.at],w=k.at.includes("-"),won=line.has(k.at);
+  v.append($("s:rect",{x:a-17.5,y:-b-17.5,width:35,height:35,rx:4,fill:HEX[k.colour],opacity:w?.35:1,...(won?{stroke:"#1b7f4b","stroke-width":5}:{})}))}
+ const m=x.last&&x.last.moved;if(m&&m.end&&!x.end){const[a,b]=map.pockets[m.end];v.append($("s:rect",{x:a-23,y:-b-23,width:46,height:46,rx:6,fill:"none",stroke:"#1b1f24","stroke-width":3}))}
+ return v}
+function cellName(c){return c?`${c}`:""}
+function draw(x){
+ if(x.waiting){id("now").textContent=x.waiting;return}
+ if(game!==x.id){game=x.id;names=null;id("ask").textContent="Who are they?"}
+ const meet=x.game==="meeting";
+ id("title").textContent=meet?"Meeting point":"Connect 5";id("messages").textContent=x.messages;
+ id("view").textContent={whole:"Each one sees the board from its own arm.",nearest:"Each one sees only the ten cells nearest to it.",random:"Each one sees only 12 of the 25 cells.",blind:"None of them sees the board."}[x.view];
+ id("num").replaceChildren(...(meet?[["round",x.round],["of",x.limit]]:[["tries",x.tries],["cubes",x.on_board],["taken cells hit",x.taken]]).map(([n,v])=>$("div",{},$("span",{text:v}),n)));
+ id("mid").replaceChildren(board(x));
+ const now=x.now||{},on=(now.seats||[]).map(String);
+ for(const[s,e]of Object.entries(seats)){const k=x.seats[s],eye=e.querySelector(".eye"),f=e.querySelector("footer"),active=on.includes(s)||(!on.length&&!x.end&&x.last&&String(x.last.seat)===s);
+  e.classList.toggle("active",active);e.querySelector(".chip").style.background=HEX[k.colour];e.querySelector(".who").textContent=names?names[s]:"";
+  e.querySelector(".does").textContent=on.includes(s)?{looks:"looks",thinks:"thinks",moves:now.arm&&String(now.arm)!==s?"decides":"moves"}[now.doing]||"":"";
+  const src=(now.pictures&&now.pictures[s])||k.picture;
+  if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}if(i.getAttribute("src")!==src)i.src=src}
+  else eye.replaceChildren(k.words?$("pre",{text:k.words}):$("span",{text:x.view==="blind"?"sees nothing":"hasn't looked yet"}));
+  f.replaceChildren();if(k.said){const o=k.said.outcome,what=meet?(k.said.sign&&x.signs?"the "+k.said.sign:k.said.plate?"plate "+k.said.plate:""):k.said.cell;
+   f.append($("span",{class:o==="placed"?"":"taken",text:o==="placed"?`chose ${what}`:o==="taken"?`chose ${what}: taken, turn lost`:"no valid answer, turn lost"}));
+   if(k.line)f.append($("span",{class:"goes",text:`, going for ${k.line[0]} to ${k.line[4]}`}))}}
+ const m=x.last&&x.last.moved,s=x.last&&x.last.seat;let a="",b="";
+ if(on.length&&now.doing){a=on.length>1?"All four "+{looks:"look",thinks:"think"}[now.doing]:`Arm ${on[0]} `+{looks:"looks",thinks:"thinks",moves:"decided"}[now.doing];if(now.doing==="moves"){if(now.arm&&String(now.arm)!==on[0])a+=`, arm ${now.arm} moves its cube`;b=`to ${now.to}`}}
+ else if(s&&!x.end)a=m&&m.arm&&m.arm!==s?`Arm ${s} decided, arm ${m.arm} moved its cube`:m?`Arm ${s} decided and moved`:`Arm ${s} lost its turn`;
+ if(m&&m.arm&&m.arm!==s&&on.length)b=`Arm ${s} decided the last move, arm ${m.arm} moved its cube`;
+ id("now").textContent=a;id("then").textContent=step!==null?`turn ${x.turns} of ${x.total} (arrow keys; End for live)`:b;
+ const e=id("end");e.className="big "+(x.end?(x.end.success?"won":"lost"):"");
+ e.textContent=!x.end?"":x.end.status!=="finished"?"Stopped: "+(x.end.reason||""):meet?(x.end.success?`They met in round ${x.end.rounds}, without a word.`:`They never met in ${x.end.rounds} rounds.`):(x.end.success?`A full line in ${x.end.tries} tries, without a word.`:`No line in ${x.end.tries} tries.`)}
+async function get(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
+async function tick(){try{map=map||await get("/map");const q=step===null?"":`?game=${game}&upto=${step}`,x=await get("/state"+q),t=JSON.stringify(x)+JSON.stringify(names);if(t!==last){last=t;draw(x);window.X=x}}catch(e){}}
+id("ask").onclick=async()=>{if(!game)return;names=names?null:await get("/names?game="+game);id("ask").textContent=names?"Hide the names":"Who are they?";last="";tick()};
+document.onkeydown=e=>{const x=window.X;if(!x||!x.total)return;if(e.key==="ArrowLeft")step=Math.max(0,(step===null?x.total:step)-1);else if(e.key==="ArrowRight"){if(step!==null)step=step+1>=x.total?null:step+1}else if(e.key==="Home")step=0;else if(e.key==="End")step=null;else return;last="";tick()};
+tick();setInterval(tick,700);
+</script></body></html>

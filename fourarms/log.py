@@ -43,14 +43,17 @@ class Log:
         with self.lock, open(self.path, "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps({"kind": kind, **clean(what)}, ensure_ascii=False) + "\n")
 
-    def picture(self, image, name: str) -> dict:
-        """Keeps a picture beside the log: {"file", "sha"}."""
+    def picture(self, image, name: str, keep: bool = True) -> dict:
+        """Keeps a picture beside the log: {"file", "sha"}. Not ``keep``: only its mark, the drawn table can draw it again."""
+        sha = hashlib.sha256(image.tobytes()).hexdigest()[:16]
+        if not keep:
+            return {"file": None, "sha": sha}
         from PIL import Image
 
         here = os.path.join(self.folder, "pictures", self.name)
         os.makedirs(here, exist_ok=True)
         Image.fromarray(image).save(os.path.join(here, name))
-        return {"file": f"pictures/{self.name}/{name}", "sha": hashlib.sha256(image.tobytes()).hexdigest()[:16]}
+        return {"file": f"pictures/{self.name}/{name}", "sha": sha}
 
 
 def read(path: str) -> list[dict]:

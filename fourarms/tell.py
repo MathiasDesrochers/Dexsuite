@@ -76,6 +76,7 @@ class Turn:
     rng: random.Random = field(default_factory=random.Random)
     raw: np.ndarray | None = None          # the camera's own picture, for the log alone (keep=all)
     png: bytes | None = None               # the picture as it was sent
+    kept: dict = field(default_factory=dict)        # where the log keeps it
 
 
 def plate_name(s: Settings, seat: int, plate: str) -> str:
