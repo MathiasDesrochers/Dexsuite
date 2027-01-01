@@ -76,8 +76,8 @@ def test_play_says_what_is_missing(tmp_path, monkeypatch):
 
 @long
 @draws
-@pytest.mark.parametrize("game, games", [("connect5", 2), ("meeting", 2)])
-def test_whole_games_as_typed(tmp_path, monkeypatch, capsys, game, games):
+@pytest.mark.parametrize("game, team, games", [("connect5", "colours", 2), ("meeting", "follower", 2)])
+def test_whole_games_as_typed(tmp_path, monkeypatch, capsys, game, team, games):
     """Arm 1 placed, then the games by the line he types, with --go: played by the rules, everything put back, the next one starts by itself."""
     with Lab(tmp_path, monkeypatch, game) as lab:
         lab.marked()
@@ -85,7 +85,7 @@ def test_whole_games_as_typed(tmp_path, monkeypatch, capsys, game, games):
         assert lab.edwin("arm1 --once") == 0
         k = eye.kept()
         assert k is not None and np.abs(k.q - lab.eyes.arm1_q).max() < 3 * DEG
-        assert lab.edwin(f"play {game} --team colours --games {games} --go --out {(tmp_path / 'out').as_posix()}") == 0
+        assert lab.edwin(f"play {game} --team {team} --games {games} --go --out {(tmp_path / 'out').as_posix()}") == 0
         said = capsys.readouterr().out
         assert f"{games} of {games} games" in said and "NO:" not in said
         assert lab.cubes.where() == B.HOME

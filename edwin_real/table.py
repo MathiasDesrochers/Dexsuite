@@ -392,7 +392,8 @@ def play(a) -> int:
         kw["see"] = "words"
     s = Settings(**{**kw, "table": "edwin_real.table:RealTable", "arm1": "helped", "jobs": 1})
     out = a.out or os.path.join(home_folder(), "runs", time.strftime("%Y%m%d-%H%M%S-") + s.game)
-    games.makers(s)                                              # a wrong name, a missing key or price is said before any arm is connected
+    games.makers(s)                                              # a wrong name, a missing key or price, a folder that's taken: said before any arm is connected
+    games.room(s, out, False)
     print("(pretend arms and cameras: nothing real. --go for the real ones)" if not a.go else "the real arms", flush=True)
     t = RealTable(s.game, s.plates, True, Setup(a.go, a.speed, a.pictures, not a.trust, os.path.join(out, "arms"), lambda x: print(x, flush=True), a.pretend_seed))
     try:

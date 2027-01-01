@@ -8,7 +8,8 @@ UV="$HOME/.local/bin/uv"
 export UV_CACHE_DIR="$E/.uvcache"
 git -C "$E/repo" sparse-checkout set edwin_real fourarms
 if [ -n "${1:-}" ]; then                # another branch: from now on this one
-    git -C "$E/repo" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"
+    git -C "$E/repo" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"                  # a name that isn't there stops it here
+    git -C "$E/repo" config --get-all remote.origin.fetch | grep -qF "refs/heads/$1:" || git -C "$E/repo" remote set-branches --add origin "$1"
     git -C "$E/repo" show-ref -q --verify "refs/heads/$1" && git -C "$E/repo" checkout -q "$1" || git -C "$E/repo" checkout -q -b "$1" --track "origin/$1"
 fi
 git -C "$E/repo" pull -q --ff-only && git -C "$E/repo" log -1 --format="code: %h %s ($(git -C "$E/repo" branch --show-current))"

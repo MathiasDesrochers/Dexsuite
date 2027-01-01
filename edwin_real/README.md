@@ -30,7 +30,7 @@ cd ~/edwin-coord
 
 ./edwin arm1                                          # the big grid on, arm 1 stood up by hand: http://localhost:8792 says what to turn
 ./edwin play connect5 --team colours --go             # 20 cubes home: a game. The same line without --go: on pretend arms
-./edwin play meeting --team colours --games 2 --go    # four signs in the corners, nine lids in
+./edwin play meeting --team follower --games 2 --go   # four signs in the corners, nine lids in
 
 ./edwin --seat 4 --camera --go retract                # folded: before its power goes off, it has no brakes
 ```
