@@ -72,6 +72,17 @@ def test_any_table_comes_home_on_paper(game):
         assert len(todo) <= 2 * sum(not reset.is_home(c, p) for c, p in at.items()) + 1
 
 
+@pytest.mark.parametrize("game", ["connect5", "meeting"])
+def test_after_a_game_each_goes_back_to_its_own_pocket(game):
+    """Who is who is known then, and it's one move each: nobody takes another one's pocket."""
+    rng, cells = np.random.default_rng(3), [c for c in B.CELLS if c not in (B.LIDS if game == "meeting" else ())]
+    for _ in range(150):
+        out = rng.choice(B.CUBES, rng.integers(1, 11), replace=False)
+        at = B.HOME | dict(zip(map(str, out), map(str, rng.permutation(cells))))
+        todo, stays = reset.steps(at, lids=B.LIDS if game == "meeting" else (), own=True)
+        assert not stays and {x.cube: x.end for x in todo} == {str(c): B.HOME[str(c)] for c in out} and len(todo) == len(out), at
+
+
 # ---- T5: any table comes home
 def comes_home(tmp_path, monkeypatch, capsys, game: str, at: dict):
     """The reset as typed, on a table nobody knows. Gives back how near the arms came, as the judge has it."""

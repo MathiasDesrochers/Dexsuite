@@ -204,9 +204,9 @@ def reaches(arm: int, pocket: str) -> bool:
     return plan.known(arm, pocket, pocket)
 
 
-def steps(at: dict, unsure=(), lids=(), hands=HANDS) -> tuple:
+def steps(at: dict, unsure=(), lids=(), hands=HANDS, own: bool = False) -> tuple:
     """([``Step``], {cube: why it stays}): the moves, one after the other, that bring every cube home with the arms in ``hands``, in as few as it finds.
-    ``unsure``: pockets that count as full."""
+    ``unsure``: pockets that count as full. ``own``: it's known who is who, so each cube goes back to its very own pocket where that's no move more."""
     at, out, stays = dict(at), [], {}
     at_once = lambda p, q: any(plan.known(a, p, q) for a in hands)                                           # noqa: E731
     some = {p: any(reaches(a, p) for a in hands) for p in B.POCKETS}
@@ -219,7 +219,7 @@ def steps(at: dict, unsure=(), lids=(), hands=HANDS) -> tuple:
         at[c] = p
 
     while True:
-        _, goal, lost = _share(at, stays, unsure, some, at_once)
+        _, goal, lost = _share(at, stays, unsure, some, at_once, own=own)
         stays |= lost
         while ready := [c for c, h in goal.items() if h not in at.values() and at_once(at[c], h)]:
             c = min(ready, key=lambda c: far(at[c], goal[c]))
@@ -230,10 +230,10 @@ def steps(at: dict, unsure=(), lids=(), hands=HANDS) -> tuple:
         over = [(c, min(ps, key=lambda p: far(at[c], p) + far(p, goal[c]))) for c in goal if at[c] not in cells and (ps := [p for p in free if at_once(at[c], p)])]
         if not over:                                             # those left stand on cells, and nothing makes room for them
             return out, stays | {c: f"{h} isn't free" for c, h in goal.items()}
-        go(*min(over, key=lambda x: (_share(at | {x[0]: x[1]}, stays, unsure, some, at_once, 8)[0], far(at[x[0]], x[1]), x)))
+        go(*min(over, key=lambda x: (_share(at | {x[0]: x[1]}, stays, unsure, some, at_once, 8, own)[0], far(at[x[0]], x[1]), x)))
 
 
-def _share(at: dict, stays: dict, unsure, some: dict, at_once, tries: int = TRIES) -> tuple:
+def _share(at: dict, stays: dict, unsure, some: dict, at_once, tries: int = TRIES, own: bool = False) -> tuple:
     """(how many moves it takes, {cube: its pocket}, {cube: why it has none}): which free pocket of its colour each cube goes to. Cubes that stand in each
     other's places make a ring, and a ring costs one move more: of all the ways to share that take as few steps, the one with the fewest rings."""
     from scipy.optimize import linear_sum_assignment
@@ -244,8 +244,8 @@ def _share(at: dict, stays: dict, unsure, some: dict, at_once, tries: int = TRIE
         mine, homes = [c for c in away if colour_of(c) == colour], [p for p in B.WAITING if int(p[0]) in rows and p not in full and some[p]]
         cost = np.full((len(mine), max(len(homes), len(mine))), 1e6)
         for i, c in enumerate(mine):
-            for j, h in enumerate(homes):                        # a pocket that has to be left first only if it must; then the nearest
-                cost[i, j] = (1000 if at_once(at[c], h) else 2000) + (1 if h in taken else 0) + math.dist(B.POCKETS[at[c]], B.POCKETS[h]) / 1e4
+            for j, h in enumerate(homes):                        # a pocket that has to be left first only if it must; then its own; then the nearest
+                cost[i, j] = (1000 if at_once(at[c], h) else 2000) + (1 if h in taken else 0) - (0.5 if own and h == B.HOME[c] else 0) + math.dist(B.POCKETS[at[c]], B.POCKETS[h]) / 1e4
         tables.append((mine, homes, rows, cost))
     best, rng = None, np.random.default_rng(0)
     for k in range(tries):
@@ -295,10 +295,11 @@ def _untie(goal: dict, at: dict, at_once):
 
 # ---- doing it ----------------------------------------------------------------------------------------------------------------
 class Reset:
-    """``keep``: f(picture, name) -> where it's kept. ``yes``: nobody is asked; where only a person can help, it stops (``TableStopped``)."""
+    """``keep``: f(picture, name) -> where it's kept. ``yes``: nobody is asked; where only a person can help, it stops (``TableStopped``).
+    ``own``: the table knows who is who, as after a game."""
 
-    def __init__(self, table: RealTable, keep, ask=None, yes: bool = False, say=print, went=None):
-        self.t, self.keep, self.ask, self.yes, self.say, self.went = table, keep, None if yes else ask, yes, say, went or (lambda *_: None)
+    def __init__(self, table: RealTable, keep, ask=None, yes: bool = False, say=print, went=None, own: bool = False):
+        self.t, self.keep, self.ask, self.yes, self.say, self.went, self.own = table, keep, None if yes else ask, yes, say, went or (lambda *_: None), own
         self.look_n, self.trust = 0, set()
 
     def look(self) -> dict:
@@ -374,7 +375,7 @@ class Reset:
         for _ in range(4):                                       # a look, the moves, a look: a second time only if something went differently
             seen = self.look()
             hands = self.able() if t.s.moves else tuple(a for a in HANDS if a in t.links)
-            todo, stays = steps(t.at, t.unsure, t.lids, hands)
+            todo, stays = steps(t.at, t.unsure, t.lids, hands, self.own)
             stays |= {c: w for c, w in stuck.items() if c in t.at and not is_home(c, t.at[c])}
             todo = [x for x in todo if x.cube not in stuck]
             self.say("   " + self.counted(seen))
@@ -463,7 +464,7 @@ def clear(table: RealTable):
     """Behind ``RealTable.clear()``, for the games and the panel: nobody is asked. Raises ``TableStopped``, with the place and the photo in its words."""
     where = os.path.join(os.path.dirname(table.s.logs), "reset", time.strftime("%H%M%S")) if table.s.logs else folder()
     try:
-        done = Reset(table, keeper(where), yes=True, say=table.say).run()
+        done = Reset(table, keeper(where), yes=True, say=table.say, own=True).run()
     except Refused as e:
         raise TableStopped(str(e)) from None
     if not done:
