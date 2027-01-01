@@ -5,9 +5,11 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
@@ -21,7 +23,7 @@ from fourarms.players import Player
 from fourarms.receiver import Receiver, ticket_file
 from fourarms.replay import check
 from fourarms.results import row
-from fourarms.rules import INVALID, PLACED
+from fourarms.rules import INVALID, PLACED, TAKEN
 from fourarms.settings import Settings
 from fourarms.tables import TableStopped, TextTable
 from fourarms.tests.flat import Flat
@@ -530,3 +532,52 @@ def test_arms_like_the_real_ones_need_the_panel(tmp_path, r):
     with pytest.raises(SystemExit, match="only the panel"):                       # what ./edwin play does first
         makers(Settings(team="outside"))
     assert Stop
+
+
+# ---------------------------------------------------------------------- the page for the player
+README = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "README.md")
+page_here = pytest.mark.skipif(not os.path.exists(README), reason="the package alone, without its page")
+
+
+@page_here
+def test_the_two_turns_on_the_page_are_what_is_sent():
+    page, table = open(README, encoding="utf-8").read(), Flat()
+    s, at = Settings(game="connect5", table="pictures", view="nearest"), lambda row, column: tell.cell(3, row, column)
+    for seat, where in ((3, at(2, 2)), (2, at(2, 5)), (4, at(1, 3)), (1, at(4, 4))):
+        table.put(seat, where)
+    past = [(at(4, 4), TAKEN), (at(2, 2), PLACED)]
+    t = tell.turn(s, 3, 0, past, table.where(), {}, table.picture(3))
+    assert t.system in page and t.text in page
+    words = tell.turn(replace(s, see="words"), 3, 0, past, table.where(), {}).text
+    assert re.search(r"The board now.*?(?=\n\n)", words, re.S)[0] in page
+    s = Settings(game="meeting", table="pictures", seed=7)
+    heart = next(p for p in tell.PLATES if tell.plate_name(s, 2, p) == "heart")
+    t = tell.turn(s, 2, 0, [(heart, PLACED)], table.where(), {}, table.picture(2))
+    assert t.system in page and t.text in page
+
+
+@page_here
+def test_the_messages_on_the_page_are_the_real_ones(tmp_path, r):
+    page, shown, n = open(README, encoding="utf-8").read(), [], 0
+    page = page[page.index("The four messages"):]
+    page = page[:page.index("</details>")]
+    while (n := page.find("{", n)) >= 0:
+        x, length = json.JSONDecoder().raw_decode(page[n:])
+        shown.append(x)
+        n += length
+    hello, join, joined, ask, turn, nothing, over, answer, taken, refused = shown
+    me, kinds = Caller(r), lambda x: {k: type(v) for k, v in x.items()}
+    t, got, _ = go(r, tmp_path / "run", Flat(), view="nearest", tries=2)
+    while (real := me("/")[1])["game"] is None:
+        time.sleep(0.02)
+    assert kinds(real) == kinds(hello) and (real["game"], real["answer"], real["ticket"]) == (hello["game"], hello["answer"], True)
+    assert me("/join", join) == (200, joined)
+    x = me.turn(2)
+    assert kinds(x) == kinds(turn) and x["answer"] == turn["answer"] and x["before"] == turn["before"] and re.fullmatch(r"\d+-2-1", x["turn"])
+    assert me("/next", ask) == (200, nothing)
+    assert me("/answer", dict(answer, turn=x["turn"])) == (200, refused)
+    assert me("/answer", dict(answer, turn=me.turn(2)["turn"], text=first(x))) == (200, taken)
+    assert me("/answer", dict(answer, turn=me.turn(4)["turn"], text=first(x))) == (200, taken)
+    ended(t, got)
+    real = me("/next", {"seat": 2})[1]
+    assert kinds(real) == kinds(over) and [kinds(g) for g in real["over"]] == [kinds(g) for g in over["over"]]

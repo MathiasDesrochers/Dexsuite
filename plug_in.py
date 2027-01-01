@@ -224,7 +224,7 @@ def my_ticket(ask):
 
 
 def say(text):
-    print(text, flush=True)
+    print(text + "\n", end="", flush=True)                # in one piece: four seats may talk at the same time
 
 
 def main():

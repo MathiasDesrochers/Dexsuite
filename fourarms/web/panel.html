@@ -62,9 +62,11 @@ async function ask(path,body){const r=await fetch(path,{method:body?"POST":"GET"
 async function act(what,body={}){const a=await ask("/do/"+what,body).catch(()=>({no:"the panel doesn't answer"}));put(id("no"),a.no||"");tick();return a}
 
 // ---------------------------------------------------------------- the pictures: one at a time, so that "stop" never waits behind them
-const kept={},queue=[];let loading=false;
-function picture(img,src){if(img.dataset.src===src)return;img.dataset.src=src;if(kept[src])img.src=kept[src];else{queue.push([img,src]);load()}}
-async function load(){if(loading)return;loading=true;while(queue.length){const[img,src]=queue.shift();if(img.dataset.src!==src)continue;try{const r=await fetch("/"+src,{headers:{"X-Key":KEY}});if(r.ok){kept[src]=URL.createObjectURL(await r.blob());if(img.dataset.src===src)img.src=kept[src]}}catch(e){img.dataset.src=""}}loading=false}
+// each run has the same names for its pictures, so they're kept under the run's folder too. Only the newest ones: a run can have thousands
+const kept=new Map,queue=[];let loading=false;
+function picture(img,src){const k=(X.run?X.run.folder:"")+" "+src;if(img.dataset.src===k)return;img.dataset.src=k;if(kept.has(k))img.src=kept.get(k);else{queue.push([img,src,k]);load()}}
+async function load(){if(loading)return;loading=true;while(queue.length){const[img,src,k]=queue.shift();if(img.dataset.src!==k)continue;try{const r=await fetch("/"+src,{headers:{"X-Key":KEY}});if(r.ok){kept.set(k,URL.createObjectURL(await r.blob()));if(img.dataset.src===k)img.src=kept.get(k);
+ if(kept.size>40){const[old,url]=kept.entries().next().value;kept.delete(old);URL.revokeObjectURL(url)}}}catch(e){img.dataset.src=""}}loading=false}
 
 // ---------------------------------------------------------------- the board, as on the screen beside the table
 function board(x,w){const v=$("s:svg",{viewBox:"-232 -232 464 464",role:"img","aria-label":"the board from above"}),meet=x.game==="meeting",lids=new Set(meet?map.lids:[]),line=new Set((x.end&&x.end.lines||[]).flat());
@@ -106,10 +108,14 @@ function sentence(st){const d=st.door,x=st.game,w=d.wants,now=x.now||{},on=(now.
  if(d.moving)return[moves(d.moving),d.paused?"Then it pauses":""];
  if(st.phase==="resetting")return["The cubes go back",""];
  if(st.phase==="playing"){const n=st.run.waits;if(n.length)return[`Waiting for a player for arm${n.length>1?"s":""} ${n.join(", ")}`,"Give it a ticket (below), or stop"];
+  const gone=now.doing==="thinks"&&on.map(s=>[s,...(away(st,s)||[])]).find(a=>a.length>1);if(gone)return[`Arm ${gone[0]}'s player doesn't come for its turn`,`Player ${gone[1]} is silent for ${gone[2]} s. The game waits. Send it away (below) to let another one in, or stop`];
   if(now.doing==="thinks"&&on.length){const s=on.length>1?null:x.seats[on[0]];return[on.length>1?"All four think":`Arm ${on[0]}'s player thinks`,d.paused?"Then it pauses":s&&s.asked!==undefined?`for ${s.asked} s`:""]}
   return[d.paused?"Paused":"The game goes on",""]}
+ if(st.by_hand)return["Put the table right by hand, then start",st.why+". The arms can't do it from here. Before the next game it's looked at"];
  if(e){const how=e.status!=="finished"?"The game was stopped":x.game==="meeting"?(e.success?`They met in round ${e.rounds}`:`They never met in ${num(e.rounds,"round")}`):(e.success?`A full line in ${num(e.tries,"try").replace("trys","tries")}`:`No line in ${num(e.tries,"try").replace("trys","tries")}`);return[how,(st.why?st.why+". ":"")+"Ready for the next game"]}
  return["Ready",st.why||"Choose a table, a game and who decides, then start"]}
+// a player from outside whose turn lies there, and who doesn't come for it: [its number, seconds], or null
+function away(st,s){const p=st.players.find(p=>p.seats.map(String).includes(s));return p&&!(s in p.thinks)&&p.silent>6?[p.number,p.silent]:null}
 
 function draw(st){const d=st.door,x=st.game.seats?st.game:null,w=d.wants,run=st.run,live=st.phase!=="idle";st.team=run&&run.team;
  const[a,b]=sentence(st);put(id("says"),a);put(id("more"),b);document.title=(w&&d.open?"(!) ":"")+"Four arms: control panel";

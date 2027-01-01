@@ -98,7 +98,9 @@ def test_nothing_moves_before_the_door_and_the_yes_and_stop_stops_in_the_middle(
     assert t["choice"] == "C3" and "stopped" in t["moved"] and s["game"]["end"]["status"] == "stopped" and "between" in s["why"]
     assert me("/next", {"seat": 2})[1]["over"] == [{"status": "stopped"}], "the player hears that it stopped, and nothing of the arms"
     assert not s["door"]["open"]
-    assert page.do("reset") == {} and "Somebody puts it right at the table" in "".join(page.until(lambda s: s["phase"] == "idle")["lines"][-3:])
+    assert not s["by_hand"] and page.do("reset") == {}
+    s = page.until(lambda s: s["phase"] == "idle")
+    assert s["by_hand"] and "between" in s["why"] and "Somebody puts it right at the table" in "".join(s["lines"][-3:])
     with capsys.disabled():
         print(f"\n  stopped {1000 * still:.0f} ms after the click, in the middle of a move. {[x for x in said if 'stopped in' in x][0]} (the pretend arm lives 10 times faster)")
 
@@ -121,8 +123,9 @@ def test_a_whole_game_through_the_open_door(page, game):
         asked.append(w)
         assert page.do("yes", id=n) == {}
     turns = [r for r in log(s) if r["kind"] == "turn"]
-    moved = [r["moved"] for r in turns if isinstance(r.get("moved"), dict)]
-    assert log(s)[-1]["status"] == "finished" and len(moved) == (3 if game == "connect5" else 8)
+    moved, was = [r["moved"] for r in turns if isinstance(r.get("moved"), dict)], {}
+    goes = [(was.get(r["seat"]), was.update({r["seat"]: r["choice"]}))[0] != r["choice"] for r in turns]      # a cube that's told to stay on its plate isn't picked up
+    assert log(s)[-1]["status"] == "finished" and len(turns) == (3 if game == "connect5" else 8) and len(moved) == sum(goes) >= len(turns) / 2
     assert [(w["arm"], w["cube"], w["start"], w["end"]) for w in asked if w["kind"] == "move"] == [(m["arm"], m["cube"], m["start"], m["end"]) for m in moved], "each was named before it moved"
     assert [w["kind"] for w in asked].count("back") == 1 and asked[-1]["kind"] == "back" and not s["door"]["open"] and not s["door"]["arms"]
     assert 1 not in {w["arm"] for w in asked}

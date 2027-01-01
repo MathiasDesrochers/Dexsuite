@@ -54,6 +54,7 @@ class Panel:
         self.receiver = Receiver(players, listen)
         self.lock = threading.Lock()                             # for what the page asks, one thing at a time. Stop doesn't take it
         self.phase, self.why = "idle", ""                        # idle, opening, playing, stopped (the table waits for a reset), resetting
+        self.by_hand = False                                     # the arms couldn't put the cubes back: somebody does, before the next game
         self.lines: deque[str] = deque(maxlen=200)
         self.jobs: queue.Queue = queue.Queue()
         self.table, self.door, self.folder, self.s = None, Door(), "", None
@@ -141,7 +142,7 @@ class Panel:
             self.phase, self.why, self.folder = "idle", "", ""
         except TableStopped as e:
             self.say(f"The arms can't put the cubes back from here: {e.reason}. Somebody puts it right at the table, then start: it's looked at first")
-            self.phase, self.why = "idle", e.reason
+            self.phase, self.why, self.by_hand = "idle", e.reason, True
         self._close()
 
     # -------------------------------------------------------------- what the page asks for. What comes back: {} or {"no": why}
@@ -158,7 +159,7 @@ class Panel:
                 return {"no": self.no_real}
             name = os.path.join(self.out, time.strftime("%Y%m%d-%H%M%S-") + s.game)
             self.folder = next(f for f in chain([name], (f"{name}-{n}" for n in count(2))) if not os.path.exists(f))             # two in one second
-            self.s, self.phase, self.why = s, "opening", ""
+            self.s, self.phase, self.why, self.by_hand = s, "opening", "", False
             self.door = Door(one=self.door.one, watched=self.watched, say=self.say)
             self.receiver.go_on()
             self.say(f"{'Connect 5' if s.game == 'connect5' else 'Meeting point'}, {s.games} game{'s' * (s.games > 1)}. Everything is kept in {self.folder}")
@@ -254,7 +255,7 @@ class Panel:
             gone = [k for k, v in s.seats(0).items() if v == OUTSIDE and k not in r.chairs]
             asked = {q.seat for q in list(r.open.values())}
             gone = gone if not asked or asked & set(gone) else []
-        return {"phase": phase, "why": why, "door": {k: v for k, v in d.items() if k != "turns"}, "players": r.players(), "lines": list(self.lines)[-40:], "game": game,
+        return {"phase": phase, "why": why, "by_hand": self.by_hand, "door": {k: v for k, v in d.items() if k != "turns"}, "players": r.players(), "lines": list(self.lines)[-40:], "game": game,
                 "run": None if s is None else {"table": "real" if s.table == REAL else s.table, "game": s.game, "team": {k: v for k, v in s.seats(0).items()}, "games": s.games, "folder": self.folder, "waits": gone}}
 
     def _words(self, game: dict, now: dict) -> None:
