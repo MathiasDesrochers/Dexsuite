@@ -10,12 +10,14 @@ One thread does all that touches a table, one thing after the other. The page on
 from __future__ import annotations
 
 import contextlib
+import gc
 import hmac
 import json
 import os
 import queue
 import re
 import secrets
+import sys
 import threading
 import time
 import traceback
@@ -105,6 +107,10 @@ class Panel:
                 table.close()
             except Exception as e:
                 self.say(f"the table didn't close well: {e}")
+            if drawn := sys.modules.get("fourarms.drawn"):       # it keeps every renderer until the program ends, closed ones too: 180 MB a game with arms that move
+                drawn._ends[:] = [f for f in drawn._ends if getattr(getattr(f, "__self__", None), "_gl_context", f) is not None]
+            del table
+            gc.collect()
 
     def _open(self, s: Settings):
         if s.table != REAL:

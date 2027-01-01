@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import time
+import weakref
 
 import pytest
 
@@ -123,6 +124,27 @@ def test_two_runs_in_one_second_have_a_folder_each(page, monkeypatch):
         assert not s["why"] and s["game"]["end"]["tries"] == tries
         kept.append(s["run"]["folder"])
     assert len(set(kept)) == 3, kept
+
+
+def test_nothing_of_a_closed_table_stays_in_memory(page):
+    """An evening of games on one panel: a table with arms that move is some 180 MB, and every game opens one."""
+    import mujoco
+
+    from fourarms import drawn, scene
+
+    scene.gl()
+    on, model = drawn.Painter.thread().submit, mujoco.MjModel.from_xml_string("<mujoco/>")
+    still_used, closed = (on(drawn.renderer, model, 8, 8).result() for _ in range(2))
+    on(closed.close).result()
+    page.do("one", on=True)
+    assert page.start(tries=1) == {}
+    w = page.until(lambda s: s["door"]["wants"])["door"]["wants"]
+    table = weakref.ref(page.p.table)
+    assert table() is not None and page.do("yes", id=w["id"]) == {}
+    page.until(lambda s: s["phase"] == "idle")
+    left = [f.__self__ for f in drawn._ends]
+    assert table() is None and still_used in left and closed not in left
+    on(still_used.close).result()
 
 
 def test_the_same_with_arm_1_that_stands_still(page):

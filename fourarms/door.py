@@ -83,7 +83,7 @@ class Door:
             self.table.links[k] = x
         for s in self.stops.values():
             s.close()
-        self.arms, self.stops = {}, {}
+        self.arms, self.stops, self.table = {}, {}, None
 
     # -------------------------------------------------------------- what somebody does
     def let(self, **what) -> None:

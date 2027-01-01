@@ -284,7 +284,7 @@ A player inside this package is a class with one function, `choose(turn)`; `four
 ## Good to know
 
 - **The arms hold a cube by a trick:** it's fixed to the closed fingers until they open. The fall into the pocket, and the push on its top, are physics. So this says nothing about gripping.
-- **Moving arms take time:** about 5 seconds of computer for a move, a few minutes for a film. The LLMs' choices don't depend on it: use `pictures` for the numbers, `arms` for the films.
+- **Moving arms take time and memory:** about 5 seconds of computer for a move, a few minutes for a film, and 2 to 3 GB while the table is open. The LLMs' choices don't depend on it: use `pictures` for the numbers, `arms` for the films.
 - **A model that refuses** counts as no answer. No other model is ever asked in its place.
 - **Never tried:** a model with a price, a Mac, hundreds of games with pictures on a server with many models. The server calls were tried on the stand-in, and with one small model on llama.cpp.
 - **Nor, with a player from outside:** a real LLM behind `plug_in.py`, and real arms. Its random player was, from another computer through both kinds of tunnel, and its `ask_a_server` with the stand-in. The door and STOP were tried on pretend arms that answer like the real ones.
