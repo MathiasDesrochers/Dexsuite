@@ -37,6 +37,7 @@ class Somebody:
 
     def __init__(self, t, s, true, off=()):
         self.t, self.s, self.true, self.off, self.pressed, self.again = t, s, true, dict(off), [], []
+        self.first: dict = {}                                                     # {mark: how far off it (mm) the arm came by itself}
 
     def __iter__(self):
         size = 5.0
@@ -47,6 +48,7 @@ class Somebody:
                 continue
             tip = self.true.to_table(M.hand_point(np.radians(self.s.q), touch.TIP))
             off = 1000 * (P.on_table(t.mark) - tip)[:2] + self.off.get(t.mark, 0.0)
+            self.first.setdefault(t.mark, float(np.linalg.norm(off)))
             i = int(np.abs(off).argmax())
             if (abs(off[i]) > 3.5) != (size == 5.0):
                 size = 6.0 - size

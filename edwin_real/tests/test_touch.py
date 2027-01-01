@@ -66,8 +66,8 @@ def test_four_marks(seat, tmp_path):
     p, true, who, said = session(seat, tmp_path)
     assert np.linalg.norm(p.pos - true.pos) < 0.0015 and abs(p.yaw - true.yaw) < 0.4 * DEG and p.check < 0.002
     assert P.Place.load(str(tmp_path / "place.json")).measured
-    moves = [sum(k[0] in touch.WAYS for k in m) for m in split(who.pressed)]
-    assert len(moves) == 4 and max(moves[2:]) <= 3, f"it doesn't get closer by itself: {moves}"
+    came = list(who.first.values())
+    assert len(came) == len(split(who.pressed)) == 4 and came[0] > 20 and max(came[2:]) < 1.5, f"two marks, and it doesn't find the others by itself: {came} mm"
 
 
 def test_a_table_that_slopes(tmp_path):

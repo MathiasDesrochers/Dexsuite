@@ -220,11 +220,17 @@ class StandIn:
             self.grip = float(min(self.grip + step, stop) if step > 0 else self.grip + step)
 
     def _held_up(self, q):
-        """``q``, or where it is already if that would push the fingertips into the table."""
+        """``q``, or as far on the way there as the fingertips stay out of the table: they come down onto it and rest."""
         if self.table is None:
             return q
-        was, will = (model.hand_point(x * DEG, (0.0, 0.0, model.TIP_CLOSED))[2] for x in (self.q, q))
-        return self.q if will < min(was, self.table) else q
+        low = lambda x: model.hand_point(x * DEG, (0.0, 0.0, model.TIP_CLOSED))[2]                             # noqa: E731
+        if low(q) >= min(low(self.q), self.table):
+            return q
+        free, held = 0.0, 1.0
+        for _ in range(12):
+            half = (free + held) / 2
+            free, held = (half, held) if low(self.q + half * (q - self.q)) >= self.table else (free, half)
+        return self.q + free * (q - self.q)
 
     def _halt(self, now: bool):
         moving = self.path is not None
