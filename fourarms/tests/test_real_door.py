@@ -98,7 +98,7 @@ def test_nothing_moves_before_the_door_and_the_yes_and_stop_stops_in_the_middle(
     assert t["choice"] == "C3" and "stopped" in t["moved"] and s["game"]["end"]["status"] == "stopped" and "between" in s["why"]
     assert me("/next", {"seat": 2})[1]["over"] == [{"status": "stopped"}], "the player hears that it stopped, and nothing of the arms"
     assert not s["door"]["open"]
-    assert page.do("reset") == {} and "by hand" in "".join(page.until(lambda s: s["phase"] == "idle")["lines"][-3:])
+    assert page.do("reset") == {} and "Somebody puts it right at the table" in "".join(page.until(lambda s: s["phase"] == "idle")["lines"][-3:])
     with capsys.disabled():
         print(f"\n  stopped {1000 * still:.0f} ms after the click, in the middle of a move. {[x for x in said if 'stopped in' in x][0]} (the pretend arm lives 10 times faster)")
 
@@ -107,13 +107,12 @@ def test_nothing_moves_before_the_door_and_the_yes_and_stop_stops_in_the_middle(
 def test_a_whole_game_through_the_open_door(page, game):
     me = Caller(page.p.receiver, page.do("invite")["ticket"])
     assert page.start(table="real", team="outside", see="picture", game=game, tries=3, rounds=2) == {}
-    want = {"2": "star", "4": "circle"}
     me.plays(lambda x: says(x, {2: "A1", 4: "B2", 3: "E5", 1: "D4"}[x["seat"]]) if game == "connect5" else json.dumps({"plate": x["answer"]["plate"][x["number"] % 2]}))
     page.until(lambda s: s["door"]["arms"], 60)
     page.do("open", on=True)
     n, asked = 0, []
     while True:                                                  # a yes for each move, and one for putting all the cubes back
-        s = page.until(lambda s: s["phase"] != "playing" or s["door"]["wants"] and s["door"]["wants"]["id"] > n, 120)
+        s = page.until(lambda s: s["phase"] in ("idle", "stopped") or s["door"]["wants"] and s["door"]["wants"]["id"] > n, 120)
         if s["phase"] == "idle":
             break
         assert s["phase"] == "playing", s["why"]

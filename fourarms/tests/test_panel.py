@@ -92,6 +92,17 @@ def test_one_move_at_a_time(page):
     page.until(lambda s: s["phase"] == "idle")
 
 
+def test_two_runs_in_one_second_have_a_folder_each(page, monkeypatch):
+    monkeypatch.setattr(time, "strftime", lambda *_: "20270101-120000-")
+    kept = []
+    for tries in (1, 2, 2):                                      # other settings, then the same ones
+        assert page.start(tries=tries) == {}
+        s = page.until(lambda s: s["phase"] == "idle")
+        assert not s["why"] and s["game"]["end"]["tries"] == tries
+        kept.append(s["run"]["folder"])
+    assert len(set(kept)) == 3, kept
+
+
 def test_the_same_with_arm_1_that_stands_still(page):
     page.do("one", on=True)
     page.start(arm1="helped", team="fourarms")

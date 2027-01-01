@@ -22,6 +22,7 @@ import traceback
 from collections import deque
 from dataclasses import fields
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import chain, count
 
 from fourarms import play, screen
 from fourarms.door import Door
@@ -48,7 +49,7 @@ def real_table() -> str:
 
 class Panel:
     def __init__(self, out: str = "runs/panel", models_file: str = "models.ini", players: int = PORT, listen: str = "127.0.0.1", go: bool = False):
-        self.out, self.models, self.go = out, models_file, go
+        self.out, self.models, self.go = os.path.normpath(out), models_file, go
         self.key = secrets.token_urlsafe(18)
         self.receiver = Receiver(players, listen)
         self.lock = threading.Lock()                             # for what the page asks, one thing at a time. Stop doesn't take it
@@ -139,7 +140,7 @@ class Panel:
             self.say("Every cube is back in its pocket")
             self.phase, self.why, self.folder = "idle", "", ""
         except TableStopped as e:
-            self.say(f"The arms can't put the cubes back: {e.reason}. Somebody does it by hand, then start: the table is looked at first")
+            self.say(f"The arms can't put the cubes back from here: {e.reason}. Somebody puts it right at the table, then start: it's looked at first")
             self.phase, self.why = "idle", e.reason
         self._close()
 
@@ -155,7 +156,8 @@ class Panel:
                 return {"no": str(e)}
             if s.table == REAL and self.no_real:
                 return {"no": self.no_real}
-            self.folder = os.path.join(self.out, time.strftime("%Y%m%d-%H%M%S-") + s.game)
+            name = os.path.join(self.out, time.strftime("%Y%m%d-%H%M%S-") + s.game)
+            self.folder = next(f for f in chain([name], (f"{name}-{n}" for n in count(2))) if not os.path.exists(f))             # two in one second
             self.s, self.phase, self.why = s, "opening", ""
             self.door = Door(one=self.door.one, watched=self.watched, say=self.say)
             self.receiver.go_on()

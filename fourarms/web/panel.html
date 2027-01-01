@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Four arms: control panel</title>
 <style>
 :root{--ink:#1b1f24;--soft:#5f6872;--line:#dfe3e7;--back:#f2f4f5;--card:#fff;--orange:#e8730f;--blue:#2b63c8;--good:#1b7f4b;--bad:#b3261e;--wait:#8a5a00}
-*{box-sizing:border-box;margin:0}body{background:var(--back);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+*{box-sizing:border-box;margin:0}html{scroll-padding-top:92px}body{background:var(--back);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
 button,select,input{font:inherit;color:inherit}button{padding:8px 14px;border:1px solid #c6ccd2;border-radius:8px;background:var(--card);cursor:pointer}
 button:hover:not(:disabled){border-color:var(--ink)}button:disabled{opacity:.42;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #8fb2ee;outline-offset:1px}
 select,input{padding:6px 8px;border:1px solid #c6ccd2;border-radius:7px;background:#fff;width:100%}input[type=checkbox]{width:auto}
@@ -12,18 +12,18 @@ header div{flex:1;min-width:0}#says{font-size:21px;font-weight:650;line-height:1
 #gone{display:none;background:var(--bad);color:#fff;padding:12px 18px;font-weight:600}
 main{display:grid;grid-template-columns:316px minmax(330px,1fr) minmax(520px,1.5fr);gap:14px;padding:14px;align-items:start;max-width:1900px;margin:auto}
 @media (max-width:1180px){main{grid-template-columns:300px 1fr}#seats{grid-column:1/-1}}
-@media (max-width:760px){main{grid-template-columns:1fr}#stop{padding:12px 22px}}
+@media (max-width:760px){main{grid-template-columns:1fr}#stop{padding:12px 22px}.side{position:static;height:auto}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}.card h2{font-size:15px;font-weight:650;margin-bottom:9px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;color:var(--soft);font-size:13px;margin-top:8px}label select,label input{margin-top:2px;color:var(--ink);font-size:15px}
-label.on{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px}label.line{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center}label.line select,label.line input{margin:0}.top{display:flex;flex-direction:column}.soft{color:var(--soft);font-size:13px}.bad{color:var(--bad)}.good{color:var(--good)}
+label.on{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px}label.line{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center}label.line select,label.line input{margin:0}.side{position:sticky;top:90px;height:calc(100vh - 90px);display:flex;flex-direction:column}#under{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin}#under>*{flex:none}#move pre{max-height:130px}.soft{color:var(--soft);font-size:13px}.bad{color:var(--bad)}.good{color:var(--good)}
 .main{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:650}.yes{background:var(--good);border-color:var(--good);color:#fff;font-size:19px;font-weight:700;padding:11px 26px}
 #move{border:2px solid var(--wait);display:none}#move p{font-size:18px;font-weight:600;margin-bottom:6px}#move .row{margin-top:12px}
 #door.shut{border-color:var(--bad)}#door.open{border-color:var(--good)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,Consolas,monospace;background:#f6f7f8;border:1px solid var(--line);border-radius:7px;padding:8px 10px;max-height:190px;overflow:auto}
-#seats{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media (max-width:640px){#seats{grid-template-columns:1fr}}
+#seats{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}@media (max-width:640px){#seats{grid-template-columns:1fr}}
 .seat{margin:0;padding:12px;min-width:0}.seat.active{outline:3px solid var(--ink);outline-offset:-1px}.seat h2{display:flex;gap:8px;align-items:center;margin-bottom:8px;white-space:nowrap}
 .seat h2 i{width:14px;height:14px;border-radius:4px;flex:none}.seat h2 span{font-weight:400;color:var(--soft);overflow:hidden;text-overflow:ellipsis}.seat h2 em{margin-left:auto;font-style:normal;font-weight:650}
-.eye{aspect-ratio:16/9;background:#e6e9ec;border-radius:8px;display:grid;place-items:center;color:var(--soft);overflow:hidden;margin-bottom:8px}.eye img{width:100%;height:100%;object-fit:cover}
+.eye{height:236px;background:#e6e9ec;border-radius:8px;display:grid;place-items:center;color:var(--soft);overflow:hidden;margin-bottom:8px}.eye img{width:100%;height:100%;object-fit:contain}.eye pre{width:100%;height:100%;max-height:none;border:0;background:none;color:var(--ink)}
 .seat h3{font-size:13px;color:var(--soft);font-weight:600;margin:8px 0 3px}summary{cursor:pointer;color:var(--soft);font-size:13px;padding:3px 0}details pre{margin-bottom:6px}
 .num{display:flex;gap:22px;margin-top:8px}.num b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
 #players li{list-style:none;padding:8px 0;border-top:1px solid var(--line)}#players{padding:0;margin:8px 0}#ticket{display:none;margin-top:8px}#ticket pre{font-size:13px;user-select:all;margin:6px 0 8px}
@@ -32,10 +32,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,Co
 <header><div><p id="says">...</p><p id="more"></p></div><button id="stop" title="Everything stops where it is (Esc)">STOP</button></header>
 <p id="gone">The panel doesn't answer. At real arms: RB on the Xbox pad, or ./edwin stop in a terminal.</p>
 <main>
-<section class="top">
- <div class="card" id="move"><p id="what"></p><div class="soft" id="whose"></div><pre id="said"></pre><div class="row"><button class="yes" id="yes">Yes, move it</button><span class="soft" id="whynot"></span></div></div>
+<section class="side">
+ <div id="first"><div class="card" id="move"><p id="what"></p><div class="soft" id="whose"></div><pre id="said"></pre><div class="row"><button class="yes" id="yes">Yes, move it</button><span class="soft" id="whynot"></span></div></div>
  <div class="card" id="door"><h2 id="doorsays"></h2><button id="open"></button></div>
- <div class="card"><div class="row"><button id="pause">Pause</button><button id="reset">Reset the table</button></div><label class="on"><input type="checkbox" id="one"> One move at a time: each waits for my yes</label></div>
+ <div class="card"><div class="row"><button id="pause">Pause</button><button id="reset">Reset the table</button></div><label class="on"><input type="checkbox" id="one"> One move at a time: each waits for my yes</label></div></div>
+ <div id="under">
  <form class="card" id="form"><h2>A game</h2>
   <label class="line">Table<select id="table"><option value="text">words, no picture</option><option value="pictures" selected>drawn pictures</option><option value="arms">simulated arms</option><option value="real">the real table</option></select></label><p class="soft" id="real"></p>
   <label class="line">Game<select id="game"><option value="connect5">Connect 5</option><option value="meeting">Meeting point</option></select></label><label class="line">How many<input id="games" type="number" min="1" max="1000" value="1"></label>
@@ -44,7 +45,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,Co
   <details><summary>All the settings</summary><div id="rest"></div></details>
   <div class="row" style="margin-top:12px"><button class="main" id="start">Start</button><span class="bad" id="no"></span></div></form>
  <div class="card" id="guests"><h2>Players from outside</h2><p class="soft">They come in at <span id="address"></span>, each with a ticket of its own. How: the README, "Plug in your LLMs".</p><ul id="players"></ul><button id="invite">A ticket for a new player</button>
-  <div id="ticket"><p class="soft" id="ticketof"></p><pre id="ticketis"></pre><div class="row"><button id="copy">Copy</button><button id="hide">Hide</button></div></div></div>
+  <div id="ticket"><p class="soft" id="ticketof"></p><pre id="ticketis"></pre><div class="row"><button id="copy">Copy</button><button id="hide">Hide</button></div></div></div></div>
 </section>
 <section>
  <div class="card"><div id="board"></div><div class="num" id="num"></div></div>
@@ -88,7 +89,7 @@ function seat(s,k,x,st){const e=seats[s],d=st.door,now=x&&x.now||{},on=(now.seat
  const think=st.phase==="playing"&&k.asked!==undefined&&!k.calls&&now.doing==="thinks";
  const does=mine?"waits for your yes":m?"moves":think?`thinks, ${k.asked} s`:on&&now.doing==="looks"?"looks":"";put(e.querySelector("em"),does);e.classList.toggle("active",!!does);
  const eye=e.querySelector(".eye"),src=(now.pictures&&now.pictures[s])||k.picture;
- if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}picture(i,src)}else{const t=!x?"no game yet":x.view==="blind"?"sees nothing":k.text?"gets words: see below":"hasn't looked yet";if(eye.textContent!==t||eye.firstChild&&eye.firstChild.tagName==="IMG")eye.replaceChildren($("span",{text:t}))}
+ if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}picture(i,src)}else{const words=x&&x.view!=="blind"&&k.text,t=!x?"no game yet":x.view==="blind"?"sees nothing":words||"hasn't looked yet";if(eye.textContent!==t||eye.firstChild&&eye.firstChild.tagName==="IMG")eye.replaceChildren($(words?"pre":"span",{text:t}))}
  const c=k.calls||[];put(e.querySelector(".said"),c.length?c.map(y=>(y.thought?"(thinking) "+y.thought+"\n\n":"")+(y.text||"(nothing)")+(y.refused?"\n-> can't be used: "+y.refused:"")).join("\n\n"):think?"...":"nothing yet");e.querySelector(".said").classList.toggle("none",!c.length);e.querySelector("details").style.visibility=k.text?"":"hidden";
  const o=!think&&k.said&&c.length&&!mine&&!m?OUT[k.said.outcome]:"";let b=e.querySelector(".came");if(!b){b=$("p",{class:"came bad"});e.querySelector(".said").after(b)}put(b,o||"");
  put(e.querySelector(".system"),k.system||"");put(e.querySelector(".text"),k.text||"")}
