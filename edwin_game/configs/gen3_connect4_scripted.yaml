@@ -1,8 +1,0 @@
-# One scripted game on the Kinova Gen3 lite arms (S5, check 5): Connect Four, 2 vs 2, random agents.
-#   python -m edwin_game.run --config edwin_game/configs/gen3_connect4_scripted.yaml --games 1 --backend sim
-name: gen3_connect4_scripted
-game: connect4
-settings: {robot: gen3_lite, teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4], discs_per_arm: 6}
-agents: {1: {kind: random}, 2: {kind: random}, 3: {kind: random}, 4: {kind: random}}
-conditions:
-  random: {}

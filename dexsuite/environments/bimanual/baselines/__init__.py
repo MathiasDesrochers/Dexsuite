@@ -1,1 +1,0 @@
-"""Bimanual baseline environments."""

@@ -84,7 +84,7 @@ The first is a page to put beside the table: the board, what each arm sees, the 
 
 ## Your own player, your own table
 
-A player is a class with one function, `choose(turn)`; `fourarms/players.py` has four to copy, and says what it gets. `--team my_file:Mine` uses it. A table is the same: `--table my_file:Mine`, with the functions of `Table` in `fourarms/tables.py`. That's how the real arms plug in (`edwin_real/`).
+A player is a class with one function, `choose(turn)`; `fourarms/players.py` has four to copy, and says what it gets. `--team my_file:Mine` uses it. A table is the same: `--table my_file:Mine`, with the functions of `Table` in `fourarms/tables.py`. Real arms plug in the same way.
 
 ## Good to know
 

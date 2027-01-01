@@ -1,8 +1,0 @@
-# One scripted game on the Kinova Gen3 lite arms (S5, check 5): tic-tac-toe 4 x 4 (4 in a line), 2 vs 2, two blocked cells, random agents.
-#   python -m edwin_game.run --config edwin_game/configs/gen3_tictactoe4_scripted.yaml --games 1 --backend sim
-name: gen3_tictactoe4_scripted
-game: tictactoe
-settings: {robot: gen3_lite, n: 4, blocked: [B2, C3], teams: {A: [1, 3], B: [2, 4]}, turn_order: [1, 2, 3, 4]}
-agents: {1: {kind: random}, 2: {kind: random}, 3: {kind: random}, 4: {kind: random}}
-conditions:
-  random: {}
