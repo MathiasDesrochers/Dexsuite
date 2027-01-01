@@ -110,7 +110,7 @@ def models(path: str) -> dict[str, Model]:
         address = d.get("address") or {"anthropic": "https://api.anthropic.com/v1", "openai": ""}[d["server"]]
         at = urllib.parse.urlsplit(address)
         if at.scheme not in ("http", "https") or not at.hostname:
-            raise bad("address is missing, like http://localhost:8000/v1")
+            raise bad("address is missing, like http://127.0.0.1:8000/v1")
         if at.username or at.password or at.query:
             raise bad("no login and no key in the address: use key")
         if d.get("see", "picture") not in ("picture", "words"):

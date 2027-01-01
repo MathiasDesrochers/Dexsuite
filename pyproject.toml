@@ -17,12 +17,11 @@ fourarms = "fourarms.__main__:main"
 [tool.setuptools.dynamic]
 version = { attr = "fourarms.__version__" }
 
-[tool.setuptools]
-packages = ["fourarms", "fourarms.arm", "fourarms.tests"]
+[tool.setuptools.packages.find]
+include = ["fourarms*"]
 
 [tool.setuptools.package-data]
-fourarms = ["*.json", "*.ini", "prompts/*.txt", "web/*.html"]
-"fourarms.arm" = ["*.xml", "*.json", "*.md", "LICENSE-*", "meshes/*", "holder/*"]
+"*" = ["*.json", "*.ini", "*.txt", "*.html", "*.xml", "*.stl", "*.obj", "*.mtl", "*.png", "*.md", "LICENSE-*"]
 
 [tool.pytest.ini_options]
 testpaths = ["fourarms"]
