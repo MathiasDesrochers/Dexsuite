@@ -336,5 +336,10 @@ class MovingTable(TextTable):
         super().clear()
         self.do(self.world.home, self.at)
 
+    def close(self) -> None:
+        if self.world is not None:
+            world, self.world = self.world, None
+            self.do(world.renderer.close)
+
 
 __all__ = ["MovingTable", "World"]

@@ -62,6 +62,7 @@ def test_moves():
     t.world.d.qpos[q] += 0.02
     with pytest.raises(TableStopped):
         t.put(2, "B1")
+    t.close()
 
 
 def test_helped():
@@ -76,6 +77,8 @@ def test_helped():
     assert np.linalg.norm(a.camera.eye[:2]) < 400 and (a.image != t.picture(1).image).any()
     t.clear()
     assert t.where() == B.HOME
+    t.close()
+    t.close()
 
 
 @pytest.mark.skipif(not FULL, reason="whole games: FOURARMS_FULL=1")
