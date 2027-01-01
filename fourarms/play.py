@@ -5,6 +5,14 @@
     run(Settings(game="connect5", table="pictures", team="follower", games=3), "runs/try")
 
 ``table``: a table made elsewhere (the real arms) instead of the one the settings name.
+
+``receiver``: where the players from outside come in (``receiver.py``), for a team with ``outside`` in it.
+
+``door``: called before every move, and before a seat is asked: ``with door(what, **about):`` the move is made inside. It may take its time, or raise
+``TableStopped``. With no one there, nothing changes. What it's told:
+    "ask"     seat                                a seat's turn is about to be made: its picture, then its player is asked
+    "move"    seat, said, do, args                the player's answer, and the table's function that moves its cube, with what it gets
+    "back"                                        every cube goes back to its waiting pocket
 """
 
 from __future__ import annotations
@@ -15,7 +23,8 @@ import random
 import threading
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from dataclasses import replace
 
 from fourarms import __version__, tell, views
@@ -23,7 +32,7 @@ from fourarms.board import CELLS, LETTER, PLATES, SEATS, helper
 from fourarms.log import NOT_KNOWN, Log, games, machine, read
 from fourarms.players import free_player
 from fourarms.rules import GAMES, INVALID, PLACED, VERSION
-from fourarms.settings import Settings
+from fourarms.settings import OUTSIDE, Settings
 from fourarms.tables import Table, TableStopped, open_table
 
 
@@ -53,6 +62,16 @@ class Live:
                     time.sleep(0.02)
 
 
+def understood(s: Settings, turn: tell.Turn, text: str, cut: bool = False) -> tuple[str | None, str | None]:
+    """(the cell or plate an answer names, None), or (None, why it can't be used). Whatever somebody answers, a game goes on."""
+    try:
+        return tell.read(s, turn, text, cut), None
+    except tell.NotValid as e:
+        return None, str(e)
+    except (ValueError, OverflowError, RecursionError):            # NaN, Infinity, thousands of digits or of brackets
+        return None, "its JSON has something in it that nobody can read"
+
+
 def ask(s: Settings, player, turn: tell.Turn) -> tuple[str | None, list[dict]]:
     """(the cell or plate it chose, or None without a valid answer; what each call gave)."""
     before, calls = [], []
@@ -60,19 +79,20 @@ def ask(s: Settings, player, turn: tell.Turn) -> tuple[str | None, list[dict]]:
         r = player.say(turn, before)
         call = {"text": r.text, "cut": r.cut, **r.info}
         calls.append(call)
-        try:
-            return tell.read(s, turn, r.text, r.cut), calls
-        except tell.NotValid as e:
-            call["refused"] = str(e)
-            before.append((r.text, tell.again(s, str(e))))
+        choice, why = understood(s, turn, r.text, r.cut)
+        if why is None:
+            return choice, calls
+        call["refused"] = why
+        before.append((r.text, tell.again(s, why)))
     return None, calls
 
 
 class Game:
     """One game on one table."""
 
-    def __init__(self, s: Settings, table: Table, make, index: int, log: Log, live=lambda **_: None):
+    def __init__(self, s: Settings, table: Table, make, index: int, log: Log, live=lambda **_: None, door=None):
         self.s, self.table, self.index, self.log, self.live = s, table, index, log, live
+        self.watched, self.door = door is not None, door or (lambda *_, **__: nullcontext())
         self.who = s.seats(index)
         self.players = {k: make(name, k, random.Random(f"{s.seed}/{index}/{k}/player")) for k, name in self.who.items()}
         self.models = {k: getattr(p, "called", self.who[k]) for k, p in self.players.items()}
@@ -81,7 +101,7 @@ class Game:
         self.game = GAMES[s.game](s.tries, s.invalid == "turn") if s.game == "connect5" else GAMES[s.game](s.rounds)
         self.past: dict[int, list] = {k: [] for k in SEATS}
         self.pictures: dict[str, str] = {}                   # the newest one of each seat, for the screen
-        self.n = 0
+        self.n, self.end = 0, None
         self.started = time.time()
 
     # -------------------------------------------------------------- the log's first lines
@@ -105,11 +125,12 @@ class Game:
     # -------------------------------------------------------------- one seat's choice
     def look(self, seat: int) -> tell.Turn:
         s, picture = self.told[seat], None
-        if s.see == "picture" and s.view != "blind":
-            self.live(game=self.log.name, seats=[seat], doing="looks", pictures=self.pictures)
-            picture = self.table.picture(seat)
-            if picture is None:
-                raise Stop(f"the table '{s.table}' has no picture: use see=words", "settings", True)
+        with self.door("ask", seat=seat):
+            if s.see == "picture" and s.view != "blind":
+                self.live(game=self.log.name, seats=[seat], doing="looks", pictures=self.pictures)
+                picture = self.table.picture(seat)
+                if picture is None:
+                    raise Stop(f"the table '{s.table}' has no picture: use see=words", "settings", True)
         t = tell.turn(s, seat, self.index, self.past[seat], self.table.where(), self.models, picture)
         t.raw = picture.image if picture is not None and s.keep == "all" else None
         if t.image is not None:                              # kept now, so that the screen shows it while the LLM thinks
@@ -137,15 +158,23 @@ class Game:
                        text=t.text, **kept, calls=calls, answer=None if choice is None else tell.answer_of(self.s, seat, choice), choice=choice,
                        outcome=outcome, **more)
 
-    def on_table(self, seat, do, *args):
+    def on_table(self, seat, said, do, *args):
         pocket = args[-1]
         arm = helper(pocket) if self.s.arm1 == "helped" and seat == 1 else seat
-        self.live(game=self.log.name, seats=[seat], doing="moves", to=pocket, arm=arm, pictures=self.pictures)
-        return do(*args)
+        now = {"game": self.log.name, "seats": [seat], "to": pocket, "arm": arm, "pictures": self.pictures}
+        if self.watched:
+            self.live(doing="waits", **now)
+        with self.door("move", seat=seat, said=said, do=do, args=args):
+            self.live(doing="moves", **now)
+            return do(*args)
+
+    def put_back(self) -> None:
+        with self.door("back"):
+            self.table.clear()
 
     def go(self) -> dict:
         if any(p in CELLS for p in self.table.where().values()):
-            self.table.clear()
+            self.put_back()
         self.head()
         status, why, reason = "finished", None, None
         stop = None
@@ -164,9 +193,10 @@ class Game:
                "calls": sum(x["calls"] for x in spent), "tokens_in": sum(x["tokens_in"] for x in spent), "tokens_out": sum(x["tokens_out"] for x in spent),
                "usd": round(sum(x["usd"] for x in spent), 6), "messages": 0, "evaluator": __version__}
         self.log.write("outcome", **out)
+        self.end = out
         self.live(game=self.log.name, seats=[], doing="ended")
         if stop is None:
-            self.table.clear()
+            self.put_back()
         elif stop.whole:
             raise stop
         return out
@@ -185,7 +215,7 @@ class Game:
             if out == PLACED:
                 if any(p not in CELLS for p in self.before.values()):
                     try:
-                        more["moved"] = vars(self.on_table(seat, self.table.put, seat, choice))
+                        more["moved"] = vars(self.on_table(seat, calls[-1]["text"], self.table.put, seat, choice))
                     except TableStopped as e:
                         more["moved"], bad = {"stopped": e.reason}, e
                 else:
@@ -207,6 +237,8 @@ class Game:
             self.live(game=self.log.name, seats=list(SEATS), doing="thinks", pictures=self.pictures)
             with ThreadPoolExecutor(4) as pool:                      # all four at the same time
                 asked = {k: pool.submit(ask, self.told[k], self.players[k], turns[k]) for k in SEATS}
+                while wait(asked.values(), 0.5).not_done:            # in small steps, so that Ctrl+C gets through on Windows too
+                    pass
                 got = {k: f.result() for k, f in asked.items()}
             moves = {k: (a, b) for k, a, b in g.play({k: c for k, (c, _) in got.items()})}
             bad = None
@@ -216,7 +248,7 @@ class Game:
                 if k in moves and not bad:
                     pocket = PLATES[choice][k]
                     try:
-                        m = self.on_table(k, *((self.table.move, cubes[k]) if k in cubes else (self.table.put, k)), pocket)
+                        m = self.on_table(k, calls[-1]["text"], *((self.table.move, cubes[k]) if k in cubes else (self.table.put, k)), pocket)
                         cubes[k], more["moved"] = m.cube, vars(m)
                     except TableStopped as e:
                         more["moved"], bad = {"stopped": e.reason}, e
@@ -228,14 +260,20 @@ class Game:
             self.log.write("round", n=len(g.rounds), plates=dict(g.at), biggest_group=g.groups[-1], met=g.won)
 
 
-def makers(s: Settings, dry: bool = False):
+def makers(s: Settings, dry: bool = False, receiver=None):
     """(a function that makes a seat's player from its name, what the run may spend)."""
     from fourarms import llm
 
     money = llm.Money(s.budget)
     known = {}
     for name in dict.fromkeys(s.members):
-        if (cls := free_player(name)) is not None:
+        if name == OUTSIDE:
+            from fourarms import receiver as way_in
+
+            if receiver is None and not dry:
+                raise SystemExit(f"{OUTSIDE}: a player from outside needs a way in: python -m fourarms play, or the panel. At the real arms only the panel")
+            known[name] = lambda seat, rng, cls=way_in.NotAsked if dry else way_in.Outside: cls(seat, rng, receiver, s)
+        elif (cls := free_player(name)) is not None:
             known[name] = lambda seat, rng, cls=cls: cls(seat, rng)
         else:
             model = llm.model(name, s.models)
@@ -266,17 +304,18 @@ def room(s: Settings, out: str, dry: bool) -> None:
             raise SystemExit(f"{out} has game {g:04d} already. Another folder: --out. To go on with it: --first {len(games(out))}")
 
 
-def run(s: Settings, out: str, table: Table | None = None, say=print, dry: bool = False) -> list[dict]:
+def run(s: Settings, out: str, table: Table | None = None, say=print, dry: bool = False, receiver=None, door=None) -> list[dict]:
     """Plays the games, and returns their outcomes. ``dry``: no call is made, a free player answers for every LLM."""
-    make, money = makers(s, dry)
+    make, money = makers(s, dry, receiver)
+    outside = [] if dry else [k for k, name in s.seats(0).items() if name == OUTSIDE]
     room(s, out, dry)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "run.json"), "w", encoding="utf-8") as f:
         json.dump({"settings": s.dict(), "package": __version__, "dry": dry}, f, indent=1)
     own = table is None
     open_one = lambda: open_table(s.table, game=s.game, plates=s.plates, helped=s.arm1 == "helped")
-    jobs = 1 if table is not None or s.table not in ("text", "pictures") else max(1, s.jobs)
-    todo, done, lock, stopped = list(range(s.first, s.first + s.games)), {}, threading.Lock(), []
+    jobs = 1 if table is not None or outside or s.table not in ("text", "pictures") else max(1, s.jobs)
+    todo, done, lock, stopped, ends = list(range(s.first, s.first + s.games)), {}, threading.Lock(), [], []
     live = Live(out) if jobs == 1 else lambda **_: None
     in_a_row = Counter()
 
@@ -288,7 +327,14 @@ def run(s: Settings, out: str, table: Table | None = None, say=print, dry: bool 
                 g = todo.pop(0)
             name = f"{g:04d}"
             try:
-                o = Game(s, mine, make, g, Log(out, name), live).go()
+                if outside:
+                    receiver.opens(s, outside, say)              # who sits there is read when the game begins
+                game = Game(s, mine, make, g, Log(out, name), live, door)
+                try:
+                    o = game.go()
+                finally:
+                    if game.end:
+                        ends.append(game.end)
             except Stop as e:
                 with lock:
                     stopped.append(e)
@@ -302,6 +348,8 @@ def run(s: Settings, out: str, table: Table | None = None, say=print, dry: bool 
 
     tables = [table] if not own else [open_one() for _ in range(min(jobs, len(todo)) or 1)]
     try:
+        if outside and door is None and any(hasattr(t, "links") for t in tables):
+            raise SystemExit("players from outside reach arms like the real ones only through the panel, where somebody opens the door")
         if len(tables) == 1:
             worker(tables[0])
         else:
@@ -309,6 +357,8 @@ def run(s: Settings, out: str, table: Table | None = None, say=print, dry: bool 
                 for f in [pool.submit(worker, t) for t in tables]:
                     f.result()
     finally:
+        if outside:
+            receiver.over(ends)
         if own:
             for t in tables:
                 t.close()

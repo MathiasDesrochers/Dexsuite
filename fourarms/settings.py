@@ -8,6 +8,8 @@ CHOICES = {"game": ("connect5", "meeting"), "view": ("whole", "nearest", "random
            "cells": ("own", "shared"), "plates": ("signs", "sides"), "names": ("hidden", "told"), "labels": ("on", "off"),
            "arm1": ("plays", "helped"), "invalid": ("turn", "free"), "rotate": ("yes", "no"), "ask_line": ("no", "yes"), "keep": ("sent", "all", "none")}
 
+OUTSIDE = "outside"                                     # in a team: a program somewhere else, that comes in by receiver.py
+
 
 def _s(default, help):
     return field(default=default, metadata={"help": help})
@@ -17,11 +19,11 @@ def _s(default, help):
 class Settings:
     game: str = _s("connect5", "connect5 or meeting")
     table: str = _s("text", "text (words only), pictures (drawn), arms (drawn arms that move), or package.module:Name")
-    team: str = _s("follower", "who decides for arms 2, 4, 3 and 1: one name for all, or four with commas. A free player, a model of the models file, or module:Class")
+    team: str = _s("follower", "who decides for arms 2, 4, 3 and 1: one name for all, or four with commas. A free player, a model of the models file, outside (a player's own program), or module:Class")
     games: int = _s(1, "how many games")
     first: int = _s(0, "the first game's number: go on with a run later, or share it between machines")
     seed: int = _s(0, "the same seed and number give the same game: masks, orders, free players")
-    rotate: str = _s("yes", "yes: the team moves one seat on with every game. Arm 2 always starts")
+    rotate: str = _s("yes", "yes: the team moves one seat on with every game. Arm 2 always starts. A player from outside keeps the seats it took, so then it's no")
     view: str = _s("whole", "Connect 5: whole, nearest (its two nearest rows), random (12 cells, the same all game), blind. Meeting point: whole or blind")
     see: str = _s("picture", "picture: from its own arm's camera. words: the same view, written")
     cells: str = _s("own", "own: rows and columns count from its own side. shared: A1 to E5, the same for all four")
@@ -54,6 +56,8 @@ class Settings:
             raise ValueError("cells=shared needs labels=on: a picture alone doesn't say which corner is A1")
         if len(self.members) not in (1, 4):
             raise ValueError("team is one name, or four with commas (arms 2, 4, 3, 1)")
+        if OUTSIDE in self.members:
+            self.rotate = "no"
 
     @property
     def members(self) -> list[str]:

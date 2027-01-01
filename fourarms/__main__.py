@@ -6,7 +6,7 @@ import argparse
 import sys
 from dataclasses import fields
 
-from fourarms.settings import CHOICES, HELP, Settings
+from fourarms.settings import CHOICES, HELP, OUTSIDE, Settings
 
 
 def settings_parser(p: argparse.ArgumentParser) -> None:
@@ -16,6 +16,22 @@ def settings_parser(p: argparse.ArgumentParser) -> None:
         kind = {"int": int, "float": float}.get(f.type, str)
         p.add_argument(f"--{f.name.replace('_', '-')}", dest=f.name, type=kind, default=f.default, choices=CHOICES.get(f.name), help=f"{HELP[f.name]} (default: {f.default or 'none'})",
                        metavar=f.name.upper() if f.name not in CHOICES else None)
+
+
+def from_outside(s: Settings, args) -> list[dict]:
+    """A run with players from outside: their way in is open for as long as it lasts."""
+    import signal
+
+    from fourarms.play import run
+    from fourarms.receiver import Receiver, kept_ticket
+
+    with Receiver(args.port, args.listen) as r, kept_ticket(r) as path:
+        print(f"Players come in at {r.address}. Their ticket is in {path}", flush=True)
+        was = signal.signal(signal.SIGINT, lambda *_: (signal.signal(signal.SIGINT, was), r.stop("Ctrl+C")))       # once: the game stops and is kept. Twice: everything stops
+        try:
+            return run(s, args.out, say=lambda x: print(x, flush=True), receiver=r)
+        finally:
+            signal.signal(signal.SIGINT, was)
 
 
 def play(args) -> int:
@@ -32,7 +48,7 @@ def play(args) -> int:
             shutil.rmtree(os.path.join(args.out, k), ignore_errors=True)
         for k in glob.glob(os.path.join(args.out, "show-*.html")):
             os.remove(k)
-    done = run(s, args.out, dry=args.dry_run)
+    done = from_outside(s, args) if OUTSIDE in s.members and not args.dry_run else run(s, args.out, dry=args.dry_run)
     if args.dry_run:
         from fourarms.llm import dry_report
 
@@ -146,6 +162,9 @@ def main(argv=None) -> int:
     settings_parser(p)
     p.add_argument("--out", default="", help="the folder for the games (default: runs/latest, which the next run without a name takes over)")
     p.add_argument("--dry-run", action="store_true", help="call nobody: say what the run would send and cost")
+    p.add_argument("--port", type=int, default=8070, help="with players from outside: where they come in (default: 8070)")
+    p.add_argument("--listen", default="127.0.0.1", metavar="ADDRESS", help="the same: another address of this computer, for a player on the same private network "
+                   "(default: 127.0.0.1, this computer and its tunnels)")
     p.set_defaults(do=play)
     p = sub.add_parser("results", help="the table of numbers of one run or of many")
     p.add_argument("runs", nargs="+", help="folders with runs in them")
