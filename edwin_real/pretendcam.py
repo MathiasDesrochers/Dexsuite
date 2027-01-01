@@ -132,7 +132,7 @@ class Drawn:
     def _photo(self, seat, arms, cubes, size, fov, lens, held):
         import math
 
-        from fourarms import plan
+        from fourarms import drawn
         from fourarms.drawn import renderer
 
         for s, (q, grip, pos, yaw) in arms.items():
@@ -152,7 +152,9 @@ class Drawn:
         self.mj.mj_forward(self.m, self.d)
         if (wide, high) not in self.renderers:
             while len(self.renderers) > 1:                                          # each holds some 250 MB where the processor draws
-                self.renderers.pop(next(iter(self.renderers))).close()
+                old = self.renderers.pop(next(iter(self.renderers)))
+                old.close()
+                drawn._ends[:] = [f for f in drawn._ends if getattr(f, "__self__", None) is not old]
             self.renderers[wide, high] = renderer(self.m, high, wide)
         r = self.renderers[wide, high]
         r.update_scene(self.d, k, self.options)
@@ -162,9 +164,14 @@ class Drawn:
 
     def close(self):
         """Nothing more is drawn: its memory goes back."""
+        from fourarms import drawn
+
         def end():
             while self.renderers:
-                self.renderers.popitem()[1].close()
+                r = self.renderers.popitem()[1]
+                r.close()
+                drawn._ends[:] = [f for f in drawn._ends if getattr(f, "__self__", None) is not r]           # what's closed when the program ends
+            self.m = self.d = None
 
         self._run(end)
 

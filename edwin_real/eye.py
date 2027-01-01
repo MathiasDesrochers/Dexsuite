@@ -527,7 +527,9 @@ def place(pretend: bool = False, port: int = PORT, once: bool = False, stand: bo
         from edwin_real.pretendcam import Drawn, rough, standing
 
         q = p.q_plan + np.array([1.5, -1.0, 1.0, -2.0, 1.0, 2.0]) * DEG
-        cams.tell(SEAT, ("photo", rough(Drawn().photo(SEAT, standing({SEAT: (q, CLOSED)}), {}, cams.size(SEAT)), np.random.default_rng(0))))
+        d = Drawn()
+        cams.tell(SEAT, ("photo", rough(d.photo(SEAT, standing({SEAT: (q, CLOSED)}), {}, cams.size(SEAT)), np.random.default_rng(0))))
+        d.close()
     page = Page(port)
     say(f"arm 1's picture: http://localhost:{page.port} (its camera's zoom: {whose}). " + ("The camera stands by itself: aim it at the board from arm 1's side. " if stand else
         "Its fingers are closed, its power stays off. Hold it, and turn it until the board fills the green outline. ") + "Ctrl+C ends.")

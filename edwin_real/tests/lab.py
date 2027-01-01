@@ -9,6 +9,7 @@ A person's part is played too: the keys of ``touch``, and arm 1 stood up by hand
 from __future__ import annotations
 
 import contextlib
+import functools
 import itertools
 import os
 import shlex
@@ -195,6 +196,7 @@ def in_a_thread(f):
     return t
 
 
+@functools.lru_cache(maxsize=1)
 def can_draw() -> bool:
     """A PC without a screen or a card may not draw: then the tests that need pictures are left out."""
     try:

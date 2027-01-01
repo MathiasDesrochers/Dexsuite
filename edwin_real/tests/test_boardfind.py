@@ -21,7 +21,9 @@ draws = pytest.mark.skipif(not can_draw(), reason="this PC can't draw")
 
 @pytest.fixture(scope="module")
 def drawn():
-    return C.Drawn()
+    d = C.Drawn()
+    yield d
+    d.close()
 
 
 def cubes(at):

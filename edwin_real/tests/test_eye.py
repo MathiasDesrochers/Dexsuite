@@ -124,3 +124,4 @@ def test_on_a_stand(home):
     assert k.q is None and eye.kept().q is None and 1000 * np.linalg.norm(k.found.T[:3, 3] - T[:3, 3]) < 1000 * k.found.within[0] < 80
     assert boardfind.moved(k.found, found(T), p.grid.corners) < 6, "the grid is where it is in the picture, whatever the zoom"
     assert eye.Watch(k, None).check(C.rough(d.photo(1, arms, {}, HD, held=held), rng)) < 1.5
+    d.close()
