@@ -49,12 +49,13 @@ def state(folder: str, game: str | None = None, upto: int | None = None) -> dict
         turns, end = turns[:upto], None
     at, seats, last = dict(HOME), {}, None
     for k in SEATS:
-        seats[k] = {"letter": LETTER[k], "colour": COLOUR[k], "picture": None, "said": None, "line": None}
+        seats[k] = {"letter": LETTER[k], "colour": COLOUR[k], "picture": None, "photo": None, "said": None, "line": None}
     for t in turns:
         m, me = t.get("moved"), seats[t["seat"]]
         if isinstance(m, dict) and "cube" in m:
             at[m["cube"]] = m["end"]
         me["picture"] = t["picture"]["file"] if t.get("picture") else None
+        me["photo"] = t["camera_picture"]["file"] if t.get("camera_picture") else None
         me["words"] = None if me["picture"] or s["view"] == "blind" else t["text"]
         if head["game"] == "connect5":
             me["said"] = {"cell": t["choice"], "outcome": t["outcome"]}

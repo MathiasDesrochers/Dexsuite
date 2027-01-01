@@ -111,7 +111,7 @@ class Game:
             if picture is None:
                 raise Stop(f"the table '{s.table}' has no picture: use see=words", "settings", True)
         t = tell.turn(s, seat, self.index, self.past[seat], self.table.where(), self.models, picture)
-        t.raw = picture.image if picture is not None and s.keep == "all" else None
+        t.raw = picture.raw if picture is not None and (s.keep == "all" or picture.real and s.keep != "none") else None
         if t.image is not None:                              # kept now, so that the screen shows it while the LLM thinks
             n = self.n + 1 + (SEATS.index(seat) if s.game == "meeting" else 0)
             t.kept = {"picture": self.log.picture(t.image, f"{n:02d}-seat{seat}.png", s.keep != "none")}
