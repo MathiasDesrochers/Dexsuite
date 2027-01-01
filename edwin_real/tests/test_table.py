@@ -71,6 +71,14 @@ def test_cubes_go_and_come_back(blind):
     assert t.where() == B.HOME == t.cubes.where() and "2 cubes put back" in t.s.say.__self__
 
 
+def test_the_far_corners(blind):
+    """There a hand leans the most, and holds a cube by its top edges."""
+    for arm, cell in ((2, "A5"), (4, "E1"), (3, "A1")):
+        assert blind.put(arm, cell).arm == arm
+    blind.clear()
+    assert blind.where() == B.HOME == blind.cubes.where()
+
+
 def test_a_slip_is_tried_once_more_then_it_stops(blind):
     t = blind
     t.cubes.slips = [0.4]

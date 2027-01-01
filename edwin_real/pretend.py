@@ -18,7 +18,7 @@ from edwin_real import model
 from fourarms.board import CUBE, POCKETS
 
 IN = 6.0            # mm: a pocket takes a cube let go this near its middle (5 mm in the drops: all of them sat)
-BETWEEN = 10.0      # mm: from the middle of the hand's line to a cube's middle: still between the fingers
+BETWEEN = 10.0      # mm: from the hand's line to a cube's middle, as high as its top: still between the fingers. They hold it by its top edges (plan.AHEAD)
 WIDE = CUBE / 1000
 
 
@@ -55,7 +55,7 @@ class Cubes:
             down = R[:, 2]
             if down[2] > -0.5 or p[2] + down[2] * model.tip_z(0.7) > 0.030:                 # the fingertips aren't down beside anything
                 return None
-            x = 1000 * (p + down * (p[2] - CUBE / 2000) / -down[2])
+            x = 1000 * (p + down * (p[2] - CUBE / 1000) / -down[2])
             free = [c for c in self.at if c not in [h[0] for h in self.held.values()]]
             c = min(free, key=lambda c: math.dist(self.at[c][:2], x[:2]), default=None)
             if c is None or math.dist(self.at[c][:2], x[:2]) > BETWEEN:
