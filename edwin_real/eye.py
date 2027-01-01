@@ -460,6 +460,15 @@ class Watch:
                           f"moves. {again}")
         return self.last
 
+    def now(self, rgb) -> boardfind.Found:
+        """Where the camera is in this picture: where it was placed, or a hair lower. ``check`` lets 2 or 3 mm on the table pass, and its player's picture
+        has to match the other three's."""
+        f, one = self.kept.found, 1080 / self.kept.found.size[1]
+        try:
+            return boardfind.follow(rgb, self.grid, f, 14, self.hidden, boardfind.Glass(f.fov, (one * f.lens[0], one * f.lens[1]), 0.0005, 0.5), boardfind.LOOSE)
+        except boardfind.NotFound:
+            return f
+
     def inside(self, rgb) -> dict:
         """{pocket: "orange", "blue", "" or None}: what its picture shows."""
         return boardfind.inside(rgb, self.grid, self.kept.found, self.hidden)
