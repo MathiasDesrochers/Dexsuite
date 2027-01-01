@@ -1,9 +1,0 @@
-{
- "what": "Where each arm looks from in the sim, in degrees, used only while poses.json has no look of its own: the camera 648 mm over the table, 240 mm on its own side of the middle, 76 degrees down, the same for the four seats. The fingers are open: the board is seen between them. All 25 cells, the small numbers and the four signs are in the picture.",
- "look": {
-  "2": [16.44, 16.62, 61.66, 105.25, 105.66, 69.43],
-  "4": [-73.56, 16.62, 61.66, 105.25, 105.66, 69.43],
-  "3": [16.44, 16.62, 61.66, 105.25, 105.66, 69.43],
-  "1": [-73.56, 16.62, 61.66, 105.25, 105.66, 69.43]
- }
-}

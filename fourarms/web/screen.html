@@ -54,7 +54,7 @@ function draw(x){
  const meet=x.game==="meeting";
  id("title").textContent=meet?"Meeting point":"Connect 5";id("messages").textContent=x.messages;
  id("view").textContent={whole:"Each one sees the board from its own arm.",nearest:"Each one sees only the ten cells nearest to it.",random:"Each one sees only 12 of the 25 cells.",blind:"None of them sees the board."}[x.view];
- id("num").replaceChildren(...(meet?[["round",x.round],["of",x.limit]]:[["tries",x.tries],["cubes",x.on_board],["taken cells hit",x.taken]]).map(([n,v])=>$("div",{},$("span",{text:v}),n)));
+ id("num").replaceChildren(...(meet?[["round of "+x.limit,x.round]]:[["tries",x.tries],["cubes",x.on_board],["taken cells hit",x.taken]]).map(([n,v])=>$("div",{},$("span",{text:v}),n)));
  id("mid").replaceChildren(board(x));
  const now=x.now||{},on=(now.seats||[]).map(String);
  for(const[s,e]of Object.entries(seats)){const k=x.seats[s],eye=e.querySelector(".eye"),f=e.querySelector("footer"),active=on.includes(s)||(!on.length&&!x.end&&x.last&&String(x.last.seat)===s);
@@ -74,7 +74,7 @@ function draw(x){
  const e=id("end");e.className="big "+(x.end?(x.end.success?"won":"lost"):"");
  e.textContent=!x.end?"":x.end.status!=="finished"?"Stopped: "+(x.end.reason||""):meet?(x.end.success?`They met in round ${x.end.rounds}, without a word.`:`They never met in ${x.end.rounds} rounds.`):(x.end.success?`A full line in ${x.end.tries} tries, without a word.`:`No line in ${x.end.tries} tries.`)}
 async function get(u){const r=await fetch(u);if(!r.ok)throw 0;return r.json()}
-async function tick(){try{map=map||await get("/map");const q=step===null?"":`?game=${game}&upto=${step}`,x=await get("/state"+q),t=JSON.stringify(x)+JSON.stringify(names);if(t!==last){last=t;draw(x);window.X=x}}catch(e){}}
+async function tick(){try{map=map||await get("/map");const q=step===null?"":`?game=${game}&upto=${step}`,x=await get("/state"+q),t=JSON.stringify(x)+JSON.stringify(names);if(t!==last){last=t;draw(x);window.X=x}if(location.hash==="#names"&&game){history.replaceState(0,"","/");id("ask").click()}}catch(e){}}
 id("ask").onclick=async()=>{if(!game)return;names=names?null:await get("/names?game="+game);id("ask").textContent=names?"Hide the names":"Who are they?";last="";tick()};
 document.onkeydown=e=>{const x=window.X;if(!x||!x.total)return;if(e.key==="ArrowLeft")step=Math.max(0,(step===null?x.total:step)-1);else if(e.key==="ArrowRight"){if(step!==null)step=step+1>=x.total?null:step+1}else if(e.key==="Home")step=0;else if(e.key==="End")step=null;else return;last="";tick()};
 tick();setInterval(tick,700);

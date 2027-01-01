@@ -152,6 +152,7 @@ def test_a_server_that_stays_down_stops_the_game_not_the_team(tmp_path, server):
 def test_too_slow_and_nobody_there(tmp_path, server):
     (o,), _, _ = play(tmp_path, server, "slow", patience=2, wait=0.1)
     assert o["status"] == "stopped" and o["error"] == "timeout" and "0.1 seconds" in o["reason"]
+    server.shutdown()
     server.server_close()
     (o,), _, _ = play(tmp_path, server, "good", patience=2)
     assert o["status"] == "stopped" and "no server at" in o["reason"]
@@ -187,7 +188,7 @@ def test_a_price_needs_a_budget_and_a_key_that_is_there(tmp_path, server, monkey
 def test_a_key_in_the_file_is_turned_down_and_not_shown(tmp_path):
     path = tmp_path / "m.ini"
     for line in (f"key = {SECRET}", "address = http://me:hunter2@localhost/v1"):
-        path.write_text(f"[x]\nserver = openai\naddress = http://localhost:1/v1\nname = x\nprice = free\n".replace("address = http://localhost:1/v1\n", "" if "address" in line else "address = http://localhost:1/v1\n") + line)
+        path.write_text("[x]\nserver = openai\naddress = http://localhost:1/v1\nname = x\nprice = free\n".replace("address = http://localhost:1/v1\n", "" if "address" in line else "address = http://localhost:1/v1\n") + line)
         with pytest.raises(SystemExit) as e:
             llm.models(str(path))
         assert SECRET not in str(e.value) and "hunter2" not in str(e.value)

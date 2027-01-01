@@ -29,8 +29,6 @@ TOUCHED = 0.3                                                # mm: another cube 
 def own_cut():
     """The planner asks SciPy for the outline of the two fingertips, and nothing else. MuJoCo has it already: the same numbers without SciPy, which
     is bigger than all the rest together."""
-    import mujoco
-
     from fourarms.plan import Fingers
 
     def outlines():
