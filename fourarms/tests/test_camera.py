@@ -146,6 +146,21 @@ def test_one_light():
         assert views.read_colours(a.image, a.camera, B.CELLS) == {k: {B.cell(seat, 3, 3): "orange", B.cell(seat, 2, 5): "blue"}.get(k) for k in B.CELLS}
 
 
+def test_a_hard_shadow_spoils_only_itself():
+    """Something between the lamp and a third of the table: it stays dark there, and the rest is as white as without it."""
+    dark = lambda x, y: np.where((x > 40) & (y < 90), 0.55, 1.0)
+    lamp = lambda x, y: np.repeat(((1.0 - 0.0006 * x + 0.0004 * y) * dark(x, y))[..., None], 3, -1)
+    rng = np.random.default_rng(8)
+    for seat in B.SEATS:
+        a = camera.same(Picture(painted(cam := askew(seat, rng), light=lamp), cam), seat)
+        for x, y in camera.RIBS:
+            bx, by = B.turned(seat, x, y)
+            u, v = np.round(a.camera.pixels([(bx, by, B.GRID_HIGH)])[0]).astype(int)
+            got = a.image[v - 2:v + 3, u - 2:u + 3].mean()
+            if abs(bx - 40) > 15 and abs(by - 90) > 15:
+                assert abs(got - camera.WHITE) < 8 if dark(bx, by) == 1 else got < 0.7 * camera.WHITE, (seat, x, y, got)
+
+
 def test_what_the_photo_doesnt_show():
     """Its own hand over the paper: paper. Over a cell, or the cell out of the photo: no picture."""
     c = camera.common(4)

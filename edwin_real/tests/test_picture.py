@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import can_draw  # noqa: E402
 
-from edwin_real import boardfind  # noqa: E402
+from edwin_real import boardfind, eye  # noqa: E402
 from edwin_real.table import RealTable, Setup  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import camera, screen  # noqa: E402
@@ -44,5 +44,8 @@ def test_one_picture_for_the_four(tmp_path):
             kept, now = read(os.path.join(tmp_path, "games", "0000.jsonl"))[-1], screen.state(str(tmp_path))["seats"][seat]
             assert now["picture"] == kept["picture"]["file"] and now["photo"] == kept["camera_picture"]["file"]
             assert all(os.path.exists(os.path.join(tmp_path, kept[k]["file"])) for k in ("picture", "camera_picture"))
+        t.cams.arm1_q = t.cams.arm1_q + [0, 0.0026, 0, 0, 0, 0]                                     # arm 1 sinks by less than stops a game: 0.15 degrees
+        assert boardfind.shifted(t.picture(1).image, grid, common(1)) < 2.0
+        assert 2.0 < t.watch.last < eye.SHIFT
     finally:
         t.close()

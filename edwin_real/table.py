@@ -582,6 +582,8 @@ class RealTable(Table):
             if self.s.strict:
                 raise self._stop(said + ". Put the cubes back and start again")
             self.say(said)
+        if seat == eye.SEAT:
+            f = self.watch.now(rgb)
         k = boardfind.focal(f.fov, rgb.shape[0])
         K = np.array([[k, 0, rgb.shape[1] / 2 + f.lens[0] - 0.5], [0, k, rgb.shape[0] / 2 + f.lens[1] - 0.5], [0, 0, 1.0]])
         if seat != eye.SEAT:

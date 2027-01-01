@@ -177,13 +177,18 @@ def even(a: np.ndarray, to: Camera, seat: int, lost: np.ndarray | None = None) -
         return a, np.full(3, WHITE, np.float32)
     A, y = np.column_stack([_terms(at[:, 0], at[:, 1]), on_paper])[there], seen[there]
     hold = np.diag([0, 0, 0, 1, 1, 1, 1]) * 0.002 * len(A)                                           # bent only as far as the white says so
-    w = np.ones(len(A))
-    for k in range(30):
-        q = np.linalg.solve(A.T @ (A * w[:, None]) + hold, A.T @ (y * w[:, None]))
-        off = np.abs(y - A @ q).max(1)
-        if k < 15:
-            w = 1 / np.maximum(off, 0.01)                                                            # the most of them agree
-        else:                                                                                        # what's in a shadow doesn't count
-            w = np.clip(1 - (off / max(0.04, 4.5 * np.median(off))) ** 2, 0, None) ** 2
+    best = -1.0, None
+    for bright in (0.5, 0.9):                                                                        # begun from the middle of them, then from the brightest:
+        w = np.ones(len(A))                                                                          # a shadow only ever darkens
+        for k in range(30):
+            q = np.linalg.solve(A.T @ (A * w[:, None]) + hold, A.T @ (y * w[:, None]))
+            r = y - A @ q
+            off = np.abs(r).max(1)
+            if k < 15:
+                w = np.where(r.mean(1) > 0, bright, 1 - bright) / np.maximum(off, 0.01)
+            else:                                                                                    # what's in a shadow doesn't count
+                w = np.clip(1 - (off / max(0.04, 4.5 * np.median(off))) ** 2, 0, None) ** 2
+        best = max(best, (float(np.clip(1 - (off / 0.04) ** 2, 0, None).sum()), q), key=lambda b: b[0])          # the one the most of them agree with
+    q = best[1]
     light = np.exp(_bend() @ q[:6].astype(np.float32))
     return a * np.clip(WHITE / light, 0.4, 3.0), np.clip(WHITE * np.exp(q[6]), 0, 250).astype(np.float32)

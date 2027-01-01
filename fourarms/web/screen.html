@@ -8,8 +8,8 @@
 .seat header{display:flex;gap:.6em;align-items:center;width:100%;margin-bottom:.35em;min-height:1.5em;white-space:nowrap}
 .chip{width:.95em;height:.95em;border-radius:.2em;flex:none}.seat b{font-weight:650}.who{color:var(--soft);overflow:hidden;text-overflow:ellipsis}
 .does{margin-left:auto;color:var(--soft)}.active .does{color:var(--ink);font-weight:650}
-.eye{width:100%;aspect-ratio:16/9;background:#e6e9ec;border-radius:.5em;overflow:hidden;outline:.18em solid transparent;display:grid;place-items:center;color:var(--soft);text-align:center}
-.active .eye{outline-color:var(--ink)}.eye img{width:100%;height:100%;object-fit:contain;display:block}.eye pre{font:calc(var(--u)*.8)/1.35 ui-monospace,Consolas,monospace;text-align:left;white-space:pre-wrap;padding:.8em;max-height:100%;overflow:hidden}
+.eye{position:relative;width:100%;aspect-ratio:16/9;background:#e6e9ec;border-radius:.5em;overflow:hidden;outline:.18em solid transparent;display:grid;place-items:center;color:var(--soft);text-align:center}
+.active .eye{outline-color:var(--ink)}.eye img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.eye pre{font:calc(var(--u)*.8)/1.35 ui-monospace,Consolas,monospace;text-align:left;white-space:pre-wrap;padding:.8em;max-height:100%;overflow:hidden}
 .seat footer{width:100%;min-height:1.5em;margin-top:.35em}.taken{color:var(--bad)}.goes{color:var(--soft)}
 .up .eye,.up header,.up footer{width:calc(var(--u)*19.2)}
 #mid{min-height:0;display:grid;place-items:center}#mid svg{width:100%;height:100%}
