@@ -5,7 +5,7 @@ lets it. At arms like the real ones it stands between the table's code and each 
     one at a time    each move waits for its own yes: what the player said, which arm, from where to where
     paused           what has begun ends, nothing new begins
     nobody watches   arms like the real ones: no new move begins while no page of the panel is open
-    stop             at once, for good: each arm is told over a connection of its own, as ``./edwin stop`` does from another terminal
+    stop             at once, for good: each arm is told over a connection of its own, as ``./edwin --seat N stop`` does from another terminal
 """
 
 from __future__ import annotations

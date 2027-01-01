@@ -92,6 +92,28 @@ def test_one_move_at_a_time(page):
     page.until(lambda s: s["phase"] == "idle")
 
 
+def test_the_page_beside_the_table_goes_by_where_the_log_has_the_cubes(tmp_path):
+    """A turn by itself begins with whatever lies there, and its log says so: {"kind": "table", "at": {cube: pocket}}."""
+    from fourarms.board import HOME
+    from fourarms.play import run
+    from fourarms.settings import Settings
+
+    run(Settings(table="text", team="follower", tries=3), str(tmp_path), say=lambda *_: None)
+    path = games(str(tmp_path))[-1]
+    at = lambda upto=None: {c: x["at"] for c, x in on_screen(str(tmp_path), None if upto is None else "0000", upto)["cubes"].items()}
+    rows = read(path)
+    first, second, third = (r["moved"] for r in rows if r["kind"] == "turn")
+    assert at(0) == HOME and at() == {**HOME, **{m["cube"]: m["end"] for m in (first, second, third)}}
+    lies = {**HOME, "orange10": "B2"}
+    i = [r["kind"] for r in rows].index("turn")
+    for where, before in ((i + 2, {}), (i, lies)):               # the last one goes in first, so that the places hold
+        rows.insert(where, {"kind": "table", "at": before or {**lies, "blue10": "D4"}})
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps(r) + "\n" for r in rows))
+    assert at(0) == lies and at(1) == {**lies, first["cube"]: first["end"]}
+    assert at(2) == {**lies, "blue10": "D4"} and at() == {**lies, "blue10": "D4", third["cube"]: third["end"]}
+
+
 def test_two_runs_in_one_second_have_a_folder_each(page, monkeypatch):
     monkeypatch.setattr(time, "strftime", lambda *_: "20270101-120000-")
     kept = []
@@ -161,6 +183,36 @@ def test_stop_before_anything_and_while_nobody_has_come(page):
     assert games(s["run"]["folder"]) == [] and "stopped on the panel" in s["why"]
     page.do("reset"), page.until(lambda s: s["phase"] == "idle")
     assert page.start() == {} and page.until(lambda s: s["phase"] == "idle" and s["game"].get("end"))["game"]["end"]["status"] == "finished"
+
+
+def test_after_a_stop_in_the_middle_of_a_move_it_says_what_somebody_does(page, monkeypatch):
+    from fourarms import panel
+
+    class Broken(TextTable):
+        broken, closed = "", []
+
+        def put(self, seat, pocket):
+            self.broken = f"arm 2 stopped with orange1, between 2-1 and {pocket}"
+            raise TableStopped(self.broken)
+
+        def close(self):
+            time.sleep(0.2)
+            self.closed.append(page.p.phase)
+
+    with monkeypatch.context() as m:
+        m.setattr(panel, "open_table", lambda *_, **__: Broken())
+        m.setattr(panel, "find_spec", lambda name: name == "edwin_real.reset")
+        for page.p.go, says in ((False, "Put the table right by hand, then start"), (True, "In a terminal: ./edwin reset --go. Then start")):
+            assert page.start() == {}
+            s = page.until(lambda s: s["phase"] == "stopped")
+            assert "between 2-1" in s["why"] and not s["by_hand"] and page.start()["no"] == "reset the table first"
+            assert page.do("reset") == {}
+            s = page.until(lambda s: s["phase"] == "idle")
+            assert s["by_hand"] == says and "between 2-1" in s["why"] and s["game"]["end"]["status"] == "stopped"
+            assert Broken.closed[-1] == "resetting", "another game could start before this table was closed"
+    assert page.start(tries=2) == {}
+    s = page.until(lambda s: s["phase"] == "idle")
+    assert not s["by_hand"] and not s["why"] and s["game"]["end"]["status"] == "finished"
 
 
 def test_what_it_says_no_to(page, tmp_path):

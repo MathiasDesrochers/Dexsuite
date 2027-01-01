@@ -64,7 +64,7 @@ function draw(x){
   if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}if(i.getAttribute("src")!==src)i.src=src}
   else eye.replaceChildren(k.words?$("pre",{text:k.words}):$("span",{text:x.view==="blind"?"sees nothing":"hasn't looked yet"}));
   f.replaceChildren();if(k.said){const o=k.said.outcome,what=meet?(k.said.sign&&x.signs?"the "+k.said.sign:k.said.plate?"plate "+k.said.plate:""):k.said.cell;
-   f.append($("span",{class:o==="placed"?"":"taken",text:o==="placed"?`chose ${what}`:o==="taken"?`chose ${what}: taken, turn lost`:"no valid answer, turn lost"}));
+   f.append($("span",{class:o==="placed"?"":"taken",text:o==="placed"?`chose ${what}`:o==="taken"?`chose ${what}: taken, turn lost`:o==="no valid answer"?"no valid answer, turn lost":o}));
    if(k.line)f.append($("span",{class:"goes",text:`, going for ${k.line[0]} to ${k.line[4]}`}))}}
  const m=x.last&&x.last.moved,s=x.last&&x.last.seat;let a="",b="";
  if(on.length&&now.doing){a=on.length>1?"All four "+{looks:"look",thinks:"think"}[now.doing]:`Arm ${on[0]} `+{looks:"looks",thinks:"thinks",waits:"has decided",moves:"decided"}[now.doing];if(now.doing==="moves"){if(now.arm&&String(now.arm)!==on[0])a+=`, arm ${now.arm} moves its cube`;b=`to ${now.to}`}}

@@ -47,10 +47,16 @@ def state(folder: str, game: str | None = None, upto: int | None = None) -> dict
     end = log[-1] if log[-1]["kind"] == "outcome" else None
     if upto is not None and upto < total:
         turns, end = turns[:upto], None
-    at, seats, last = dict(HOME), {}, None
+    at, seats, last, n = dict(HOME), {}, None, 0
     for k in SEATS:
         seats[k] = {"letter": LETTER[k], "colour": COLOUR[k], "picture": None, "photo": None, "said": None, "line": None}
-    for t in turns:
+    for t in log:
+        if t["kind"] == "table":                                 # the cubes lie like this from here on: a turn by itself begins with whatever is there
+            at = dict(t["at"])
+        if t["kind"] != "turn":
+            continue
+        if (n := n + 1) > len(turns):
+            break
         m, me = t.get("moved"), seats[t["seat"]]
         if isinstance(m, dict) and "cube" in m:
             at[m["cube"]] = m["end"]

@@ -22,6 +22,7 @@ import traceback
 from collections import deque
 from dataclasses import fields
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 from itertools import chain, count
 
 from fourarms import play, screen
@@ -54,7 +55,7 @@ class Panel:
         self.receiver = Receiver(players, listen)
         self.lock = threading.Lock()                             # for what the page asks, one thing at a time. Stop doesn't take it
         self.phase, self.why = "idle", ""                        # idle, opening, playing, stopped (the table waits for a reset), resetting
-        self.by_hand = False                                     # the arms couldn't put the cubes back: somebody does, before the next game
+        self.by_hand = ""                                        # the arms couldn't put the cubes back: what somebody does, before the next game
         self.lines: deque[str] = deque(maxlen=200)
         self.jobs: queue.Queue = queue.Queue()
         self.table, self.door, self.folder, self.s = None, Door(), "", None
@@ -133,17 +134,19 @@ class Panel:
 
     def _reset(self) -> None:
         """Every cube back in its pocket: the arms do it, or it's done at once where there are none. A table that broke says what a person has to do."""
+        why, by_hand, folder = "", "", ""
         try:
-            if why := getattr(self.table, "broken", ""):         # an arm was stopped in the middle of a move: only a person knows what's where
-                raise TableStopped(why)
+            if broken := getattr(self.table, "broken", ""):      # an arm was stopped in the middle of a move: only a person knows what's where
+                raise TableStopped(broken)
             with self.door("back"):
                 self.table.clear()
             self.say("Every cube is back in its pocket")
-            self.phase, self.why, self.folder = "idle", "", ""
         except TableStopped as e:
-            self.say(f"The arms can't put the cubes back from here: {e.reason}. Somebody puts it right at the table, then start: it's looked at first")
-            self.phase, self.why, self.by_hand = "idle", e.reason, True
+            by_hand = "In a terminal: ./edwin reset --go. Then start" if self.go and find_spec("edwin_real.reset") else "Put the table right by hand, then start"
+            self.say(f"The arms can't put the cubes back from here: {e.reason}. {by_hand}: it's looked at first")
+            why, folder = e.reason, self.folder
         self._close()
+        self.why, self.by_hand, self.folder, self.phase = why, by_hand, folder, "idle"           # last: from now on another game can start
 
     # -------------------------------------------------------------- what the page asks for. What comes back: {} or {"no": why}
     def start(self, want: dict) -> dict:
@@ -159,7 +162,7 @@ class Panel:
                 return {"no": self.no_real}
             name = os.path.join(self.out, time.strftime("%Y%m%d-%H%M%S-") + s.game)
             self.folder = next(f for f in chain([name], (f"{name}-{n}" for n in count(2))) if not os.path.exists(f))             # two in one second
-            self.s, self.phase, self.why, self.by_hand = s, "opening", "", False
+            self.s, self.phase, self.why, self.by_hand = s, "opening", "", ""
             self.door = Door(one=self.door.one, watched=self.watched, say=self.say)
             self.receiver.go_on()
             self.say(f"{'Connect 5' if s.game == 'connect5' else 'Meeting point'}, {s.games} game{'s' * (s.games > 1)}. Everything is kept in {self.folder}")

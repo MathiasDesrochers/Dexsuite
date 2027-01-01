@@ -14,9 +14,10 @@ img{max-width:100%;border:1px solid var(--line);border-radius:6px;display:block}
 <script>
 const D=__DATA__,$=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const say={placed:["placed","good"],taken:["taken, turn lost","bad"],"no valid answer":["no valid answer, turn lost","bad"]};
+const came=t=>say[t.outcome]||[t.outcome,"bad"];
 const nav=document.getElementById("nav"),main=document.getElementById("main"),s=D.head.settings;
 nav.append($("h1","",document.title),$("p","",(D.head.game==="connect5"?"Connect 5":"Meeting point")+", view "+s.view+", names "+s.names));
-D.turns.forEach((t,i)=>{const b=$("button");b.append($("span","",`${t.n}. Arm ${t.seat} `),$("small","",(t.choice||"-")+" · "+say[t.outcome][0]));b.onclick=()=>draw(i);nav.append(b)});
+D.turns.forEach((t,i)=>{const b=$("button");b.append($("span","",`${t.n}. Arm ${t.seat} `),$("small","",(t.choice||"-")+" · "+came(t)[0]));b.onclick=()=>draw(i);nav.append(b)});
 function draw(i){const t=D.turns[i],seat=D.seats[t.seat];[...nav.querySelectorAll("button")].forEach((b,k)=>b.classList.toggle("on",k===i));main.replaceChildren();
  const a=$("div"),b=$("div"),two=$("div","two");
  main.append($("h2","",`Turn ${t.n}: all that the player of arm ${t.seat} gets (${seat.model})`));
@@ -25,9 +26,10 @@ function draw(i){const t=D.turns[i],seat=D.seats[t.seat];[...nav.querySelectorAl
  b.append($("h2","","The message of this turn"),$("pre","",t.text));
  t.calls.forEach((c,k)=>{b.append($("h2","",k?"Its next answer":"Its answer"));if(c.thought)b.append($("pre","","(thinking) "+c.thought));b.append($("pre","",c.dry?"(a dry run: nothing was sent, a free player stood in)\n"+c.text:c.text||"(empty)"));
   if(c.refused)b.append($("h2","bad","Can't be used: "+c.refused))});
- const o=$("h2",say[t.outcome][1],"What came of it: "+say[t.outcome][0]);b.append(o);
+ b.append($("h2",came(t)[1],"What came of it: "+came(t)[0]));
  if(t.moved&&t.moved.cube)b.append($("pre","",`People see: arm ${t.moved.arm} moved ${t.moved.cube} from ${t.moved.start} to ${t.moved.end}. The player isn't told which arm.`));
+ if(t.moved&&t.moved.stopped)b.append($("pre","bad","The table stopped: "+t.moved.stopped));
  two.append(a,b);main.append(two)}
-draw(Math.min(Math.max(D.turn-1,0),D.turns.length-1));
+if(D.turns.length)draw(Math.min(Math.max(D.turn-1,0),D.turns.length-1));else main.append($("p","","No turn yet."));
 document.onkeydown=e=>{const on=[...nav.querySelectorAll("button")].findIndex(b=>b.classList.contains("on"));if(e.key==="ArrowDown"||e.key==="ArrowRight")draw(Math.min(on+1,D.turns.length-1));if(e.key==="ArrowUp"||e.key==="ArrowLeft")draw(Math.max(on-1,0))};
 </script></body></html>

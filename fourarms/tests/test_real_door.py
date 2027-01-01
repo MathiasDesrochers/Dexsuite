@@ -100,7 +100,7 @@ def test_nothing_moves_before_the_door_and_the_yes_and_stop_stops_in_the_middle(
     assert not s["door"]["open"]
     assert not s["by_hand"] and page.do("reset") == {}
     s = page.until(lambda s: s["phase"] == "idle")
-    assert s["by_hand"] and "between" in s["why"] and "Somebody puts it right at the table" in "".join(s["lines"][-3:])
+    assert s["by_hand"].startswith("Put the table right by hand") and "between" in s["why"] and s["by_hand"] in "".join(s["lines"][-3:])
     with capsys.disabled():
         print(f"\n  stopped {1000 * still:.0f} ms after the click, in the middle of a move. {[x for x in said if 'stopped in' in x][0]} (the pretend arm lives 10 times faster)")
 

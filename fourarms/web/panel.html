@@ -30,7 +30,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,Co
 #lines{max-height:220px;margin-top:6px}pre.none{color:var(--soft);font-family:inherit;font-size:13px;background:none;border-color:transparent;padding-left:0}
 </style></head><body>
 <header><div><p id="says">...</p><p id="more"></p></div><button id="stop" title="Everything stops where it is (Esc)">STOP</button></header>
-<p id="gone">The panel doesn't answer. At real arms: RB on the Xbox pad, or ./edwin stop in a terminal.</p>
+<p id="gone">The panel doesn't answer. If a real arm moves: RB on the Xbox pad, or in a terminal ./edwin --seat N stop, with that arm's number for N.</p>
 <main>
 <section class="side">
  <div id="first"><div class="card" id="move"><p id="what"></p><div class="soft" id="whose"></div><pre id="said"></pre><div class="row"><button class="yes" id="yes">Yes, move it</button><span class="soft" id="whynot"></span></div></div>
@@ -57,6 +57,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,Co
 const $=(t,a={},...k)=>{const e=document.createElementNS(t.startsWith("s:")?"http://www.w3.org/2000/svg":"http://www.w3.org/1999/xhtml",t.replace("s:",""));for(const[n,v]of Object.entries(a))n==="text"?e.textContent=v:e.setAttribute(n,v);e.append(...k);return e};
 const id=x=>document.getElementById(x),HEX={orange:"var(--orange)",blue:"var(--blue)"},ORDER=["2","4","3","1"],put=(e,t)=>{if(e.textContent!==t)e.textContent=t},show=(e,on)=>{e.style.display=on?"block":"none"};
 const KEY=location.hash.slice(1)||sessionStorage.getItem("key")||"";if(KEY){sessionStorage.setItem("key",KEY);history.replaceState(0,"",location.pathname+"#"+KEY)}
+const AWAY=6;                                                     // s: a program that's there asks all the time, or thinks
 let map,can,X=null,last="",busy=false,asked={id:0,at:0};
 async function ask(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Key":KEY},body:body&&JSON.stringify(body),priority:path==="/do/stop"?"high":"auto"});return r.json()}
 async function act(what,body={}){const a=await ask("/do/"+what,body).catch(()=>({no:"the panel doesn't answer"}));put(id("no"),a.no||"");tick();return a}
@@ -89,7 +90,7 @@ const OUT={placed:"",taken:"That cell is taken: the turn is lost","no valid answ
 function seat(s,k,x,st){const e=seats[s],d=st.door,now=x&&x.now||{},on=(now.seats||[]).map(String).includes(s),w=d.wants,mine=w&&String(w.seat)===s,m=d.moving&&String(d.moving.seat)===s;
  e.querySelector("i").style.background=HEX[k.colour]||(s==="2"||s==="3"?HEX.orange:HEX.blue);const who=k.who||st.team&&st.team[s]||"";put(e.querySelector("h2 span"),who==="outside"?"a player from outside":who);
  const think=st.phase==="playing"&&k.asked!==undefined&&!k.calls&&now.doing==="thinks";
- const does=mine?"waits for your yes":m?"moves":think?`thinks, ${k.asked} s`:on&&now.doing==="looks"?"looks":"";put(e.querySelector("em"),does);e.classList.toggle("active",!!does);
+ const does=mine?"waits for your yes":m?"moves":think&&away(st,s)?"isn't there":think?`thinks, ${k.asked} s`:on&&now.doing==="looks"?"looks":"";put(e.querySelector("em"),does);e.classList.toggle("active",!!does);
  const eye=e.querySelector(".eye"),src=(now.pictures&&now.pictures[s])||k.picture;
  if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}picture(i,src)}else{const words=x&&x.view!=="blind"&&k.text,t=!x?"no game yet":x.view==="blind"?"sees nothing":words||"hasn't looked yet";if(eye.textContent!==t||eye.firstChild&&eye.firstChild.tagName==="IMG")eye.replaceChildren($(words?"pre":"span",{text:t}))}
  const c=k.calls||[];put(e.querySelector(".said"),c.length?c.map(y=>(y.thought?"(thinking) "+y.thought+"\n\n":"")+(y.text||"(nothing)")+(y.refused?"\n-> can't be used: "+y.refused:"")).join("\n\n"):think?"...":"nothing yet");e.querySelector(".said").classList.toggle("none",!c.length);e.querySelector("details").style.visibility=k.text?"":"hidden";
@@ -111,11 +112,11 @@ function sentence(st){const d=st.door,x=st.game,w=d.wants,now=x.now||{},on=(now.
   const gone=now.doing==="thinks"&&on.map(s=>[s,...(away(st,s)||[])]).find(a=>a.length>1);if(gone)return[`Arm ${gone[0]}'s player doesn't come for its turn`,`Player ${gone[1]} is silent for ${gone[2]} s. The game waits. Send it away (below) to let another one in, or stop`];
   if(now.doing==="thinks"&&on.length){const s=on.length>1?null:x.seats[on[0]];return[on.length>1?"All four think":`Arm ${on[0]}'s player thinks`,d.paused?"Then it pauses":s&&s.asked!==undefined?`for ${s.asked} s`:""]}
   return[d.paused?"Paused":"The game goes on",""]}
- if(st.by_hand)return["Put the table right by hand, then start",st.why+". The arms can't do it from here. Before the next game it's looked at"];
+ if(st.by_hand)return[st.by_hand,st.why+". The arms can't go on from here by themselves. Before the next game the table is looked at"];
  if(e){const how=e.status!=="finished"?"The game was stopped":x.game==="meeting"?(e.success?`They met in round ${e.rounds}`:`They never met in ${num(e.rounds,"round")}`):(e.success?`A full line in ${num(e.tries,"try").replace("trys","tries")}`:`No line in ${num(e.tries,"try").replace("trys","tries")}`);return[how,(st.why?st.why+". ":"")+"Ready for the next game"]}
  return["Ready",st.why||"Choose a table, a game and who decides, then start"]}
 // a player from outside whose turn lies there, and who doesn't come for it: [its number, seconds], or null
-function away(st,s){const p=st.players.find(p=>p.seats.map(String).includes(s));return p&&!(s in p.thinks)&&p.silent>6?[p.number,p.silent]:null}
+function away(st,s){const p=st.players.find(p=>p.seats.map(String).includes(s));return p&&!(s in p.thinks)&&p.silent>AWAY?[p.number,p.silent]:null}
 
 function draw(st){const d=st.door,x=st.game.seats?st.game:null,w=d.wants,run=st.run,live=st.phase!=="idle";st.team=run&&run.team;
  const[a,b]=sentence(st);put(id("says"),a);put(id("more"),b);document.title=(w&&d.open?"(!) ":"")+"Four arms: control panel";
@@ -130,7 +131,7 @@ function draw(st){const d=st.door,x=st.game.seats?st.game:null,w=d.wants,run=st.
  if(document.activeElement!==id("one")||id("one").checked!==d.one)id("one").checked=d.one;
  for(const e of id("form").elements)if(e.id!=="start"&&e.tagName!=="SUMMARY")e.disabled=live||e.dataset.off==="1";
  // who is there
- const now=st.players.map(p=>{const s=p.seats.length?`arm${p.seats.length>1?"s":""} ${p.seats.join(", ")}: ${[...new Set(p.seats.map(k=>p.names[k]))].join(", ")}`:"hasn't come in yet",t=Object.entries(p.thinks),far=p.silent>40&&!t.length;
+ const now=st.players.map(p=>{const s=p.seats.length?`arm${p.seats.length>1?"s":""} ${p.seats.join(", ")}: ${[...new Set(p.seats.map(k=>p.names[k]))].join(", ")}`:"hasn't come in yet",t=Object.entries(p.thinks),far=p.silent>AWAY&&!t.length;
   const how=!p.seats.length?"":t.length?`thinks, ${Math.max(...t.map(k=>k[1]))} s`:far?`silent for ${p.silent} s`:"there";return[p.number,s,how,far]}),sign=JSON.stringify(now);
  if(id("players").dataset.sign!==sign){id("players").dataset.sign=sign;id("players").replaceChildren(...now.map(([n,s,how,far])=>{const t=$("button",{text:"Ticket",type:"button"}),out=$("button",{text:"Send away",type:"button",title:"Its ticket is worth nothing any more"});
   t.onclick=()=>ticket(n);out.onclick=()=>{act("dismiss",{number:n});show(id("ticket"),false)};return $("li",{},$("b",{text:"Player "+n+" "}),$("span",{text:s}),$("div",{class:far?"bad":"good",text:how}),$("div",{class:"row"},t,out))}))}
