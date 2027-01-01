@@ -24,7 +24,7 @@ import threading
 import time
 from dataclasses import fields
 
-from edwin_real import home_folder, mend
+from edwin_real import free_llm, home_folder, mend
 from edwin_real.guards import Refused
 from edwin_real.table import HANDS, RealTable, Setup, colour_of, differences, in_words, put_together
 from fourarms import board as B
@@ -393,21 +393,8 @@ def settings(a, step: str) -> Settings:
     kw |= {"table": "edwin_real.table:RealTable", "arm1": "helped", "jobs": 1, "games": 1, "first": 0, "rotate": "no"}
     if step == "photo":                                          # nobody is asked: no model is needed
         kw["team"] = "follower"
-    at_home = os.path.join(home_folder(), "models.ini")
-    if kw.get("models") == "models.ini" and not os.path.exists("models.ini") and os.path.exists(at_home):
-        kw["models"] = at_home
+    kw["models"] = free_llm.models_file(kw.get("models", "models.ini"))
     return Settings(**kw)
-
-
-def is_on(s: Settings):
-    """The free LLM of this computer (``free_llm.py``) has to be started first: said before any arm is connected."""
-    from edwin_real import free_llm
-    from fourarms import llm
-    from fourarms.players import free_player
-
-    for name in dict.fromkeys(s.members):
-        if free_player(name) is None and (m := llm.model(name, s.models)).address == free_llm.address() and not free_llm.answers():
-            raise SystemExit(f"NO: {m.called} isn't on. To start it: ./edwin llm")
 
 
 def prices(s: Settings, log: str, say=print):
@@ -466,7 +453,7 @@ def run(a) -> int:
     moves = bool(a.go and step == "move" and not a.dry_run)
     make, money = games.makers(s, a.dry_run)                     # a wrong name, a missing key or price: said before any arm is connected
     if not a.dry_run:
-        is_on(s)
+        free_llm.must_be_on(s)
     out = a.out or os.path.join(home_folder(), "runs", time.strftime("%Y%m%d-%H%M%S-turn"))
     if os.path.exists(os.path.join(out, "games")):
         raise SystemExit(f"{out} has a run already. Another folder: --out")

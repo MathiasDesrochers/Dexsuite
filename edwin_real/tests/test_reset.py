@@ -90,7 +90,8 @@ def comes_home(tmp_path, monkeypatch, capsys, game: str, at: dict):
         near = judge.nearest()
         with capsys.disabled():
             print(f"\n   {game}, {len(at)} cubes, {said.count(', about ') - 1} moves. The nearest: {near}", flush=True)
-        assert near.get("a cube", (1,))[0] > 0 and near.get("its own cube", (1,))[0] > -0.7, near             # nothing pushed: it touches what it put down, 0.5 mm over its top
+        assert near.get("a cube", (9,))[0] > 4, near                                                             # nothing pushed
+        assert near.get("its own cube", (1,))[0] > -1.5, near      # it touches what it put down: aimed 0.5 mm over its top, an arm rests up to 1.4 mm low, its marks are 0.6 off
         assert near.get("an arm", (99,))[0] > 25 and near.get("arm 1", (999,))[0] > 100, near
         return near
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import time
 from dataclasses import dataclass
 
@@ -178,7 +179,6 @@ class RealTable(Table):
 
     # ---- who is there ------------------------------------------------------------------------------------------------
     def _real(self):
-        from edwin_real import cameras as C
         from edwin_real import doctor, others, seats
         from edwin_real.__main__ import login
 
@@ -198,13 +198,8 @@ class RealTable(Table):
         self.links = {a: x for a, x in self._st.enter_context(others.together(word, go=True, logs=self.s.logs or None, name="game", plug=plug, say=lambda *_: None)).items()
                       if a in HANDS}
         if self.s.pictures:
-            there = C.Remote()
-            self.cams = there.start() if there.alive() else C.Cameras((1, *HANDS), modes=eye.modes((1,))).start()
-            self._st.callback(self.cams.close)
-            state = self.cams.state()
-            off = [f"camera {k}: {state.get(str(k), {'state': 'not there'})['state']}" for k in (1, *HANDS) if state.get(str(k), {}).get("state") != "on"]
-            if off:
-                raise SystemExit(f"not started: {'; '.join(off)}. Run ./edwin doctor")
+            if off := self._open_cameras((1, *HANDS)):
+                raise SystemExit(f"not started: {'; '.join(off.values())}. Run ./edwin doctor")
             from edwin_real import camfind
 
             self.hand_glass = {a: camfind.glass(seats.serial_at("camera", a), self.cams.size(a) if hasattr(self.cams, "size") else (1280, 720))[0] for a in HANDS}
@@ -212,7 +207,6 @@ class RealTable(Table):
     def _some(self, word, plug):
         """The real arms and cameras that are there. Who isn't is asked for later (``cant_look``, ``cant_move``): one that isn't needed stops nothing."""
         from edwin_real import camfind, others, seats
-        from edwin_real import cameras as C
 
         serial = {a: seats.serial_at("gen3_lite", a) for a in HANDS}
         self.places = {a: p for a in HANDS if (p := kept(a)) is not None}
@@ -225,14 +219,31 @@ class RealTable(Table):
                 self.off[a] = f"arm {a} has no seat here: ./edwin seat {a}" if serial[a] is None else \
                     f"arm {a} doesn't answer: taken where it was last seen, {last.get('when', 'never')}. ./edwin doctor says why"
         if self.s.pictures:
-            mine = [k for k in (1, *HANDS) if seats.serial_at("camera", k)]
-            there = C.Remote()
-            self.cams = there.start() if there.alive() else C.Cameras(mine, modes=eye.modes((1,) if 1 in mine else ())).start()
-            self._st.callback(self.cams.close)
-            state = self.cams.state()
-            self.dark = {k: f"camera {k}: {state.get(str(k), {'state': 'not there'})['state']}" for k in (1, *HANDS) if state.get(str(k), {}).get("state") != "on"}
+            self.dark = self._open_cameras(tuple(k for k in (1, *HANDS) if seats.serial_at("camera", k)))
             size = lambda a: self.cams.size(a) if hasattr(self.cams, "size") else (1280, 720)                # noqa: E731
             self.hand_glass = {a: camfind.glass(seats.serial_at("camera", a), size(a))[0] for a in HANDS if a not in self.dark}
+
+    def _open_cameras(self, mine: tuple) -> dict:
+        """The cameras of these seats: their own program if it's on (``./edwin cameras``), else opened here. Two on one slow USB link freeze each other: then
+        only one is on at a time. Returns {seat: why it gives nothing}, for the four."""
+        from edwin_real import camfind
+        from edwin_real import cameras as C
+
+        there, one, out = C.Remote(), False, {}
+        if on := bool(there.alive()):
+            self.cams = there.start()
+        else:
+            found = {f.seat: f for f in camfind.find() if f.seat in mine}
+            slow = {h: sorted(k for k, f in found.items() if f.slow and f.hub == h) for h in {f.hub for f in found.values()}}
+            if one := any(len(x) > 1 for x in slow.values()):
+                self.say(f"{'; '.join('Cameras ' + ' and '.join(map(str, x)) for x in slow.values() if len(x) > 1)}: together on one slow USB link, where they freeze each other. So only "
+                         "one is on at a time, about 2 s a picture. ./edwin doctor says which cable")
+                out = {k: f"camera {k}: not plugged in" for k in mine if k not in found}
+            self.cams = C.Cameras(mine, one=one, modes=eye.modes((1,) if 1 in mine else ())).start()
+        self._st.callback(self.cams.close)
+        now = self.cams.state()
+        state = {k: now.get(str(k), {"state": "not there"})["state"] for k in (1, *HANDS)}
+        return {k: f"camera {k}: {x}" for k, x in state.items() if x != "on" and not (x == "off" and (on or one))} | out        # one at a time: off but for its picture
 
     def _pretend(self):
         from edwin_real import others, pretend
@@ -445,7 +456,7 @@ class RealTable(Table):
         unseen = [p for p, v in self.seen.items() if v is None]
         if wrong or unseen:
             raise self._stop(f"{when} the cubes aren't all home: {in_words(wrong, unseen)}. Put each cube in its pocket, orange in arms 2 and 3's rows, blue in arms 4 and "
-                             "1's, and start again")
+                             "1's, or let the arms do it, ./edwin reset --go, and start again")
         self.at = dict(B.HOME)
         self.say(f"{when}: the 20 cubes are home and the cells are empty ({time.time() - t0:.0f} s to look)")
 
@@ -511,7 +522,17 @@ class RealTable(Table):
                     continue
                 out.seconds, out.lowest_mm = round(sum(f.seconds for _, f, _ in todo) + BESIDES * len(todo), 1), round(1000 * low, 1)
             return out
-        raise self._stop(f"no way for a cube to {pocket}: {why}", not self.s.some)
+        raise self._stop(f"no way for a cube to {pocket}: {why}{self._in_the_way(why) if self.s.some else ''}", not self.s.some)
+
+    def _in_the_way(self, why: str) -> str:
+        """An arm named there that isn't where it waits: folded, it hangs over the table, and it only has to go up."""
+        for a in HANDS:
+            if re.search(rf"\barm {a}\b", why.rsplit(" - ", 1)[-1]):
+                if a in self.off:
+                    return f". Arm {a} is in the way, where it was last seen: switch it on, then ./edwin --seat {a} --camera --go home"
+                if no := self._not_waiting(a):
+                    return f". Arm {a} is in the way: {no}"
+        return ""
 
     def play_out(self, p: Planned) -> Moved:
         """A planned move, for real."""
@@ -622,16 +643,18 @@ def play(a) -> int:
     """``./edwin play``: the games of ``fourarms``, on this table."""
     from dataclasses import fields
 
+    from edwin_real import free_llm
     from fourarms import play as games
     from fourarms.settings import Settings
 
-    kw = {f.name: getattr(a, f.name) for f in fields(Settings)}
+    kw = {f.name: getattr(a, f.name) for f in fields(Settings)} | {"models": free_llm.models_file(a.models)}
     if not a.pictures:
         kw["see"] = "words"
     s = Settings(**{**kw, "table": "edwin_real.table:RealTable", "arm1": "helped", "jobs": 1})
     out = a.out or os.path.join(home_folder(), "runs", time.strftime("%Y%m%d-%H%M%S-") + s.game)
     games.makers(s)                                              # a wrong name, a missing key or price, a folder that's taken: said before any arm is connected
     games.room(s, out, False)
+    free_llm.must_be_on(s)
     print("(pretend arms and cameras: nothing real. --go for the real ones)" if not a.go else "the real arms", flush=True)
     t = RealTable(s.game, s.plates, True, Setup(a.go, a.speed, a.pictures, not a.trust, os.path.join(out, "arms"), lambda x: print(x, flush=True), a.pretend_seed))
     try:

@@ -57,7 +57,8 @@ def test_it_says_what_is_missing(place, capsys):
     assert main.main(["llm", "stop"]) == 0 and "It isn't on." in capsys.readouterr().out
 
 
-def test_a_turn_says_that_it_is_not_on(place):
+@pytest.mark.parametrize("line", ["turn ask 4 --model qwen", "play connect5 --team qwen --go"])
+def test_a_turn_and_a_game_say_that_it_is_not_on(place, line):
     """Before any arm is connected."""
     path = free_llm.written()
     with open(path, encoding="utf-8") as f:
@@ -65,7 +66,7 @@ def test_a_turn_says_that_it_is_not_on(place):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     with pytest.raises(SystemExit, match="Qwen3-VL 4B isn't on. To start it: ./edwin llm"):
-        main.main(["turn", "ask", "4", "--model", "qwen"])
+        main.main(line.split())
 
 
 @linux

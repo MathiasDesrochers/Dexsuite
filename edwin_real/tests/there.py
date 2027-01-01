@@ -233,11 +233,12 @@ class Judge:
                 self.turn[s.arm] = held[0], (self.lab.true[s.arm].R @ M.frames(s.q * M.DEG)[0][5]).T
             self.went.append(SimpleNamespace(arm=s.arm, q=np.vstack([s.q, s.path[1]]) * M.DEG, grip=float(s.grip), hold=(held[1].copy(), self.turn[s.arm][1]) if held else None,
                                              cubes={c: p / 1000 for c, p in cubes.at.items() if not held or c != held[0]}, holds=held[0] if held else "",
-                                             others={n: (x.q * M.DEG, float(x.grip)) for n, x in self.lab.arms.items() if n != s.arm}))
+                                             others={n: (x.q * M.DEG, float(x.grip)) for n, x in self.lab.arms.items() if n != s.arm},
+                                             arm1=np.array(getattr(self.lab, "eyes", SimpleNamespace(arm1_q=eye.left())).arm1_q)))
 
-    def nearest(self) -> dict:
+    def nearest(self, since: int = 0) -> dict:
         """{"a cube" | "its own cube" | "an arm" | "arm 1": (mm, what it was)}: the nearest it ever came. Its own: the one it takes or has just put
-        down. Its closed fingertips come down onto that one, to feel that it sits."""
+        down. Its closed fingertips come down onto that one, to feel that it sits. ``since``: from that way on (``len(went)``)."""
         lab, out, pair, planners = self.lab, {}, others.Pair(True), {}
         where = lambda n: (lab.true[n].pos, lab.true[n].yaw) if n in lab.true else (P.nominal(n).pos, P.nominal(n).yaw)                          # noqa: E731
 
@@ -245,13 +246,13 @@ class Judge:
             if mm < out.get(what, (1e9,))[0]:
                 out[what] = round(float(mm), 2), words
 
-        for k, w in enumerate(self.went):
+        for k, w in enumerate(self.went[since:], since):
             own = {next((x.holds for x in way if x.arm == w.arm and x.holds), "") for way in (self.went[k:], self.went[k::-1])}
             go = np.abs(np.diff(w.q, axis=0)) @ others.LEVER
             far = np.r_[0.0, np.cumsum(go)]
             at = lambda step: np.array([[np.interp(x, far, w.q[:, j]) for j in range(6)] for x in np.r_[np.arange(0, far[-1], step), far[-1]]])      # noqa: E731
             arms = {n: others.Seen(q, g, ("marks", *where(n)), others.KEEP_MARKS, False, "") for n, (q, g) in w.others.items()}
-            arms[1] = others.Seen(getattr(lab, "eyes", SimpleNamespace(arm1_q=eye.left())).arm1_q, 1.0, ("as placed", *where(1)), others.KEEP_OFF, True, "")
+            arms[1] = others.Seen(w.arm1, 1.0, ("as placed", *where(1)), others.KEEP_OFF, True, "")
             o = others.Others(arms, where(w.arm), pair)
             for q in at(0.012):
                 for n, m in o.nearest(q, w.grip).items():

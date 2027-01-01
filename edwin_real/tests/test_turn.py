@@ -4,6 +4,7 @@ of them. What takes minutes is behind EDWIN_LONG=1."""
 import json
 import os
 import random
+import re
 import sys
 
 import numpy as np
@@ -127,6 +128,39 @@ def test_the_photo_with_one_arm_there(tmp_path, monkeypatch, capsys):
             lab.edwin("turn photo 2")
 
 
+@pytest.mark.parametrize("sockets, one", [(("2-1.1", "2-1.2", "2-3"), True), (("2-1.1", "2-2", "2-3"), False)])
+def test_two_cameras_on_one_slow_link_take_turns(tmp_path, monkeypatch, capsys, sockets, one):
+    """Together they freeze each other: one at a time then, and it's said. Each on its own socket of the PC: all on, as always."""
+    from edwin_real import camfind, table
+    from edwin_real import cameras as C
+
+    with Lab(tmp_path, monkeypatch, drawn=False) as lab:
+        lab.marked()
+        opened = []
+
+        class Cams:
+            def __init__(self, seats, one=False, modes=None):
+                opened.append((tuple(seats), one, modes))
+
+            def start(self):
+                return self
+
+            def close(self):
+                pass
+
+            def state(self):                                     # arm 1's camera has a seat and isn't plugged in
+                return {str(k): {"state": ("off" if one else "on") if k != 1 or one else "not plugged in"} for k in (1, 2, 3, 4)}
+
+        monkeypatch.setattr(C, "Cameras", Cams)
+        monkeypatch.setattr(camfind, "find", lambda: [camfind.Found("/dev/video0", "a RealSense", at, f"CAM{k}", 480, True) for k, at in zip((2, 4, 3), sockets)])
+        t = table.RealTable("connect5", setup=table.Setup(True, 3.0, True, True, str(tmp_path / "arms"), some=True))
+        try:
+            assert opened[0][:2] == ((1, 2, 3, 4), one) and t.dark == {1: "camera 1: not plugged in"}
+            assert ("Cameras 2 and 4: together on one slow USB link" in capsys.readouterr().out) == one
+        finally:
+            t.close()
+
+
 @draws
 def test_an_arm_without_its_marks_still_looks(tmp_path, monkeypatch):
     """And doesn't move: what to type is said."""
@@ -199,9 +233,9 @@ def test_the_llm_is_not_asked_about_a_table_nobody_can_read(tmp_path, monkeypatc
 
 # ---- T3: one whole turn, with one arm and one cube
 def whole_turn(tmp_path, monkeypatch, capsys, arm: int, others_are: str, seed: int = 5):
-    cube = {4: "blue1", 2: "orange1", 3: "orange6"}[arm]
-    at = {cube: f"{arm}-{1 + seed % 5}"}
-    with Lab(tmp_path, monkeypatch, at=at) as lab:
+    start = f"{arm}-{1 + seed % 5}"
+    cube = next(c for c, p in B.HOME.items() if p == start)
+    with Lab(tmp_path, monkeypatch, at={cube: start}) as lab:
         lab.marked()
         if others_are == "folded":
             gone(lab, monkeypatch, *(n for n in lab.arms if n != arm))
@@ -214,9 +248,9 @@ def whole_turn(tmp_path, monkeypatch, capsys, arm: int, others_are: str, seed: i
         place = B.cell(arm, **json.loads(one["calls"][0]["text"]))
         assert one["choice"] == place == one["moved"]["end"] and one["moved"]["arm"] == arm and one["outcome"] == "placed"
         assert one["after"]["agrees"] is True and "It agrees: " in said and f"is in {place}" in said                    # what the photo after shows
-        assert [x for x in rows(out, "table") if x["why"].startswith("reset")][0]["why"].startswith(f"reset: arm {arm} put {cube} from {place} to ")
-        end = lab.cubes.where()[cube]
-        assert end in B.WAITING and B.COLOUR[int(end[0])] == colour_of(cube) and "ALL HOME: 1 cube" in said
+        by, what, end = re.search(r"reset: arm (\d) put (\w+) from " + place + r" to (\S+)", "\n".join(x["why"] for x in rows(out, "table"))).groups()
+        assert what == cube and (int(by) == arm or others_are == "waiting")                                       # one that waits may have the shorter way
+        assert lab.cubes.where()[cube] == end and end in B.WAITING and B.COLOUR[int(end[0])] == colour_of(cube) and "ALL HOME: 1 cube" in said
         assert len(typist.asked) == 2 and f"arm {arm} MOVES" in typist.asked[0] and "the arms MOVE" in typist.asked[1]                  # once for the turn, once for the reset
         assert waits(lab, arm) and all(np.allclose(before[n], s.q, atol=0.3) for n, s in lab.arms.items() if n != arm)
         assert (tmp_path / "out" / "show-0000.html").exists() and not (tmp_path / "moving.json").exists()
@@ -230,9 +264,22 @@ def test_a_whole_turn_with_one_arm_and_one_cube(tmp_path, monkeypatch, capsys):
 
 @long
 @draws
-@pytest.mark.parametrize("arm, others_are", [(2, "folded"), (3, "folded"), (4, "waiting"), (2, "waiting"), (3, "waiting")])
-def test_a_whole_turn_of_each(tmp_path, monkeypatch, capsys, arm, others_are):
-    whole_turn(tmp_path, monkeypatch, capsys, arm, others_are, seed=arm + 5 * (others_are == "waiting"))
+@pytest.mark.parametrize("arm, others_are, seed", [(2, "folded", 2), (3, "folded", 8), (4, "waiting", 9), (2, "waiting", 7), (3, "waiting", 3)])
+def test_a_whole_turn_of_each(tmp_path, monkeypatch, capsys, arm, others_are, seed):
+    whole_turn(tmp_path, monkeypatch, capsys, arm, others_are, seed)
+
+
+@draws
+def test_a_folded_arm_in_the_way_is_named(tmp_path, monkeypatch, capsys):
+    """Folded and off, arm 4 hangs over the board's left side: arm 3 reaches 15 cells past it, arm 2 18. For the others it's said who has to go up."""
+    with Lab(tmp_path, monkeypatch, at={"orange9": "3-4"}) as lab:
+        lab.marked()
+        gone(lab, monkeypatch, 2, 4)
+        with Standin(seed=3) as server:
+            assert lab.edwin(f"turn 3 --model good --models {models(tmp_path, server.address)} --go --out {(tmp_path / 'out').as_posix()} --no-page") == 1
+        said = capsys.readouterr().out
+        assert "no way for a cube to A4" in said and "Arm 4 is in the way, where it was last seen: switch it on, then ./edwin --seat 4 --camera --go home" in said
+        assert not any(sent(lab).values())
 
 
 @draws

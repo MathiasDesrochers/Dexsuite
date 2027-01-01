@@ -75,6 +75,22 @@ def written() -> str:
     return path
 
 
+def models_file(name: str) -> str:
+    """The models file a command reads: the one that was named, else ``models.ini`` of this folder, else the home folder's."""
+    at_home = os.path.join(home_folder(), "models.ini")
+    return at_home if name == "models.ini" and not os.path.exists(name) and os.path.exists(at_home) else name
+
+
+def must_be_on(s):
+    """Somebody's turn is this computer's free LLM's, and it isn't on: said before any arm is connected. ``s``: ``fourarms.settings.Settings``."""
+    from fourarms import llm
+    from fourarms.players import free_player
+
+    for name in dict.fromkeys(s.members):
+        if free_player(name) is None and (m := llm.model(name, s.models)).address == address() and not answers():
+            raise SystemExit(f"NO: {m.called} isn't on. To start it: ./edwin llm")
+
+
 def start(say=print, port: int = PORT) -> int:
     path = written()
     use = f"To use it: --model {NAME} (its lines are in {path}). ./edwin llm stop ends it."
