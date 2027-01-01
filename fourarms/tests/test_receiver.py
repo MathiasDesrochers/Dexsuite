@@ -255,7 +255,7 @@ def test_the_game_waits_through_everything_that_isnt_an_answer(tmp_path, r):
         (me("/answer", good, ticket="no-such-ticket"), 401), (me("/next", {"seat": 2}, ticket=""), 401), (me("/join", {}, ticket="é\u0000".encode().decode("latin-1")), 401),
         (me("/answer", raw=b""), 400), (me("/answer", raw=b"{not json"), 400), (me("/answer", raw=b"[1, 2]"), 400), (me("/answer", raw=b"\xff\xfe\x00"), 400), (me("/answer", raw=b"[" * 200_000), 400),
         (me("/answer", {"turn": turn["turn"]}), 400), (me("/answer", {"text": good["text"]}), 400), (me("/answer", {**good, "text": 5}), 400), (me("/answer", {**good, "turn": [1]}), 400),
-        (me("/answer", {**good, "log": [1]}), 400), (me("/answer", {**good, "log": {"x": "y" * 30_000}}), 400), (me("/answer", raw=b'{"turn": "x", "text": "y", "pad": "' + b"z" * 5_000_000 + b'"}'), 413),
+        (me("/answer", raw=b'{"turn": "x", "text": "y", "pad": "' + b"z" * 5_000_000 + b'"}'), 413),
         (other("/answer", good), 403), (me("/answer", {**good, "turn": "1-3-1"}), 403), (me("/answer", {**good, "turn": "1-2-7"}), 409), (me("/answer", {**good, "turn": "7-2-1"}), 409), (me("/answer", {**good, "turn": "x" * 9999}), 409),
         (me("/next", {"seat": 3}), 403), (me("/next", {"seat": "2"}), 403), (me("/next", {"seat": [2]}), 403), (me("/next", {}), 403), (me("/join", {"seats": [5]}), 400), (me("/join", {"seats": "all"}), 400),
         (me("/join", {"see": "x"}), 400), (me("/moves", {}), 404), (me("/state"), 404), (me("/games/0000.jsonl"), 404)]
@@ -307,15 +307,19 @@ def test_an_llms_answer_that_nobody_can_read_ends_no_run_either(tmp_path):
 
 
 def test_what_it_sends_for_the_log_is_kept_and_hurts_nothing(tmp_path, r):
-    t, got, _ = go(r, tmp_path, tries=2)
+    t, got, _ = go(r, tmp_path, tries=5)
     me = Caller(r)
     me("/join", {"name": "<b>mine</b>\n\n\ud800 " + "x" * 90})
     me("/answer", {"turn": me.turn(2)["turn"], "text": '\ud800\u0000 {"row": 1, "column": 1}', "log": {"model": "m-7", "tokens_in": 812, "tokens_out": 40, "note": "\udfff", "f": [1.5]}})
     me("/answer", raw=json.dumps({"turn": me.turn(4)["turn"], "text": '{"row": 2, "column": 2}', "log": {"tokens_in": -5, "tokens_out": True}}).replace("-5", "1e999").encode())
+    for seat, log in ((3, [1]), (1, {"x": "y" * 30_000}), (2, {"x": json.loads("[" * 900 + "]" * 900)})):        # the answer counts all the same
+        code, back = me("/answer", {"turn": me.turn(seat)["turn"], "text": '{"row": 3, "column": 4}', "log": log})
+        assert code == 200 and back["taken"] and ("log" in back) == (seat != 2)
     (o,) = ended(t, got)
-    a, b = turns(tmp_path)
+    a, b, c, d, _ = turns(tmp_path)
+    assert set(c["calls"][0]["says"]) == set(d["calls"][0]["says"]) == {"dropped"} and c["choice"] == "B3"
     assert a["calls"][0]["says"] == {"model": "m-7", "tokens_in": 812, "tokens_out": 40, "note": "?", "f": [1.5]} and a["calls"][0]["from"] == "outside" and a["choice"] == "A1"
-    assert b["calls"][0]["says"] == {"tokens_in": None, "tokens_out": True} and (o["tokens_in"], o["tokens_out"], o["calls"]) == (812, 40, 2)
+    assert b["calls"][0]["says"] == {"tokens_in": None, "tokens_out": True} and (o["tokens_in"], o["tokens_out"], o["calls"]) == (812, 40, 5)
     for line in open(games(str(tmp_path))[0], encoding="utf-8"):
         json.loads(line, parse_constant=lambda x: pytest.fail(f"{x} in the log"))
     seat = next(x for x in read(games(str(tmp_path))[0]) if x["kind"] == "seat")

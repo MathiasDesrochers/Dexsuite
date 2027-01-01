@@ -120,13 +120,13 @@ def a_name(v) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w .,:+/()-]", "", clean(v) if isinstance(v, str) else "")).strip()[:40] or "a player from outside"
 
 
-def said_about(v) -> dict | None:
-    """What a player sends for the log, as something that any program can read later. None: it can't be kept."""
-    try:
-        flat = clean(json.dumps(v, ensure_ascii=False))
-        return json.loads(flat, parse_constant=lambda _: None) if isinstance(v, dict) and len(flat) <= ABOUT else None
-    except (ValueError, RecursionError):
-        return None
+def said_about(v) -> dict:
+    """What a player sends for the log, as something that any program can read later. An answer never fails for it."""
+    with contextlib.suppress(ValueError, RecursionError):
+        flat = clean(json.dumps(v or {}, ensure_ascii=False))
+        if isinstance(v or {}, dict) and len(flat) <= ABOUT:
+            return json.loads(flat, parse_constant=lambda _: None)
+    return {"dropped": f"it sent something for the log that isn't an object of at most {ABOUT:,} letters"}
 
 
 # ---------------------------------------------------------------------- the receiver
@@ -319,11 +319,9 @@ class Receiver:
         from fourarms.play import understood
 
         no = lambda code, why, again: (code, {"taken": False, "why": why, "again": again})
-        number, text, about = body.get("turn"), body.get("text"), said_about(body.get("log") or {})
+        number, text, about = body.get("turn"), body.get("text"), said_about(body.get("log"))
         if not isinstance(number, str) or not isinstance(text, str):
             return no(400, 'an answer has "turn", the turn\'s number as it came, and "text", all that the LLM said', True)
-        if about is None:
-            return no(400, f'"log" is an object, of at most {ABOUT:,} letters', True)
         with self.cond:
             seat = int(m[1]) if (m := re.fullmatch(r"\d{1,8}-([1-4])-[a-z\d-]{1,20}", number)) else None
             c = self.chairs.get(seat)
@@ -339,7 +337,7 @@ class Receiver:
             why = understood(q.s, q.turn, reply.text, reply.cut)[1] if q.checked else None                 # the runner is about to read it in the same way
             q.reply = reply
             self.cond.notify_all()
-        return (200, {"taken": True}) if why is None else no(200, why, q.again)
+        return (200, {"taken": True} | ({"log": about["dropped"]} if "dropped" in about else {})) if why is None else no(200, why, q.again)
 
 
 # ---------------------------------------------------------------------- HTTP
