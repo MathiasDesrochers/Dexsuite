@@ -1,3 +1,4 @@
+import gc
 from contextlib import contextmanager
 
 import pytest
@@ -5,6 +6,15 @@ import pytest
 from edwin_real import body, guards
 from edwin_real.driver import Arm
 from edwin_real.standin import StandIn
+
+
+@pytest.fixture(autouse=True)
+def tidy():
+    """Python tidies up between two tests, not in the middle of a move: that takes 50 ms once many have run, half a second for a pretend arm that
+    lives ten times faster than a real one."""
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture(scope="session")
