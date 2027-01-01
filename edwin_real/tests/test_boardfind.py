@@ -75,6 +75,24 @@ def test_found_where_the_camera_was(drawn, seed, n):
 
 
 @draws
+def test_a_shadow_is_no_arm(drawn):
+    """The arms that wait over the board can throw a hard shadow on it, under one strong lamp: half as bright, and everything is still there. Something nearly
+    black in front of the same spot hides it, and then it says so."""
+    rng = np.random.default_rng(4)
+    img = drawn.photo(1, C.standing({1: (eye.plan(), 1.0)}), cubes(some_board(rng, 6)), HD)
+    T, (v, u) = drawn.camera(1), np.mgrid[:1080, :1920]
+    there = np.abs(v - 520 - 0.12 * (u - 960)) < 190
+    shot = lambda what: C.rough(np.where(there[..., None], what, img).astype(np.uint8), rng)                    # noqa: E731
+    f = eye.Placing().find(shot(img * 0.45))
+    mm, deg = off(f.T, T)
+    assert mm <= 1000 * f.within[0] and deg <= f.within[1] and f.met > 0.7
+    w = eye.Watch(eye.Kept(f, eye.plan(), 0.0, ""), None)
+    assert w.check(shot(img * 0.45)) < 1 and w.check(shot(img)) < 1               # and it isn't taken for a board that moved
+    with pytest.raises(eye.Refused, match="stands in front of it"):
+        w.check(shot(rng.integers(5, 70, (27, 48, 3)).repeat(40, 0).repeat(40, 1)))
+
+
+@draws
 def test_by_the_arms_own_looks(drawn):
     for a in (2, 3, 4):
         rng = np.random.default_rng(a)

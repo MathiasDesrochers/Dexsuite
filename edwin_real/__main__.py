@@ -130,9 +130,9 @@ def parser():
     c.add_argument("--quick", action="store_true", help="with --stop-after: the emergency stop instead of the normal one")
     c = cmd("joints", "go to a joint pose, straight there: six angles in degrees, x for a joint that stays as it is")
     c.add_argument("angles", nargs=6, type=lambda x: None if x == "x" else float(x), metavar="DEG")
-    c = cmd("home", "go where the arm waits during a game, its fingers open: over the board, where its camera sees all of it. Once the arms have their marks")
+    c = cmd("home", "go where the arm waits, its fingers open: over the board, where its camera sees all of it")
     c.add_argument("--kinova", action="store_true", help="Kinova's own Home instead. Only for an arm alone")
-    cmd("aside", "go behind its base, its fingers closed: out of the way while arms touch their marks. Its base must be clamped: the weight hangs behind it")
+    cmd("aside", "go behind its base, its fingers closed: room over the table for somebody's hands. Its base must be clamped: the weight hangs behind it")
     cmd("retract", "fold up: Kinova's Retract. The pose to switch it off from: it has no brakes")
     cmd("holder", "the hand level, the side its camera goes on facing up, where the other arms are farthest: to put the "
                   "camera's holder on or take it off")
@@ -148,8 +148,8 @@ def parser():
     c.add_argument("--height", type=float, default=120.0, help="mm between the fingertips and the table (default 120)")
     c = cmd("mark", "the closed fingertips are on this point of the sheet: read where that is. The first one starts again; the last one gives the place")
     c.add_argument("number", type=int, choices=tuple(sheet.POINTS))
-    cmd("touch", "this arm's four points without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives its place. "
-                 "On the bare sheet, before the grid lies on it")
+    cmd("touch", "this arm's four points without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives its place, and "
+                 "goes back to where it waits. On the bare sheet, before the grid lies on it, the other arms where they wait (home)")
     c = cmd("hover", "the closed fingertips over a point of the sheet or a pocket: is the place right?")
     c.add_argument("over", help="1 to 8, or a pocket: C3, 4-1")
     c.add_argument("--height", type=float, default=60.0, help="mm between the fingertips and the table (default 60)")
@@ -297,14 +297,15 @@ def do_mark(arm, a):
 
 
 def do_touch(arm, a) -> int:
+    """From where it waits to its four points, and back there. The two others may wait where they wait."""
     from edwin_real import touch
 
     arm._need_go("touching the marks")
     with touch.Keyboard() as keys:
-        move.go_aside(arm, a.arm, a.speed)
+        move.to_wait_shut(arm, a.arm, a.speed)
         t = touch.Touch(arm, pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000), speed=a.speed)
         p = touch.drive(t, keys, a.place or pl.default_path())
-        move.go_aside(arm, a.arm, a.speed)
+        move.go_home(arm, a.arm, a.speed)
     return 0 if p else 1
 
 
@@ -379,6 +380,12 @@ def cameras(a) -> int:
         finally:
             srv.server_close()
     return 0
+
+
+def closed(arm):
+    """The fingers closed, for what the fingertips point at. Without --go it's only said."""
+    if arm.go:
+        move.shut(arm)
 
 
 def shooter(a):
@@ -495,6 +502,7 @@ def run(a) -> int:
             print("cleared")
             print(arm.read())
         elif w == "over":
+            closed(arm)
             hand_over(arm, the_place(a, False), (0.0, 0.0), a.height / 1000, a.speed, "over the sheet's middle")
         elif w == "zone":
             if a.state == "on":
@@ -516,6 +524,7 @@ def run(a) -> int:
             at = sheet.POINTS.get(int(a.over)) if a.over.isdigit() else POCKETS.get(a.over)
             if at is None:
                 raise Refused(f"no point and no pocket called {a.over}")
+            closed(arm)
             hand_over(arm, the_place(a, True), np.array(at) / 1000, a.height / 1000, a.speed, f"over {a.over}", LEANS, grid=True)
         elif w == "cube":
             return do_cube(arm, a)

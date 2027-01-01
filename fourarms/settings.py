@@ -40,7 +40,7 @@ class Settings:
     jobs: int = _s(1, "games played at the same time (text and pictures)")
     wait: float = _s(180.0, "seconds: how long one call may take")
     patience: int = _s(5, "how many times a call is tried when the server is busy or doesn't answer. Then the game is stopped, not lost")
-    keep: str = _s("sent", "which pictures are kept. sent: what the LLM got. all: the camera's own too. none: only a mark of each, for very many games")
+    keep: str = _s("sent", "which pictures are kept. sent: what the LLM got, and a real camera's own photo. all: a drawn one's too. none: only a mark of each, for very many games")
     models: str = _s("models.ini", "the file that says what each model is")
     prompts: str = _s("", "a folder with your own connect5.txt and meeting.txt")
 

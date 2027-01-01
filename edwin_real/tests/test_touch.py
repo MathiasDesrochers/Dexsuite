@@ -46,10 +46,10 @@ def tilted(s, true, slope, q):
     return s.q if will[2] < min(was[2], -slope * (will @ [*true.R[:2, 0], 0.0] + 0.18)) else q
 
 
-def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight):
+def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight, start="look"):
     n = P.nominal(seat)
     true = P.Place(seat, n.pos + [0.018, -0.012, up], n.yaw + 3 * DEG)            # its base isn't quite where somebody said
-    with StandIn(q=plan.pose("aside", seat), rate=10) as s:
+    with StandIn(q=plan.pose(start, seat), rate=10) as s:
         s.grip, s._grip_to, s.table = 1.0, 1.0, -true.pos[2]
         s.sag = sag(s)
         if slope:                                                                 # the table goes down away from the arm, m a m
@@ -62,9 +62,9 @@ def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight):
     return p, true, who, said
 
 
-@pytest.mark.parametrize("seat", (2, 3, 4))
-def test_four_marks(seat, tmp_path):
-    p, true, who, said = session(seat, tmp_path)
+@pytest.mark.parametrize("seat, start", [(2, "look"), (3, "look"), (4, "look"), (4, "aside")])
+def test_four_marks(seat, start, tmp_path):
+    p, true, who, said = session(seat, tmp_path, start=start)
     assert np.linalg.norm(p.pos - true.pos) < 0.0015 and abs(p.yaw - true.yaw) < 0.4 * DEG and p.check < 0.002
     assert P.Place.load(str(tmp_path / "place.json")).measured
     came = list(who.first.values())
@@ -104,7 +104,7 @@ def test_a_mark_touched_beside(tmp_path):
 
 def test_no_paper_there(tmp_path, monkeypatch):
     monkeypatch.setattr(touch, "DEEPEST", 0.010)
-    with StandIn(q=plan.pose("aside", 4), rate=10) as s:
+    with StandIn(q=plan.pose("look", 4), rate=10) as s:
         s.grip = s._grip_to = 1.0
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
             t, said = touch.Touch(arm, P.nominal(4), speed=4.0), []
@@ -229,12 +229,13 @@ def test_the_command_in_a_terminal(terminal, tmp_path):
     off, turn = 1000 * np.linalg.norm(p.pos - HERE.pos), abs(p.yaw - HERE.yaw) / DEG
     print(f"the place is {off:.2f} mm and {turn:.2f} deg off, the fourth mark was {1000 * p.check:.1f} mm off")
     assert p.measured and off < 1.5 and turn < 0.4
-    assert "Kept in" in t.screen and t.screen.count("out of the way, behind its base") >= 2 and t.shows_keys()
-    assert np.allclose(np.load(tmp_path / "standin.npz")["q"], plan.pose("aside", 4), atol=0.5 * DEG)
+    assert "Kept in" in t.screen and t.screen.count("to where it waits") >= 2 and t.shows_keys()
+    with np.load(tmp_path / "standin.npz") as z:
+        assert np.allclose(z["q"], plan.pose("look", 4), atol=0.5 * DEG) and z["grip"] < 0.05          # where it waits, its fingers open
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a Linux terminal")
-@pytest.mark.parametrize("key, code, says", [("q", 1, "out of the way, behind its base"), ("\x1b[A\x03", 130, "stopped by Ctrl+C")])
+@pytest.mark.parametrize("key, code, says", [("q", 1, "to where it waits"), ("\x1b[A\x03", 130, "stopped by Ctrl+C")])
 def test_stopping_it_before_the_end(terminal, tmp_path, key, code, says):
     os.write(terminal.fd, key.encode())
     assert terminal.p.wait(60) == code
