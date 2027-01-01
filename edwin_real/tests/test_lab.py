@@ -76,6 +76,31 @@ def test_play_says_what_is_missing(tmp_path, monkeypatch):
 
 @long
 @draws
+def test_the_whole_list_in_its_order(tmp_path, monkeypatch, capsys):
+    """README's list from the first line to the first game: three arms folded, no marks, no cable seen, arm 1's camera not placed."""
+    with Lab(tmp_path, monkeypatch, at={"blue1": "B3"}) as lab:
+        arms = (4, 2, 3)
+        for n in arms:
+            assert lab.edwin(f"--seat {n} --camera --go grip close") == 0 and lab.edwin(f"--seat {n} --camera --go --speed 3 home") == 0
+        for n in arms:
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 touch") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 hover B3") == 0
+            assert lab.edwin(f"--seat {n} --camera --go pose") == 0 and lab.edwin(f"--seat {n} pose --cable-ok") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 home") == 0                                      # before the next one comes
+        for n in arms:
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 cube --empty") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 cube --times 1") == 0 and lab.cubes.where() == {"blue1": "B3"}
+        lab.cubes.at = {c: np.array([*B.POCKETS[p], B.CUBE / 2]) for c, p in B.HOME.items()}                 # the grid on, its 20 cubes in
+        lab.stand_up()
+        assert lab.edwin("arm1 --once") == 0
+        assert lab.edwin(f"play connect5 --team colours --go --out {(tmp_path / 'out').as_posix()}") == 0
+        assert lab.cubes.where() == B.HOME and "NO:" not in capsys.readouterr().out
+        for n in arms:
+            assert lab.edwin(f"--seat {n} --camera --go retract") == 0
+
+
+@long
+@draws
 @pytest.mark.parametrize("game, team, games", [("connect5", "colours", 2), ("meeting", "follower", 2)])
 def test_whole_games_as_typed(tmp_path, monkeypatch, capsys, game, team, games):
     """Arm 1 placed, then the games by the line he types, with --go: played by the rules, everything put back, the next one starts by itself."""

@@ -398,6 +398,9 @@ def play(a) -> int:
     t = RealTable(s.game, s.plates, True, Setup(a.go, a.speed, a.pictures, not a.trust, os.path.join(out, "arms"), lambda x: print(x, flush=True), a.pretend_seed))
     try:
         done = games.run(s, out, t, say=lambda x: print(x, flush=True))
+    except TableStopped as e:                                    # while the cubes were put back: the game before it ended by its rules, and is kept
+        print(f"The run stopped while the cubes were put back: {e.reason}\nThe games before that count. They are in {out}", flush=True)
+        return 1
     finally:
         t.close()
     print(f"{len(done)} of {s.games} games. They are in {out}")

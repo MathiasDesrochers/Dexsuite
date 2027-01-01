@@ -17,13 +17,14 @@ sheet: all three go to where they wait before one of them touches it. Then arm 4
 cd ~/edwin-coord
 ./edwin update edwin/real-grid                        # the code of that branch, then doctor. Without a name: the usual branch
 ./edwin doctor                                        # what's plugged in, which one is which, is it well. Reads, never moves
-./edwin --seat 4 --camera --go grip close             # closed fingers first. The same for 2 and 3
-./edwin --seat 4 --camera --go home                   # from folded to where it waits, behind its base. The same for 2 and 3
+./edwin --seat 4 --camera --go --speed 3 grip close   # closed fingers first. The same for 2 and 3
+./edwin --seat 4 --camera --go --speed 3 home         # from folded to where it waits, behind its base. The same for 2 and 3
 
 ./edwin --seat 4 --camera --go --speed 3 touch        # the bare sheet, no grid yet: it goes over its four points, the arrow keys do the rest
-./edwin --seat 4 --camera --go hover B3               # is the place right? The fingertips 6 cm over B3
-./edwin --seat 4 --camera --go pose                   # to where its camera sees the board, slowly: look at the camera's cable
+./edwin --seat 4 --camera --go --speed 3 hover B3     # is the place right? The fingertips 6 cm over B3
+./edwin --seat 4 --camera --go --speed 3 pose         # to where its camera sees the board: look at the camera's cable
 ./edwin --seat 4 pose --cable-ok                      # ... and it was fine: noted
+./edwin --seat 4 --camera --go --speed 3 home         # out of the way, before the next arm does these five
 
 ./edwin --seat 4 --camera --go --speed 3 cube --empty # the small test piece in its outline on the sheet: there and back without a cube
 ./edwin --seat 4 --camera --go --speed 3 cube --times 5      # a cube in B3: five times there and back, a picture after each drop
@@ -32,7 +33,7 @@ cd ~/edwin-coord
 ./edwin play connect5 --team colours --go             # 20 cubes home: a game. The same line without --go: on pretend arms
 ./edwin play meeting --team follower --games 2 --go   # four signs in the corners, nine lids in
 
-./edwin --seat 4 --camera --go retract                # folded: before its power goes off, it has no brakes
+./edwin --seat 4 --camera --go --speed 3 retract      # folded: before its power goes off, it has no brakes
 ```
 Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `light`, `pages`, `read`, `stop` (from
 another terminal), `clear`, `holder`, `joint 6 5`, `joints x 20 90 x x x`, `mark`, `over` and `zone` (for the Xbox pad). `./edwin old <command>` is the same
