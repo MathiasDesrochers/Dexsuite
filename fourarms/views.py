@@ -14,7 +14,7 @@ import numpy as np
 from fourarms.board import CELLS, CUBE, CUBES, GRID_HIGH, N, PITCH, PLATES, POCKET_MOUTH, SEATS, WAITING, WAITING_ROW, cell, colour, own, turned
 from fourarms.tables import Camera, Picture
 
-COVER = (128, 128, 128)
+COVER = (66, 66, 70)                  # darker than an empty pocket, so that a covered one can't pass for it
 HIGH = CUBE + 3.0                       # a cover is a little higher than a cube, and wider: a real one may stand on a pocket's edge
 WIDE = POCKET_MOUTH / 2 + 1.0
 LABEL_AT = 2.5 * PITCH + 5.0            # between the board and the waiting rows

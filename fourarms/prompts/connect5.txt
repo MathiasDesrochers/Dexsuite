@@ -29,13 +29,13 @@ Cells are named from your own side of the table: row 1 is the row nearest to you
 Cells have the same names for everybody. A letter is a line of five cells, from A to E. A number is a line of five cells across it, from 1 to 5. A3 is where line A and line 3 cross.
 
 [view whole picture]
-On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You see the whole board. The long grey boxes around it cover cubes that aren't on the board yet.
+On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You see the whole board. The long dark boxes around it cover cubes that aren't on the board yet.
 
 [view nearest picture]
-On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You only see the ten cells nearest to you. Each of the other cells is under a grey box: a cube may or may not be there. The long grey boxes around the board cover cubes that aren't on it yet.
+On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You only see the ten cells nearest to you. Each of the other cells is under a dark box: a cube may or may not be there. The long dark boxes around the board cover cubes that aren't on it yet.
 
 [view random picture]
-On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You only see 12 of the 25 cells, the same 12 for the whole game. Each of the other cells is under a grey box: a cube may or may not be there. The long grey boxes around the board cover cubes that aren't on it yet.
+On each of your turns you get a new picture from your own arm's camera. What is near you is at the bottom. You only see 12 of the 25 cells, the same 12 for the whole game. Each of the other cells is under a dark box: a cube may or may not be there. The long dark boxes around the board cover cubes that aren't on it yet.
 
 [view whole words]
 On each of your turns you are told what is on the board now. You see the whole board.
