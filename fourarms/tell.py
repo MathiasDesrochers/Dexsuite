@@ -74,6 +74,8 @@ class Turn:
     past: list = field(default_factory=list)         # [(its answer or None, what came of it)]
     naming: str = "own"
     rng: random.Random = field(default_factory=random.Random)
+    raw: np.ndarray | None = None          # the camera's own picture, for the log alone (keep=all)
+    png: bytes | None = None               # the picture as it was sent
 
 
 def plate_name(s: Settings, seat: int, plate: str) -> str:

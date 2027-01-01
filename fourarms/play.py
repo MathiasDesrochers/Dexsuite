@@ -16,6 +16,7 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 from fourarms import __version__, tell, views
 from fourarms.board import CELLS, LETTER, PLATES, SEATS
@@ -75,6 +76,8 @@ class Game:
         self.who = s.seats(index)
         self.players = {k: make(name, k, random.Random(f"{s.seed}/{index}/{k}/player")) for k, name in self.who.items()}
         self.models = {k: getattr(p, "called", self.who[k]) for k, p in self.players.items()}
+        # a model without eyes gets the same view in words, also when the others get pictures
+        self.told = {k: replace(s, see="words") if s.see == "picture" and getattr(p, "sees", "") == "words" else s for k, p in self.players.items()}
         self.game = GAMES[s.game](s.tries, s.invalid == "turn") if s.game == "connect5" else GAMES[s.game](s.rounds)
         self.past: dict[int, list] = {k: [] for k in SEATS}
         self.n = 0
@@ -95,12 +98,12 @@ class Game:
             p = self.players[k]
             about = p.about() if hasattr(p, "about") else {"name": self.who[k], "revision": __version__, "runtime": "a free player of this package", "limits": "none",
                                                            "price": "free"}
-            self.log.write("seat", seat=k, actor=LETTER[k], model=self.models[k], **{"revision": NOT_KNOWN, **about}, tools="none",
-                           prompt=tell.fingerprint(s), system=tell.system(s, k, self.models))
+            self.log.write("seat", seat=k, actor=LETTER[k], model=self.models[k], **{"revision": NOT_KNOWN, **about}, tools="none", see=self.told[k].see,
+                           prompt=tell.fingerprint(s), system=tell.system(self.told[k], k, self.models))
 
     # -------------------------------------------------------------- one seat's choice
     def look(self, seat: int) -> tell.Turn:
-        s, picture = self.s, None
+        s, picture = self.told[seat], None
         if s.see == "picture" and s.view != "blind":
             self.live(game=self.log.name, seats=[seat], doing="looks")
             picture = self.table.picture(seat)
@@ -170,7 +173,7 @@ class Game:
             t = self.look(seat)
             self.before = self.table.where()
             self.live(game=self.log.name, seats=[seat], doing="thinks")
-            choice, calls = ask(self.s, self.players[seat], t)
+            choice, calls = ask(self.told[seat], self.players[seat], t)
             out = g.play(seat, choice)
             more, bad = {}, None
             if out == PLACED:
@@ -197,7 +200,7 @@ class Game:
             self.before = self.table.where()
             self.live(game=self.log.name, seats=list(SEATS), doing="thinks")
             with ThreadPoolExecutor(4) as pool:                      # all four at the same time
-                asked = {k: pool.submit(ask, self.s, self.players[k], turns[k]) for k in SEATS}
+                asked = {k: pool.submit(ask, self.told[k], self.players[k], turns[k]) for k in SEATS}
                 got = {k: f.result() for k, f in asked.items()}
             moves = {k: (a, b) for k, a, b in g.play({k: c for k, (c, _) in got.items()})}
             bad = None
@@ -231,8 +234,10 @@ def makers(s: Settings, dry: bool = False):
         else:
             model = llm.model(name, s.models)
             known[name] = lambda seat, rng, model=model: llm.LLMPlayer(seat, rng, model, s, money, dry)
-            if not model.is_free and s.budget <= 0 and not dry:
-                raise SystemExit(f"{name} has a price: say how much this run may spend, budget=<dollars>")
+            if not dry:
+                model.secret()                               # a missing key is said now, not after the first game
+                if not model.is_free and s.budget <= 0:
+                    raise SystemExit(f"{name} has a price: say how much this run may spend, --budget <dollars>")
     return (lambda name, seat, rng: known[name](seat, rng)), money
 
 
