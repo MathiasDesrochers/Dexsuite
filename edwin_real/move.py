@@ -55,12 +55,25 @@ def go_home(link, arm: int, speed: float = 1.0):
 
 
 def go_aside(link, arm: int, speed: float = 1.0):
-    """Behind its base, its fingers closed: out of the way while arms touch their marks."""
+    """Behind its base, its fingers closed: room over the table for somebody's hands."""
     from edwin_real import way
 
+    shut(link)
+    way.go(link, plan.pose("aside", arm), speed, "out of the way, behind its base")
+
+
+def to_wait_shut(link, arm: int, speed: float = 1.0):
+    """To where it waits, its fingers closed: from there it touches its marks, while the others wait too."""
+    from edwin_real import way
+
+    shut(link)
+    way.go(link, table_home(arm), speed, "to where it waits")
+
+
+def shut(link):
+    """Its fingers closed, if they aren't."""
     if link.read().grip < CLOSED:
         empty(link)
-    way.go(link, plan.pose("aside", arm), speed, "out of the way, behind its base")
 
 
 def empty(link):
