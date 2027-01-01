@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from fourarms import arm as A
-from fourarms.board import BASE_UP, BASES, CUBE, GRID, GRID_HIGH, HOME, POCKETS, SEATS
+from fourarms.board import BASE_UP, BASES, CELLS, CUBE, GRID, GRID_HIGH, HOME, POCKETS, SEATS
 
 DEG = math.pi / 180.0
 SIDE = CUBE / 1000.0
@@ -897,12 +897,14 @@ class Mover:
         return self.planners[arm]
 
     def choices(self, seat: int, pocket: str, where: dict) -> list:
-        """[(cube, arm)] for a seat's next cube, the likeliest first: from its own row, else from the fullest one an arm of it reaches."""
+        """[(cube, arm)] for a seat's next cube, the likeliest first: from its own row, else from the fullest one an arm of it reaches, else by any
+        arm that can (once in 2,000 moves of random games: its row is empty and so are those beside it)."""
         rows = {s: [c for c, p in where.items() if p.startswith(f"{s}-")] for s in SEATS}
         out = []
-        for s in sorted(SEATS, key=lambda s: (s != seat, -len(rows[s]), SEATS.index(s))):
-            out += sorted(((c, a) for c in rows[s] for a in self.hands(seat) if known(a, where[c], pocket)),
-                          key=lambda x: (far(x[1], where[x[0]]) + far(x[1], pocket), x[0]))
+        for hands in (self.hands(seat), [a for a in self.arms if a not in self.hands(seat)]):
+            for s in sorted(SEATS, key=lambda s: (s != seat, -len(rows[s]), SEATS.index(s))):
+                out += sorted(((c, a) for c in rows[s] for a in hands if known(a, where[c], pocket)),
+                              key=lambda x: (far(x[1], where[x[0]]) + far(x[1], pocket), x[0]))
         return out
 
     def hands(self, seat: int) -> tuple:
@@ -935,7 +937,5 @@ def far(arm: int, pocket: str) -> float:
 
 
 def known(arm: int, start: str, end: str) -> bool:
-    """Is there a way for this arm between these two pockets, even with a cube in every other one? (``poses.json``: worked out once, for the bases
-    30, 45 and 60 mm over the table.) True for everything as long as nobody worked it out."""
-    ways = POSES.get("ways", {}).get(str(arm))
-    return ways is None or end in ways.get(start, "").split()
+    """Does this arm go between these two pockets, whatever stands in the others? ``poses.json``'s ``reach``: worked out once, all of them."""
+    return all(p in CELLS or p in POSES["reach"][str(arm)].split() for p in (start, end))
