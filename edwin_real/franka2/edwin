@@ -11,7 +11,7 @@ set -u
 E=$HOME/edwin-coord
 V=venv
 [ "${1:-}" = old ] && { V=venv-old; shift; }
-quiet=(nice -n 19 ionice -c3 env -u PYTHONPATH PYTHONNOUSERSITE=1 PYTHONPATH="$E/repo" EDWIN_REAL_HOME="$E/home")
+quiet=(nice -n 19 ionice -c3 env -u PYTHONPATH PYTHONNOUSERSITE=1 PYTHONPATH="$E/repo" EDWIN_REAL_HOME="$E/home" MUJOCO_GL="${MUJOCO_GL:-egl}")
 [ -f "$E/repo/fourarms/board.py" ] || git -C "$E/repo" sparse-checkout add fourarms      # an older update didn't know this folder
 case "${1:-}" in
     update) shift; exec "${quiet[@]}" bash "$E/repo/edwin_real/franka2/update.sh" "$@" ;;

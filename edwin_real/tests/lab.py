@@ -204,5 +204,5 @@ def can_draw() -> bool:
         seen = d.photo(4, standing(), {}, (64, 36)).std() > 5
         d.close()
         return seen
-    except Exception:
+    except (Exception, SystemExit):
         return False
