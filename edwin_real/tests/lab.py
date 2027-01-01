@@ -175,7 +175,7 @@ class Lab:
         self.eyes.arm1_q = eye.plan() + np.array(off) * DEG
 
     def marked(self):
-        """As after everybody's marks: the places kept, to a millimetre, and the arms where they wait, their fingers closed, their cables seen."""
+        """As after everybody's marks: the places kept, to a millimetre, and the arms where they wait, their fingers open, their cables seen."""
         from edwin_real import look
 
         rng = np.random.default_rng(1)
@@ -184,7 +184,7 @@ class Lab:
                 str(self.home / f"place_{n}.json"))
             s = self.arms[n]
             s.q = move.table_home(n) / DEG
-            s.grip = s._grip_to = 1.0
+            s.grip = s._grip_to = 0.0
             look.note_cable(s.serial, "free")
 
     def edwin(self, line: str) -> int:

@@ -66,12 +66,12 @@ class Painter:
         import mujoco
 
         self.mj = mujoco
-        self.m = scene.build(game, signs).compile()
+        self.m = scene.build(game, signs, helped=helped).compile()
         self.d = mujoco.MjData(self.m)
         self.helped = helped
         self.cube = {c: int(self.m.body_mocapid[self.m.body(c).id]) for c in B.CUBES}
         self.joints = {s: [int(self.m.joint(f"{s} {n}").qposadr[0]) for n in A.JOINTS + A.FINGERS] for s in B.SEATS}
-        self.pose = {s: {"wait": (scene.poses("still" if helped and s == 1 else "wait")[s], A.GRIP_CLOSED), "look": (scene.poses("look")[s], A.GRIP_OPEN)} for s in B.SEATS}
+        self.pose = {s: scene.waits(s, helped) for s in B.SEATS}
         self.K = lens()
         self.options = mujoco.MjvOption()
         self.options.geomgroup[:] = [k in SHOWN for k in range(len(self.options.geomgroup))]
@@ -79,8 +79,9 @@ class Painter:
         self.renderer = renderer(self.m)
 
     def stand(self, looking: int | None) -> None:
+        """Every arm where it waits. Arm 1, if it only looks, is drawn where the others look from when it's its picture."""
         for s in B.SEATS:
-            q, g = self.pose[s]["look" if s == looking else "wait"]
+            q, g = scene.waits(s) if s == looking else self.pose[s]
             self.d.qpos[self.joints[s]] = [*q, *A.finger_angles(g)]
 
     def put(self, where: dict[str, str]) -> None:

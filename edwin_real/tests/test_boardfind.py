@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import can_draw  # noqa: E402
 
 from edwin_real import boardfind as F  # noqa: E402
-from edwin_real import eye, fingers, look  # noqa: E402
+from edwin_real import eye, fingers  # noqa: E402
 from edwin_real import pretendcam as C  # noqa: E402
 from fourarms import board as B  # noqa: E402
 
@@ -77,8 +77,8 @@ def test_found_where_the_camera_was(drawn, seed, n):
 @draws
 def test_by_the_arms_own_looks(drawn):
     for a in (2, 3, 4):
-        rng, q = np.random.default_rng(a), look.pose(a)
-        img = C.rough(drawn.photo(a, C.standing({a: (q, 0.0)}), cubes(B.HOME), (1280, 720)), rng)
+        rng = np.random.default_rng(a)
+        img = C.rough(drawn.photo(a, C.standing(), cubes(B.HOME), (1280, 720)), rng)                            # the other arms wait over the board too
         f = F.find(img, F.Grid(), drawn.camera(a), (2 * DEG, .015), hidden=fingers.hidden(0.0), most=F.LOOSE)
         seen = F.inside(img, F.Grid(), f, fingers.hidden(0.0))
         mine = {p: B.colour(c) for c, p in B.HOME.items() if p.startswith(f"{a}-")}

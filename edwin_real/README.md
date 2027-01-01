@@ -12,24 +12,26 @@ arm can tell is listed at the end.
 
 ## On franka2, the robots' PC
 Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`. In the order it's used at the arms. Folded, they hang over the
-sheet: all three go to where they wait before one of them touches it. Then arm 4 first, then 2, then 3:
+sheet: all three go behind their bases before one of them touches it. Then arm 4 first, then 2, then 3:
 ```
 cd ~/edwin-coord
 ./edwin update edwin/real-grid                        # the code of that branch, then doctor. Without a name: the usual branch
 ./edwin doctor                                        # what's plugged in, which one is which, is it well. Reads, never moves
-./edwin --seat 4 --camera --go --speed 3 grip close   # closed fingers first. The same for 2 and 3
-./edwin --seat 4 --camera --go --speed 3 home         # from folded to where it waits, behind its base. The same for 2 and 3
+./edwin --seat 4 --camera --go --speed 3 aside        # its fingers close, and it goes behind its base. The same for 2 and 3
 
 ./edwin --seat 4 --camera --go --speed 3 touch        # the bare sheet, no grid yet: it goes over its four points, the arrow keys do the rest
 ./edwin --seat 4 --camera --go --speed 3 hover B3     # is the place right? The fingertips 6 cm over B3
-./edwin --seat 4 --camera --go --speed 3 pose         # to where its camera sees the board: look at the camera's cable
-./edwin --seat 4 pose --cable-ok                      # ... and it was fine: noted
-./edwin --seat 4 --camera --go --speed 3 home         # out of the way, before the next arm does these five
+./edwin --seat 4 --camera --go --speed 3 aside        # out of the way, before the next arm does these three
+
+./edwin --seat 4 --camera --go --speed 3 pose         # all three have their marks: over the board, where its camera sees all of it. Look at the
+./edwin --seat 4 pose --cable-ok                      # camera's cable ... and it was fine: noted. It stays there. Next time it's "home". The same for 2 and 3
 
 ./edwin --seat 4 --camera --go --speed 3 cube --empty # the small test piece in its outline on the sheet: there and back without a cube
 ./edwin --seat 4 --camera --go --speed 3 cube --times 5      # a cube in B3: five times there and back, a picture after each drop
 
+./edwin --seat 2 --camera --go --speed 3 aside        # the same for 3 and 4: room for your hands around arm 1
 ./edwin arm1                                          # the big grid on, arm 1 stood up by hand: http://localhost:8792 says what to turn
+./edwin --seat 2 --camera --go --speed 3 home         # back over the board. The same for 3 and 4
 ./edwin play connect5 --team colours --go             # 20 cubes home: a game. The same line without --go: on pretend arms
 ./edwin play meeting --team follower --games 2 --go   # four signs in the corners, nine lids in
 
@@ -43,6 +45,10 @@ with Kinova's older API, `./edwin test [old]` runs the tests. `--help` after any
 four arms at the same address work and none becomes the PC's way to the internet.
 `franka2/try_root.sh` and `try_rules.sh` try it without root and without touching the PC.
 
+**Where the arms wait:** over the board, where their own cameras see all of it, their fingers open. A move starts and ends there, and a picture needs no
+move. Two hands are 7 cm apart there, so they only go once their marks are done (`home`). If the power goes off they sink, slowly, onto what's under them:
+`retract` first.
+
 ## Install elsewhere
 Python 3.11 or 3.12, in an environment of its own: see `requirements.txt`. Kinova's API is `kortex_api` 2.9.1.dev1, which
 isn't public and isn't in this repo: `requirements.txt` has its fingerprint. The code also runs with the public 2.3.0. Both
@@ -51,7 +57,7 @@ work with firmware 2.3.x and 2.1.x: with another one the code reads the arm and 
 - **2.1.x** doesn't know waypoint lists. It gets the whole path instead, a row per millisecond, as Kinova's own ROS driver
   did then (one small move on a real arm; the others were updated to 2.3.4 since).
 - **An arm resting folded past a joint limit,** as it does once switched off, takes no path that starts there. It's given
-  the end pose only, one joint at a time, and stopped if it goes too fast. `home`, `retract`, `joints` and `holder` do that first
+  the end pose only, one joint at a time, and stopped if it goes too fast. `aside`, `home`, `retract`, `joints` and `holder` do that first
   by themselves; by hand it's `joint 3 -22`.
 
 ## One arm
@@ -87,10 +93,13 @@ On the small test piece, which has two pockets and goes where the sheet shows it
 over the table, touched with closed fingers; after each drop the arm's own camera takes a picture from 25 cm. Nothing of it without the marks.
 
 ## Arm 1 only looks: `arm1`
-Somebody stands it up by hand, its power off, its fingers closed. The page shows its live picture, the green outline the grid must fill, and which joint to
+Somebody stands it up by hand, its power off, its fingers closed. Its camera looks at the board from straight over its own side. Its holder isn't the others':
+theirs leans the camera 18 degrees toward the fingers, which would fill half of its picture. Arm 1 never holds anything, so its front half is the one that
+doesn't lean (`arm/holder/collar_front_straight.obj`; the lens is at the same place).
+The page shows its live picture, the green outline the grid must fill, and which joint to
 turn which way. Once it fits and holds still it's kept: where the camera is, from the printed grid itself, so how the arm stands, to about
 2 cm (its base is only known to a centimetre). If that isn't known to 5 cm, it isn't kept. With or without Meeting point's lids. The others keep 10 cm away.
-- **Then it's watched:** before every move and look of another arm, in a game or by a command. If the board isn't where it was in its picture, by 2 or 3 mm,
+- **Then it's watched:** before every move of another arm, in a game or by a command. If the board isn't where it was in its picture, by 2 or 3 mm,
   nobody moves until it's placed again. `./edwin arm1 off` stops that.
 - It won't hold: the same camera on any stand on that side does the same job, `./edwin arm1 place --stand`. Put arm 1 back as it was left, then say so:
   `./edwin arm1 left`.
@@ -99,10 +108,11 @@ turn which way. Once it fits and holds still it's kept: where the camera is, fro
 ## A game: `play`
 `./edwin play connect5` or `meeting`, with the choices of `python -m fourarms play --help` (who plays, how many games, what they see). Without `--go`:
 pretend arms and cameras, the same code.
-- **Before the first game** arms 2, 3 and 4 and arm 1's camera each look: the 20 cubes have to be home and the cells empty, or it says which pocket is wrong.
+- **Before the first game** the cameras of arms 2, 3 and 4 and arm 1's each look: the 20 cubes have to be home and the cells empty, or it says which pocket is
+  wrong.
 - **A move:** arm 1's picture is checked, the way is worked out whole, checked by the guards, then played. The fingers say whether the cube is there. If it
   slips and falls back into its pocket it's tried once more; anything else stops the game and says which cube is where.
-- **A player's picture** is its own arm's. If it shows a cube elsewhere than the game has it, the game stops (`--trust`: says so and goes on).
+- **A player's picture** is its own arm's, from where it waits. If it shows a cube elsewhere than the game has it, the game stops (`--trust`: says so and goes on).
 - **After a game** every cube is put back, they look again, and the next game starts by itself, up to `--games`.
 - `--no-pictures`: nobody looks, arm 1's camera isn't needed, and somebody vouches that the 20 cubes are home.
 
@@ -140,7 +150,7 @@ Kinova's protection zones only work when the arm is driven in straight lines (th
 joint paths used here. `zone on` is for the pad; for our own paths `guards.py` checks the table.
 
 ## Files
-`table.py` the table behind the games' calls · `move.py` one move, leg by leg · `cube.py` the first cube · `look.py` an arm looks · `eye.py` arm 1's camera · `boardfind.py`,
+`table.py` the table behind the games' calls · `move.py` where an arm waits, and one move, leg by leg · `cube.py` the first cube · `look.py` an arm looks · `eye.py` arm 1's camera · `boardfind.py`,
 `fingers.py` the grid in a picture, and what the hand covers of it · `driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it ·
 `way.py` a pose between · `paths.py` joint paths and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `sheet.py`, `grid.json` the paper under the
 grid · `place.py`, `touch.py` where an arm stands · `cameras.py`, `webcam.py`, `camfind.py`, `camlook.py`, `camtest.py` the cameras · `whose.py` which camera is on which
@@ -154,8 +164,9 @@ their path and end within 0.23 deg; four by USB get along on one PC, and so does
   emergency stop.
 - That it holds its pose after an emergency stop from here or from the pad's RB, and that it stops by itself when the
   cable comes out.
-- What the camera's cable does at the look poses.
-- Whether arm 1 stays as it's put, its power off, for a whole game.
+- What the camera's cable does over the board, and on the way of another arm: the cable isn't in any check. Tied along the arm, it stays off.
+- Whether arm 1 stays as it's put, its power off, for a whole game. Its elbow carries the most there, 0.9 N m by the model.
+- Whether the shadows of three arms over the board trouble the pictures.
 - Whether the real pictures of the grid read as well as the drawn ones.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
 - Where its fingertips really are: the model's arm is perfect, a real one isn't.

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from edwin_real import home_folder, model, shape
+from fourarms import arm as A
 
 DEG = model.DEG
 KEEP_MARKS = 0.025      # m: a path comes no nearer than this to another arm, once the marks have said where both stand. An arm leaves its
@@ -44,6 +45,7 @@ class Seen:
     keep: float = KEEP_TOLD
     off: bool = False
     when: str = ""
+    tilt: float = A.LEANING           # how its camera leans (``arm.mount``)
 
 
 class Pair:
@@ -70,7 +72,7 @@ class Pair:
             self.stand[who] = int(m.body_mocapid[m.body(who + "stand").id])
         self._points: dict = {}
         self._dirs = shape.directions(400)
-        self._one = threading.Lock()
+        self._one, self.tilt = threading.Lock(), A.LEANING
 
     def _arm(self, camera):
         mj = self.mj
@@ -87,8 +89,13 @@ class Pair:
             g.contype, g.conaffinity, g.group = 1, 1, 3
         return s
 
-    def put(self, who: str, pos=None, yaw: float = 0.0, q=None, grip: float | None = None):
-        """``who``: "me " or "it "."""
+    def put(self, who: str, pos=None, yaw: float = 0.0, q=None, grip: float | None = None, tilt: float | None = None):
+        """``who``: "me " or "it ". ``tilt``: how its camera leans, "it" only."""
+        if tilt is not None and tilt != self.tilt:
+            self.tilt = tilt
+            for k in model.camera_solids(tilt):
+                g = self.m.geom(who + k["name"]).id
+                self.m.geom_pos[g], self.m.geom_quat[g] = k["pos"], A.quat(k["R"])
         if pos is not None:
             self.d.mocap_pos[self.stand[who]] = pos
             self.d.mocap_quat[self.stand[who]] = [math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)]
@@ -205,7 +212,7 @@ class Others:
         """How near each pose is: [(m, my part, its part)]. With ``gone``, how far any part of this arm may have gone by each
         pose: where it can't have come nearer than ``keep`` (or than it was at the start) it isn't worked out, and says inf."""
         self.pair.put("me ", *self.me)
-        self.pair.put("it ", s.where[1], s.where[2], s.q, s.grip)
+        self.pair.put("it ", s.where[1], s.where[2], s.q, s.grip, s.tilt)
         out, last, room = [], 0, -1.0
         for i, (q, grip, _) in enumerate(poses):
             if gone is not None and i < len(poses) - 1 and gone[i] - gone[last] < room:
@@ -229,7 +236,8 @@ class Others:
                 i = int(np.argmin(np.where(bad, far, np.inf)))
                 x, mine, its = g[i]
                 no.append(f"{mine} comes {f'{1000 * x:.0f} mm from' if x > 0 else 'into'} arm {k}, {its}, {poses[i][2]}; it keeps {1000 * keep:.0f}"
-                          + (f". Arm {k} doesn't answer: that's where it was {s.when}" if s.off else ""))
+                          + (f". Arm {k} doesn't answer: that's where it was {s.when}" if s.off else
+                             ", as long as one of the two hasn't touched its marks" if keep > KEEP_MARKS else ""))
         return no
 
 
@@ -339,20 +347,20 @@ def _as_they_are(me: int, serial: dict, got: dict, pair: Pair) -> Others:
 
     mine, where = stands(me), {n: stands(n) for n in serial}
     keep = {n: KEEP_MARKS if mine[0] == w[0] == "marks" else KEEP_TOLD for n, w in where.items()}
-    arms = {}
+    arms, tilt = {}, {n: A.STRAIGHT if n == 1 else A.LEANING for n in serial}                          # arm 1 only looks
     for n, s in serial.items():
         r = got.get(n)
         if r is not None:
             if not r.still:
                 raise Refused(f"arm {n} is moving: one at a time")
             saw(s, r)
-            arms[n] = Seen(r.q, r.grip if np.isfinite(r.grip) else 0.0, where[n], keep[n])
+            arms[n] = Seen(r.q, r.grip if np.isfinite(r.grip) else 0.0, where[n], keep[n], tilt=tilt[n])
             continue
         old = last_seen().get(s)
         if old is None:
             raise Refused(f"arm {n} has a seat, doesn't answer and was never seen here: where it is isn't known. If nothing "
                           "of it is within reach, say so with --alone")
-        arms[n] = Seen(np.array(old["q_deg"]) * DEG, old["grip"], where[n], keep[n], True, old["when"])
+        arms[n] = Seen(np.array(old["q_deg"]) * DEG, old["grip"], where[n], keep[n], True, old["when"], tilt[n])
     return Others(arms, mine[1:], pair)
 
 

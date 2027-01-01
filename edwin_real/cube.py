@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from edwin_real import model, move, way
+from edwin_real import model, move
 from edwin_real.guards import Refused
 from edwin_real.look import stands_still
 from edwin_real.paths import Path
@@ -37,7 +37,7 @@ def trips(link, place, times: int = 1, cube: bool = True, at: str = POCKETS[0], 
         raise Refused(f"the test piece's pockets are {' and '.join(POCKETS)}, not {at}")
     who, other = NAME.get(place.arm, "the cube"), {POCKETS[0]: POCKETS[1], POCKETS[1]: POCKETS[0]}
     look = close_look(place.arm)
-    way.go(link, move.table_home(place.arm), speed, "to where it waits")
+    move.go_home(link, place.arm, speed)
     if not link.go:                                                  # from where it waits: that's where it would be
         pl = move.planner(link, place)
         for a, b in ((at, other[at]), (other[at], at)):
@@ -50,6 +50,7 @@ def trips(link, place, times: int = 1, cube: bool = True, at: str = POCKETS[0], 
     out = {"ok": True, "drops": 0, "pictures": [], "at": at, "said": "done"}
 
     def go_to(q, what):
+        link.gripper(1.0)
         pl.hold(None)
         pl.look_at({who: out["at"]} if cube else {})
         w, why = pl.connect(link.read().q, q, plan.A.GRIP_CLOSED)
@@ -57,14 +58,12 @@ def trips(link, place, times: int = 1, cube: bool = True, at: str = POCKETS[0], 
             raise Refused(f"{what}: {why}")
         with move.near_the_table(link, place, float(link.guards.lowest(np.array(w))[0].min()) + place.pos[2]):
             link.follow(Path(np.arange(len(w)) * 1e-3, np.array(w), what, {"no_times": True}), speed)
+        link.gripper(0.0)                                            # closed fingers hide the pockets
 
     def picture(what):
-        if shoot is None:
-            return
-        link.gripper(0.0)                                            # the fingers hide the pockets when they're closed
-        stands_still(link)
-        out["pictures"].append(shoot(what))
-        link.gripper(1.0)
+        if shoot is not None:
+            stands_still(link)
+            out["pictures"].append(shoot(what))
 
     go_to(look, "to where it sees the test piece from")
     picture("before")

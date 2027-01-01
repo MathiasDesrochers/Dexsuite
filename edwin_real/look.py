@@ -1,8 +1,8 @@
-"""An arm looks: it goes to its look pose, opens its fingers, stands still, its own camera takes one picture, and it goes back. The poses are
-``fourarms/poses.json``'s: one for each arm, from which it sees the whole board and its own row.
+"""An arm looks: its own camera takes one picture from where the arm waits, and nothing moves. That pose is ``fourarms/poses.json``'s: one for each
+arm, from which it sees the whole board and its own row, between its open fingers.
 
 The camera is held in a collar beside the gripper; in some poses it hangs upside down, and the picture is then turned. Nobody has seen what its cable
-does in the look pose. So each arm goes there once by itself, slowly, with somebody watching the cable (``./edwin --seat 4 --camera --go pose``), before
+does in that pose. So each arm goes there once by itself, slowly, with somebody watching the cable (``./edwin --seat 4 --camera --go pose``), before
 a game may use it: ``cable.json`` in the home folder keeps who has.
 """
 
@@ -16,9 +16,7 @@ import numpy as np
 
 from edwin_real import home_folder, model
 from edwin_real.guards import Refused
-from edwin_real.paths import Path
 from fourarms import arm as A
-from fourarms import plan as plan_
 
 FOV_V = A.FOV_V                  # degrees, a D435i's colour camera
 # To put the camera's collar on: the hand level, 34 cm in front of the base and 38 cm up, pointing away from it, the side the
@@ -28,12 +26,7 @@ TURNS = (90, -90, 110, -110, 70, -70, 130, -130, 50, -50, 0)          # deg, the
 ROOM = 0.30                      # m to the nearest other arm: more than that is no better
 SETTLE = 0.3                     # s the arm is given to stop shaking
 STILL_WAIT = 4.0                 # s it may take to stand still
-OPEN, CLOSED = 0.0, 1.0          # Kinova's gripper
-
-
-def pose(arm: int) -> np.ndarray:
-    """The look pose's joint angles (rad)."""
-    return plan_.pose("look", arm)
+OPEN = 0.0                       # Kinova's gripper: how the fingers are while it looks
 
 
 # ---- where the camera is ---------------------------------------------------------------------------------------------
@@ -57,64 +50,18 @@ def upside_down(q) -> bool:
 
 
 # ---- the look --------------------------------------------------------------------------------------------------------
-def plan(planner, link, q, cubes: dict | None = None) -> tuple[Path, Path]:
-    """(there, back), from where the arm is to the look pose ``q``. The fingers stay closed on the way and open there.
-    ``cubes``: {cube: pocket} on the table. Raises ``Refused``: then nothing has moved."""
-    planner.hold(None)
-    planner.look_at(cubes or {})
-    for g in np.linspace(A.GRIP_CLOSED, A.GRIP_OPEN, 6):
-        hit = planner.hits(q, g)
-        if hit:
-            raise Refused(f"the fingers can't open at the look pose: {'; '.join(hit)}")
-    way, why = planner.connect(link.read().q, q, A.GRIP_CLOSED)
-    if way is None:
-        raise Refused(f"no way to the look pose: {why}")
-    way = np.asarray(way, float)
-    t = np.arange(len(way)) * 1e-3
-    return (Path(t, way, "to its look pose", {"no_times": True}), Path(t, way[::-1], "back from its look pose", {"no_times": True}))
+def look(link, place, shoot) -> tuple:
+    """(what ``shoot()`` gave, what to log). The arm is where it waits, its fingers open, and stands still: then ``shoot`` is called."""
+    from edwin_real.move import away
 
-
-def look(link, planner, place, q, shoot, cubes: dict | None = None, speed: float = 1.0) -> tuple:
-    """(what ``shoot()`` gave, what to log). ``shoot`` is called with the arm still, at the look pose, fingers open.
-
-    Both ways are checked before the first moves. If the picture can't be taken the arm still goes back, then the
-    camera's error is raised."""
-    from edwin_real.move import near_the_table
-
-    t0 = time.time()
-    there, back = plan(planner, link, q, cubes)
-    low = float(link.guards.lowest(np.vstack([there.q, back.q]))[0].min()) + place.pos[2]
-    with near_the_table(link, place, low):
-        if link.guards.body is not None:
-            for r in np.linspace(OPEN, CLOSED, 5):
-                hit = link.guards.body.hits(q, r)
-                if hit:
-                    raise Refused(f"the arm would hit itself opening its fingers there: {', '.join(hit)}")
-        s = link.read()
-        if s.grip < 0.9:
-            raise Refused("close the gripper first: the way there is checked with the fingers closed")
-        fine, _ = link.prepare(there, speed, s.q, CLOSED)
-        fine2, _ = link.prepare(back, speed, fine.q[-1], CLOSED)
-        out = {"planned_s": round(fine.seconds + fine2.seconds, 1), "lowest_mm": round(float(1000 * low), 1)}
-        if not link.go:
-            return None, dict(out, reason="checked, NOT sent (no --go)")
-        link.follow(there, speed)
-        link.gripper(OPEN)
-        shot = trouble = None
-        try:
-            out.update(stands_still(link))
-            shot = shoot()
-        except Exception as e:                                   # the way back is known and checked: go back first
-            trouble = e
-        now = link.read()
-        if now.faults:
-            raise trouble or Refused(f"in fault at its look pose: {', '.join(now.faults)}")
-        out.update(camera_at=np.round(camera_on_table(now.q, place), 5).tolist(), turned=upside_down(now.q), off_pose_deg=round(float(np.abs(now.q - q).max()) / model.DEG, 2))
-        link.gripper(CLOSED)
-        link.follow(back, speed)
-        if trouble:
-            raise trouble
-    return shot, dict(out, look_s=round(time.time() - t0, 1))
+    t0, no = time.time(), away(place.arm, link)
+    if no:
+        raise Refused(f"{no}: it looks from where it waits (home)")
+    out = stands_still(link)
+    shot, now = shoot(), link.read()
+    if now.faults:
+        raise Refused(f"in fault where it looks from: {', '.join(now.faults)}")
+    return shot, dict(out, camera_at=np.round(camera_on_table(now.q, place), 5).tolist(), turned=upside_down(now.q), look_s=round(time.time() - t0, 1))
 
 
 def stands_still(link) -> dict:
@@ -123,7 +70,7 @@ def stands_still(link) -> dict:
     time.sleep(SETTLE)
     while not link.read().still:
         if time.monotonic() > end:
-            raise Refused("the arm doesn't stand still at its look pose")
+            raise Refused("the arm doesn't stand still where it looks from")
         time.sleep(0.05)
     return {"stopped": int(1000 * time.time()) / 1000}      # to the ms, never later than it was: a picture that began right
                                                             # after the stop would else look older than it

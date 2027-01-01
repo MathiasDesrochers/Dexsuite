@@ -1,4 +1,4 @@
-"""The commands as they're typed at an arm, in order, on the stand-in: read, where it waits, the points with the pad, hover, the first cube."""
+"""The commands as they're typed at an arm, in order, on the stand-in: read, out of the way, the points with the pad, hover, the first cube."""
 
 import json
 
@@ -14,6 +14,7 @@ from fourarms.board import POCKETS
 
 DEG = M.DEG
 TRUE = P.Place(4, P.nominal(4).pos + [0.009, -0.007, 0.002], P.nominal(4).yaw - 2.0 * DEG)
+ASIDE = plan.pose("aside", 4)
 
 
 @pytest.fixture
@@ -32,12 +33,15 @@ def at(home):
         return z["q"]
 
 
+def grip(home):
+    with np.load(home / "standin.npz") as z:
+        return float(z["grip"])
+
+
 def test_the_whole_session(home, capsys):
     assert main(["read"]) == 0 and "firmware 2.3.4" in capsys.readouterr().out
-    assert main(["--go", "--speed", "4", "home"]) == 1 and "Close the gripper first" in capsys.readouterr().out
     assert main(["over"]) == 1 and "close the gripper first" in capsys.readouterr().out
-    assert main(["--go", "grip", "close"]) == 0
-    assert main(["--go", "--speed", "4", "home"]) == 0 and np.allclose(at(home), move.table_home(4), atol=0.5 * DEG)
+    assert main(["--go", "--speed", "4", "aside"]) == 0 and np.allclose(at(home), ASIDE, atol=0.5 * DEG) and grip(home) > 0.95        # its fingers close first
     assert main(["--go", "--speed", "4", "over"]) == 0
     tip = M.hand_point(at(home), (0, 0, M.TIP_CLOSED))
     assert np.allclose(P.nominal(4).to_table(tip), [0, 0, 0.120], atol=0.002)
@@ -52,7 +56,7 @@ def test_the_whole_session(home, capsys):
     p = P.Place.load(str(home / "place.json"))
     assert np.linalg.norm(p.pos - TRUE.pos) < 1e-3 and abs(p.yaw - TRUE.yaw) < 0.1 * DEG
 
-    put(home, move.table_home(4))
+    put(home, ASIDE)
     assert main(["--go", "--speed", "4", "hover", "B3", "--height", "60"]) == 0
     tip = TRUE.to_table(M.hand_point(at(home), (0, 0, M.TIP_CLOSED)))
     assert np.allclose(tip, [*np.array(POCKETS["B3"]) / 1000, 0.060], atol=0.002), "it doesn't hover over the pocket"
@@ -61,23 +65,25 @@ def test_the_whole_session(home, capsys):
     assert main(["--speed", "4", "cube"]) == 0 and "NOT sent" in capsys.readouterr().out              # no --go: only checked
     assert main(["--go", "--speed", "4", "cube", "--empty"]) == 0 and "2 of 2 drops" in capsys.readouterr().out
     assert main(["--go", "--speed", "4", "cube"]) == 0 and "The cube is in B3" in capsys.readouterr().out
-    assert np.allclose(at(home), move.table_home(4), atol=0.5 * DEG)
+    assert np.allclose(at(home), move.table_home(4), atol=0.5 * DEG) and grip(home) < 0.05
 
 
 def test_a_base_on_its_plate(home):
     """Before the marks: a ruler says the base stands 35 mm up, and everything is that much lower for the arm."""
-    put(home, move.table_home(4))
+    put(home, ASIDE)
     assert main(["--go", "--speed", "4", "--base-height", "35", "over", "--height", "100"]) == 0
     assert M.hand_point(at(home), (0, 0, M.TIP_CLOSED))[2] == pytest.approx(0.100 - 0.035, abs=0.002)
     assert main(["--go", "--base-height", "35", "zone", "on"]) == 0
 
 
 def test_poses_by_name_and_by_angles(home, capsys):
-    """Fold, wait, fold again (not straight: the hand would go through the arm), a pose in angles, the holder's pose, Kinova's Home."""
-    assert main(["--go", "grip", "close"]) == 0
-    assert main(["--go", "--speed", "4", "home"]) == 0 and np.allclose(at(home), move.table_home(4), atol=0.3 * DEG)
-    assert "not straight" in capsys.readouterr().out
+    """Folded, out of the way (not straight: the hand would go through the arm), where it waits, folded again, a pose in angles, the holder's pose,
+    Kinova's Home."""
+    assert main(["--go", "--speed", "4", "aside"]) == 0 and "not straight" in capsys.readouterr().out
+    assert main(["--go", "--speed", "4", "home"]) == 0 and np.allclose(at(home), move.table_home(4), atol=0.3 * DEG) and grip(home) < 0.05
     assert main(["--go", "--speed", "4", "retract"]) == 0 and np.allclose(at(home), M.RETRACT, atol=0.3 * DEG)
+    assert main(["--go", "--speed", "4", "home"]) == 0 and np.allclose(at(home), move.table_home(4), atol=0.3 * DEG)                # and straight from there
+    assert main(["--go", "--speed", "4", "retract"]) == 0
     assert main(["--go", "--speed", "4", "joints", "20", "x", "120", "x", "x", "-60"]) == 0
     want = M.RETRACT.copy()
     want[[0, 2, 5]] = np.array([20, 120, -60]) * DEG

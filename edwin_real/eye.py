@@ -25,7 +25,7 @@ import math
 import os
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -41,7 +41,8 @@ SEAT = 1                                       # the arm that looks: its seat, a
 MODE = ((1920, 1080), 6, "YUYV")               # its camera's: the board is small in its picture, and nothing moves in front of it
 PORT = 8792
 DEG = model.DEG
-CLOSED = 1.0                                   # its fingers: open ones would stand in front of the board
+CLOSED = 1.0                                   # its fingers, as they are with its power off
+LENS = A.mount(A.STRAIGHT)["T"]                # its camera on its hand: its holder doesn't lean toward the fingers
 
 NEAR_PLAN = 0.040      # m: no part of arm 1 is farther than this from where the plan has it: every move was checked around the plan
 ROOM = 0.006           # of the picture's height: what must be seen stays that far from the picture's edges and from the fingers
@@ -82,7 +83,7 @@ def cameras_at(q, at=None, mount=None) -> np.ndarray:
     H[..., :3, :3], H[..., :3, 3], H[..., 3, 3] = R[..., 5, :, :], p[..., 5, :], 1.0
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = model.rz(yaw), pos
-    return T @ H @ (A.LENS if mount is None else mount)
+    return T @ H @ (LENS if mount is None else mount)
 
 
 def _apart(T, want) -> np.ndarray:
@@ -141,7 +142,7 @@ def parts(q, at=None) -> np.ndarray:
 def how_wrong(found: boardfind.Found, q, n: int = 60) -> float:
     """m: 19 times of 20 no part of the arm is farther than this from where ``q`` has it, given how well the camera's place, the base's place
     and the camera's seat in its holder are known: ``n`` arms that stand like that, each worked out again from what its camera would say."""
-    rng, (pos, yaw), M, out = np.random.default_rng(0), base(), np.asarray(A.LENS, float), []
+    rng, (pos, yaw), M, out = np.random.default_rng(0), base(), np.asarray(LENS, float), []
     for _ in range(n):
         d = np.r_[rng.normal(0, found.within[1] * DEG / 2 / math.sqrt(3), 3), rng.normal(0, found.within[0] / 2 / math.sqrt(3), 3)]
         m = np.r_[rng.normal(0, HELD_OFF[1] / math.sqrt(3), 3), rng.normal(0, HELD_OFF[0], 3)]
@@ -301,7 +302,7 @@ class Placing:
         self.stand, self.glass, self.grid, self.must = stand, glass_, self.grids[0], must_see()
         self.q_plan, self.last = plan(), None
         self.T_plan = cameras_at(self.q_plan)
-        self.hidden = None if stand else fingers.hidden(CLOSED)
+        self.hidden = None if stand else fingers.hidden(CLOSED, tilt=A.STRAIGHT)
         self.k, self.first = 0, None
         self.most = boardfind.LOOSE if stand else boardfind.BEST             # on a stand nothing is worked out from where it is but the picture itself
 
@@ -319,7 +320,18 @@ class Placing:
         else:
             wide = (6.0, 12.0)[(self.k - 1) // 2 % 2]           # the joints this far off the plan, a try each for both grids
             Ts = cameras_at(np.vstack([self.q_plan, self.q_plan + rng.uniform(-wide, wide, (5000 if wide < 10 else 12000, 6)) * DEG]))
-        return boardfind.find(rgb, self.grid, self.T_plan, places=Ts, hidden=self.hidden, seed=self.k, glass=self.glass, most=self.most)
+        f = boardfind.find(rgb, self.grid, self.T_plan, places=Ts, hidden=self.hidden, seed=self.k, glass=self.glass, most=self.most)
+        return self._its_side(rgb, f) if self.stand else f
+
+    def _its_side(self, rgb, f) -> boardfind.Found:
+        """An empty grid looks the same from its four sides, so a picture fits four places: the one on arm 1's side."""
+        x, y, _ = B.BASES[SEAT]
+        k = round((math.atan2(f.T[1, 3], f.T[0, 3]) - math.atan2(y, x)) / (math.pi / 2)) % 4
+        if not k:
+            return f
+        turn = np.eye(4)
+        turn[:2, :2] = np.round([[math.cos(k * math.pi / 2), math.sin(k * math.pi / 2)], [-math.sin(k * math.pi / 2), math.cos(k * math.pi / 2)]])
+        return boardfind.follow(rgb, self.grid, replace(f, T=turn @ f.T), 40, self.hidden, self.glass, self.most)
 
     def see(self, rgb) -> Says:
         try:
@@ -356,7 +368,7 @@ class Placing:
         gone = (uv < m).any(1) | (uv > np.array(f.size) - m).any(1)
         if gone.any():
             return [f"part of the board or of arm {SEAT}'s own row is out of its picture"]
-        if self.hidden is not None and fingers.covered(uv, f.size, CLOSED, ROOM).any():
+        if self.hidden is not None and fingers.covered(uv, f.size, CLOSED, ROOM, A.STRAIGHT).any():
             return [f"its fingers hide part of the board or of arm {SEAT}'s own row"]
         return []
 
@@ -418,7 +430,7 @@ class Watch:
 
     def __init__(self, kept: Kept, take, grid: boardfind.Grid | None = None):
         self.kept, self.take, self.last, self.grid = kept, take, None, grid or boardfind.Grid()
-        self.hidden = None if kept.q is None else fingers.hidden(CLOSED)
+        self.hidden = None if kept.q is None else fingers.hidden(CLOSED, tilt=A.STRAIGHT)
 
     def look(self):
         """Its picture, now, if the board is still where it was when it was placed. Raises ``Refused``: nobody moves."""

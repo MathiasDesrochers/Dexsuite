@@ -2,6 +2,7 @@
 
     spec = arm.spec()                       # an MjSpec: one arm, its base at 0
     arm.LENS                                # (4, 4): the colour lens in the gripper's frame, x right, y up, looking along -z
+    arm.mount(arm.STRAIGHT)["T"]            # the same for an arm that only looks: its camera doesn't lean toward the fingers
 
 Metres and radians here, as MuJoCo has them. The gripper's frame is ``gripper_base_link``: origin at the last joint, z toward the fingertips,
 y along the fingers' opening, x out of the broad side with the camera. What the holder and the camera are, in numbers: ``camera.json``.
@@ -10,6 +11,7 @@ What is drawn of them: ``holder/`` (OBJ, metres). The arm's own model and licenc
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
@@ -48,11 +50,16 @@ def quat(R) -> list[float]:
     return q.tolist()
 
 
-def _mount() -> dict:
-    """Where the lens is, and the simple solid shapes that stand for the holder, the camera and its plug (metres, gripper's frame)."""
-    with open(os.path.join(HERE, "camera.json"), encoding="utf-8") as f:
-        c = json.load(f)
-    mm, a = 0.001, math.radians(c["tilt_deg"])
+with open(os.path.join(HERE, "camera.json"), encoding="utf-8") as _f:
+    _CAMERA = json.load(_f)
+LEANING, STRAIGHT = float(_CAMERA["tilt_deg"]), float(_CAMERA["straight_deg"])     # degrees toward the fingers: an arm that moves cubes, one that only looks
+
+
+@functools.lru_cache(maxsize=4)
+def mount(tilt: float = LEANING) -> dict:
+    """Where the lens is ("T"), and the simple "solids" that stand for the holder, the camera and its plug (metres, gripper's frame). ``tilt``:
+    ``LEANING`` or ``STRAIGHT``."""
+    c, mm, a = _CAMERA, 0.001, math.radians(tilt)
     lens = np.array(c["lens_mm"], float) * mm
     view = np.array([-math.sin(a), 0.0, math.cos(a)])           # where the lens looks
     wide = np.array([0.0, 1.0, 0.0])                            # the picture's wide side
@@ -74,12 +81,12 @@ def _mount() -> dict:
     return {"T": T, "solids": solids}
 
 
-MOUNT = _mount()
-LENS = MOUNT["T"]
+LENS = mount()["T"]
 
 
-def spec(tint=(0.45, 0.45, 0.47), camera: bool = True, drawn: bool = True):
-    """The arm as an MjSpec. ``tint``: the holder's colour. ``camera``: the holder and the camera are on. ``drawn`` False: only what collides."""
+def spec(tint=(0.45, 0.45, 0.47), camera: bool = True, drawn: bool = True, tilt: float = LEANING):
+    """The arm as an MjSpec. ``tint``: the holder's colour. ``camera``: the holder and the camera are on, as ``tilt`` says (``mount``). ``drawn``
+    False: only what collides."""
     import mujoco
 
     s = mujoco.MjSpec.from_file(XML)
@@ -87,15 +94,17 @@ def spec(tint=(0.45, 0.45, 0.47), camera: bool = True, drawn: bool = True):
     if camera:
         hand = next(b for b in s.bodies if b.name == HAND)
         link = hand.add_body(name="camera_link")
-        for name, shape, pos, R, size, grams in MOUNT["solids"]:
+        T = mount(tilt)["T"]
+        for name, shape, pos, R, size, grams in mount(tilt)["solids"]:
             box = shape == "box"
             g = link.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_BOX if box else mujoco.mjtGeom.mjGEOM_CYLINDER, pos=list(pos), quat=quat(R),
                               size=list(size / 2) if box else [size[0], size[1] / 2, 0.0])
             g.mass, g.contype, g.conaffinity, g.group = max(grams / 1000, 1e-3), 1, 1, SOLID
         if drawn:
-            for parts, pos, R in ((HOLDER, np.zeros(3), np.eye(3)), (CAMERA, LENS[:3, 3] - LENS[:3, :3] @ LENS_IN_CAMERA, LENS[:3, :3])):
+            for parts, pos, R in ((HOLDER, np.zeros(3), np.eye(3)), (CAMERA, T[:3, 3] - T[:3, :3] @ LENS_IN_CAMERA, T[:3, :3])):
                 for name, rgb in parts.items():
-                    s.add_mesh(name=name, file=os.path.join(HERE, "holder", name + ".obj"))
+                    file = name + "_straight" * (name == "collar_front" and tilt == STRAIGHT)
+                    s.add_mesh(name=name, file=os.path.join(HERE, "holder", file + ".obj"))
                     g = link.add_geom(name=name + " drawn", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name, pos=list(pos), quat=quat(R))
                     g.rgba, g.mass, g.contype, g.conaffinity, g.group = [*(tint if rgb is None else rgb), 1.0], 0.0, 0, 0, DRAWN
     for g in list(s.geoms):

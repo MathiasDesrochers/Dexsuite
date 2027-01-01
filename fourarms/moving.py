@@ -74,7 +74,7 @@ class World:
         from fourarms.plan import Mover
 
         self.mj, self.helped = mujoco, helped
-        self.m = m = scene.build(game, signs, free=True).compile()
+        self.m = m = scene.build(game, signs, free=True, helped=helped).compile()
         self.d = mujoco.MjData(m)
         own_cut()
         self.mover = Mover(helped=helped)
@@ -91,10 +91,7 @@ class World:
         self.thing = np.array([n if n in B.CUBES else f"arm {n[0]}" if n[:2] in {f"{s} " for s in B.SEATS} else "the table" for n in name])
         self.of_arm = np.array([t.startswith("arm ") for t in self.thing])
         self.handled, self.hit = "", ""                      # the cube an arm may touch now; the first thing touched that shouldn't be
-        self.wait = {s: scene.poses("still" if helped and s == 1 else "wait")[s] for s in B.SEATS}
-        self.looks = {s: scene.poses("look")[s] for s in B.SEATS}
-        self.ways: dict = {}
-        self.looking: int | None = None
+        self.wait = {s: scene.waits(s, helped) for s in B.SEATS}
         self.each = None                                     # f(world), called every ``every`` seconds of the sim's time: a film
         self.every, self.next, self.most_off = 0.04, 0.0, 0.0
         self.K = lens()
@@ -108,14 +105,14 @@ class World:
     def home(self, where: dict[str, str]) -> None:
         """Every cube in its pocket, every arm where it waits, all at rest."""
         self.mj.mj_resetData(self.m, self.d)
-        for s in B.SEATS:
-            self.d.qpos[self.qa[s]], self.d.qpos[self.fa[s]] = self.wait[s], A.finger_angles(A.GRIP_CLOSED)
-            self.d.ctrl[self.ua[s]], self.d.ctrl[self.ug[s]] = self.wait[s], A.GRIP_CLOSED
+        for s, (q, g) in self.wait.items():
+            self.d.qpos[self.qa[s]], self.d.qpos[self.fa[s]] = q, A.finger_angles(g)
+            self.d.ctrl[self.ua[s]], self.d.ctrl[self.ug[s]] = q, g
         for c, p in where.items():
             x, y = B.POCKETS[p]
             self.d.qpos[self.cq[c]:self.cq[c] + 7] = (x * MM, y * MM, B.CUBE / 2 * MM, 1, 0, 0, 0)
             self.loose(c, False)
-        self.looking, self.next, self.handled, self.hit = None, 0.0, "", ""
+        self.next, self.handled, self.hit = 0.0, "", ""
         self.mj.mj_forward(self.m, self.d)
 
     def loose(self, cube: str, yes: bool) -> None:
@@ -194,34 +191,6 @@ class World:
             self.hit = self.hit or f"arm {arm} stayed {math.degrees(off):.1f} degrees short"
 
     # ---- what an arm does ----
-    def look(self, seat: int) -> None:
-        """The seat's arm goes where it sees the board; one that looked before goes back first."""
-        if self.looking == seat:
-            return
-        self.back()
-        self.follow(seat, self._look_way(seat)[0], FAST)
-        self.fingers(seat, A.GRIP_OPEN, FAST)                # only there: folded back, open fingers touch the arm
-        self.looking = seat
-
-    def back(self) -> None:
-        if (s := self.looking) is not None:
-            self.fingers(s, A.GRIP_CLOSED, FAST)
-            self.follow(s, self._look_way(s)[1], FAST)
-            self.looking = None
-
-    def _look_way(self, seat: int):
-        """(there, back), worked out once, with a cube in every pocket: then it's free whatever is on the table."""
-        if seat not in self.ways:
-            p = self.mover.planner(seat)
-            p.hold(None)
-            p.look_at({f"x{i}": k for i, k in enumerate(B.POCKETS)})
-            way, why = p.connect(self.wait[seat], self.looks[seat], A.GRIP_CLOSED)
-            legs = [p.timed([w], A.GRIP_CLOSED, "look") for w in (way, way[::-1])] if way is not None else [(None, why)]
-            if any(leg is None for leg, _ in legs):
-                raise TableStopped(f"arm {seat} finds no way to where it looks from: {next(w for leg, w in legs if leg is None)}")
-            self.ways[seat] = [leg for leg, _ in legs]
-        return self.ways[seat]
-
     def carry(self, way, where: dict[str, str]) -> float:
         """A whole move. ``TableStopped`` if the cube doesn't sit at the end, or if anything else was touched."""
         arm, cube, start = way.arm, way.cube, self.d.time
@@ -255,23 +224,15 @@ class World:
         return float(self.d.time - start)
 
     def go(self, plan, where: dict[str, str]) -> Moved:
-        """``plan``: f(mover, now) -> a way. An arm that looked starts from there."""
+        """``plan``: f(mover) -> a way, from where its arm waits and back."""
         from fourarms.plan import NoWay
 
         self.rest = {c: self.d.qpos[self.cq[c]:self.cq[c] + 3].copy() / MM for c in B.CUBES}
         begin = self.d.time
         try:
-            try:
-                now = {self.looking: self.looks[self.looking]} if self.looking in self.mover.arms else {}
-                way = plan(self.mover, now)
-                if self.looking is not None and way.arm != self.looking:
-                    raise NoWay("another arm moves it")
-            except NoWay:
-                self.back()
-                way = plan(self.mover, {})
+            way = plan(self.mover)
         except NoWay as e:
             raise TableStopped(str(e)) from None
-        self.looking = None
         self.carry(way, where)
         return Moved(way.cube, way.arm, way.start, way.end, round(float(self.d.time - begin), 2))
 
@@ -292,10 +253,9 @@ class World:
 
 
     def as_if(self, seat: int):
-        """The picture of an arm that stands still, drawn as if it were where the others look from. It doesn't move."""
-        self.back()
-        now = self.d.qpos.copy()
-        self.d.qpos[self.qa[seat]], self.d.qpos[self.fa[seat]] = self.looks[seat], A.finger_angles(A.GRIP_OPEN)
+        """The picture of an arm that only looks, drawn as if it were where the others look from. It doesn't move."""
+        now, (q, g) = self.d.qpos.copy(), scene.waits(seat)
+        self.d.qpos[self.qa[seat]], self.d.qpos[self.fa[seat]] = q, A.finger_angles(g)
         self.mj.mj_kinematics(self.m, self.d)
         picture = self.photo(f"look {seat}", seat)
         self.d.qpos[:] = now
@@ -313,24 +273,18 @@ class MovingTable(TextTable):
 
     def put(self, seat: int, pocket: str) -> Moved:
         self.free(pocket)
-        return self._done(self.do(self.world.go, lambda m, now: m.put(seat, pocket, self.at, now), self.at))
+        return self._done(self.do(self.world.go, lambda m: m.put(seat, pocket, self.at), self.at))
 
     def move(self, cube: str, pocket: str) -> Moved:
         self.free(pocket)
-        return self._done(self.do(self.world.go, lambda m, now: m.move(cube, pocket, self.at, now), self.at))
+        return self._done(self.do(self.world.go, lambda m: m.move(cube, pocket, self.at), self.at))
 
     def _done(self, m: Moved) -> Moved:
         self.at[m.cube] = m.end
         return m
 
     def picture(self, seat: int) -> Picture:
-        def both():
-            if self.helped and seat == 1:
-                return self.world.as_if(seat)
-            self.world.look(seat)
-            return self.world.photo(f"look {seat}", seat)
-
-        return self.do(both)
+        return self.do(self.world.as_if, seat) if self.helped and seat == 1 else self.do(self.world.photo, f"look {seat}", seat)
 
     def clear(self) -> None:
         super().clear()

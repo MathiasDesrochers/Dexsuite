@@ -1,5 +1,5 @@
 {
- "what": "The Intel RealSense D435i and its printed holder on a Gen3 lite's gripper, the same on the four arms. The only place these numbers are written: read it through fourarms.arm.",
+ "what": "The Intel RealSense D435i and its printed holder on a Gen3 lite's gripper, the same on every arm that moves cubes. The only place these numbers are written: read it through fourarms.arm.",
  "source": "the holder's design, version 2 (28 Dec 2026), from the arm's and the camera's drawings; the lens' place was never measured on a real arm",
  "frame": "Kinova's gripper_base_link: origin at the last joint, on its axis; z toward the fingertips (the gripper's centre at z = 130); y along the fingers' opening; x out of the broad side away from the forearm when joint 6 is at 0. mm, degrees, grams.",
  "lens_mm": [
@@ -10,6 +10,8 @@
  "lens_is": "the colour lens, at its front glass (the picture's true viewpoint is about 4 mm behind it, an estimate: in a simulation keep the glass, further back is inside the camera's body)",
  "tilt_deg": 18,
  "tilt_is": "the view starts along +z and turns by tilt_deg toward the fingers (toward -x); the picture's wide side is along y, its right is +y, its top is away from the gripper",
+ "straight_deg": 0,
+ "straight_is": "the same for an arm that only looks: its holder has another front half, and the camera looks straight along the hand. It never holds anything, and its closed fingers would fill half of a leaning camera's picture. The lens is at the same place",
  "camera": {
   "size_mm": {
    "wide": 90,

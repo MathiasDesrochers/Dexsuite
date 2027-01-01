@@ -10,6 +10,8 @@ import pytest
 from edwin_real import guards, model, move, others, shape
 from edwin_real import place as P
 from edwin_real.paths import Caps, line, pace
+from fourarms import arm as A
+from fourarms import plan
 
 DEG = model.DEG
 TUCK = np.array([4.8, 31.9, 115.2, -90.0, -84.7, -89.3]) * DEG
@@ -69,11 +71,38 @@ def test_a_false_zero_is_seen_through(pair, monkeypatch):
     assert x > 0.1 and x - 0.03 < pair.gap()[0] <= x + 0.001
 
 
-def test_the_four_at_their_waiting_pose_are_far_apart(pair):
-    at = {a: P.nominal(a) for a in (2, 3, 4)}
+def test_far_apart_where_they_wait_and_marks_before_anything_nearer(pair):
+    """Where they wait, over the board, two arms are 20 cm apart: that's enough before their marks too, and so is the way there. Two hands 67 mm apart
+    are fine once it's known where both stand, and refused before."""
+    at, deg = {a: P.nominal(a) for a in (2, 3, 4)}, np.pi / 180
+    close = {a: np.array([32.2 - 90 * (a == 4), -8.1, 36.0, 96.1, 109.6, 80.6]) * deg for a in at}
     for me in at:
-        o = others.Others({a: others.Seen(move.table_home(a), 1.0, ("told", p.pos, p.yaw)) for a, p in at.items() if a != me}, (at[me].pos, at[me].yaw), pair)
-        assert min(o.nearest(move.table_home(me), 1.0).values()) > 0.2 and o.check(line(TUCK, move.table_home(me)), 1.0) == []
+        rest = lambda q, grip, how, keep: others.Others({a: others.Seen(q[a], grip, (how, p.pos, p.yaw), keep)                                 # noqa: E731
+                                                         for a, p in at.items() if a != me}, (at[me].pos, at[me].yaw), pair)
+        aside, home = ({a: plan.pose(what, a) for a in at} for what in ("aside", "look"))
+        o = rest(aside, 1.0, "told", others.KEEP_TOLD)
+        assert min(o.nearest(aside[me], 1.0).values()) > 0.2 and o.check(line(TUCK, aside[me]), 1.0) == []
+        o = rest(home, 0.0, "told", others.KEEP_TOLD)
+        assert min(o.nearest(home[me], g)[a] for a in o.arms for g in (0.0, 0.5, 1.0)) > 0.190 and o.check(line(aside[me], home[me]), 1.0) == [] and o.gripper(home[me], 1.0, 0.0) == []
+        o = rest(close, 0.0, "marks", others.KEEP_MARKS)
+        assert min(o.nearest(close[me], g)[a] for a in o.arms for g in (0.0, 0.5, 1.0)) > 0.060 and o.check(line(aside[me], close[me]), 1.0) == [] and o.gripper(close[me], 1.0, 0.0) == []
+        o = rest(close, 0.0, "told", others.KEEP_TOLD)
+        no = o.check(line(aside[me], close[me]), 1.0) + o.gripper(close[me], 1.0, 0.0)                     # open, its fingers come nearer
+        assert no and all("hasn't touched its marks" in x for x in no)
+
+
+def test_how_its_camera_leans(pair):
+    """The same arm with its camera leaning and straight: the distances are those of the solid it has, whichever was asked before."""
+    q, o = move.table_home(4), {}
+    for tilt in (A.LEANING, A.STRAIGHT, A.LEANING):
+        s = seen(q, "opposite", tilt=tilt)
+        o.setdefault(tilt, []).append(others.Others({3: s}, ME, pair).nearest(move.table_home(2), 0.0)[3])
+        for k in model.camera_solids(tilt):
+            g = pair.m.geom("it " + k["name"]).id
+            assert np.allclose(pair.m.geom_pos[g], k["pos"]) and abs(abs(pair.m.geom_quat[g] @ A.quat(k["R"])) - 1) < 1e-9
+    assert o[A.LEANING][0] == o[A.LEANING][1]
+    me = model.camera_solids()
+    assert all(np.allclose(pair.m.geom_pos[pair.m.geom("me " + k["name"]).id], k["pos"]) for k in me)
 
 
 def test_two_that_reach_for_the_middle(pair):
@@ -146,13 +175,13 @@ def test_fingers_that_open_beside_another_arm(pair):
 
 def test_the_planner_sees_every_arm_that_is_near(pair):
     """What the check would refuse, the planner must not propose: no pose it lets through is nearer to another arm than the guards want."""
-    from fourarms import plan
-
     at = {a: P.nominal(a) for a in (1, 2, 3, 4)}
-    q = {a: move.table_home(a) if a > 1 else plan.pose("left", 1) for a in at}
+    q = {a: move.table_home(a) if a > 1 else plan.pose("still", 1) for a in at}
     keep = {1: others.KEEP_OFF, 3: others.KEEP_MARKS, 4: others.KEEP_MARKS}
-    o = others.Others({a: others.Seen(q[a], 1.0, ("marks", at[a].pos, at[a].yaw), k, a == 1) for a, k in keep.items()}, (at[2].pos, at[2].yaw), pair)
-    pl = plan.Planner(2, {a: (p.pos, p.yaw) for a, p in at.items()}, {a: plan.Standing(q[a], k) for a, k in keep.items()})
+    how = {1: (1.0, A.GRIP_CLOSED, A.STRAIGHT), 3: (0.0, A.GRIP_OPEN, A.LEANING), 4: (0.0, A.GRIP_OPEN, A.LEANING)}
+    o = others.Others({a: others.Seen(q[a], how[a][0], ("marks", at[a].pos, at[a].yaw), k, a == 1, "", how[a][2]) for a, k in keep.items()},
+                      (at[2].pos, at[2].yaw), pair)
+    pl = plan.Planner(2, {a: (p.pos, p.yaw) for a, p in at.items()}, {a: plan.Standing(q[a], k, *how[a][1:]) for a, k in keep.items()})
     pl.hold(None)
     rng, near, free = np.random.default_rng(3), 0, 0
     while near < 60:
@@ -259,7 +288,7 @@ def test_all_connected_together(tmp_path, monkeypatch):
         seats.give("gen3_lite", s, n)
     others.saw("D", State(TUCK), "2026-12-29 23:48")
     monkeypatch.setattr(doctor, "gen3_serials", lambda login: {"A": "arm0", "C": "arm1"})
-    q = move.table_home()
+    q = plan.pose("aside", 4)
     with StandIn(q=q, rate=10, serial="A") as a, StandIn(q=q, rate=10, serial="C") as c:
         port, real = {"A": a.port, "C": c.port}, driver.Arm
         for x in (a, c):

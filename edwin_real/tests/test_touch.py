@@ -10,11 +10,12 @@ import time
 import numpy as np
 import pytest
 
-from edwin_real import guards, move, sheet, touch
+from edwin_real import guards, sheet, touch
 from edwin_real import model as M
 from edwin_real import place as P
 from edwin_real.driver import Arm
 from edwin_real.standin import StandIn
+from fourarms import plan
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import Somebody, weight  # noqa: E402
@@ -48,7 +49,7 @@ def tilted(s, true, slope, q):
 def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight):
     n = P.nominal(seat)
     true = P.Place(seat, n.pos + [0.018, -0.012, up], n.yaw + 3 * DEG)            # its base isn't quite where somebody said
-    with StandIn(q=move.table_home(seat), rate=10) as s:
+    with StandIn(q=plan.pose("aside", seat), rate=10) as s:
         s.grip, s._grip_to, s.table = 1.0, 1.0, -true.pos[2]
         s.sag = sag(s)
         if slope:                                                                 # the table goes down away from the arm, m a m
@@ -103,7 +104,7 @@ def test_a_mark_touched_beside(tmp_path):
 
 def test_no_paper_there(tmp_path, monkeypatch):
     monkeypatch.setattr(touch, "DEEPEST", 0.010)
-    with StandIn(q=move.table_home(4), rate=10) as s:
+    with StandIn(q=plan.pose("aside", 4), rate=10) as s:
         s.grip = s._grip_to = 1.0
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
             t, said = touch.Touch(arm, P.nominal(4), speed=4.0), []
@@ -228,12 +229,12 @@ def test_the_command_in_a_terminal(terminal, tmp_path):
     off, turn = 1000 * np.linalg.norm(p.pos - HERE.pos), abs(p.yaw - HERE.yaw) / DEG
     print(f"the place is {off:.2f} mm and {turn:.2f} deg off, the fourth mark was {1000 * p.check:.1f} mm off")
     assert p.measured and off < 1.5 and turn < 0.4
-    assert "Kept in" in t.screen and "back to where the table's arms wait" in t.screen and t.shows_keys()
-    assert np.allclose(np.load(tmp_path / "standin.npz")["q"], move.table_home(4), atol=0.5 * DEG)
+    assert "Kept in" in t.screen and t.screen.count("out of the way, behind its base") >= 2 and t.shows_keys()
+    assert np.allclose(np.load(tmp_path / "standin.npz")["q"], plan.pose("aside", 4), atol=0.5 * DEG)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a Linux terminal")
-@pytest.mark.parametrize("key, code, says", [("q", 1, "back to where the table's arms wait"), ("\x1b[A\x03", 130, "stopped by Ctrl+C")])
+@pytest.mark.parametrize("key, code, says", [("q", 1, "out of the way, behind its base"), ("\x1b[A\x03", 130, "stopped by Ctrl+C")])
 def test_stopping_it_before_the_end(terminal, tmp_path, key, code, says):
     os.write(terminal.fd, key.encode())
     assert terminal.p.wait(60) == code

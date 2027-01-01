@@ -177,9 +177,15 @@ def lid_shape() -> Shape:
 # ---------------------------------------------------------------------- where the arms wait and look
 @functools.lru_cache(maxsize=None)
 def poses(what: str) -> dict[int, np.ndarray]:
-    """{arm: its joint angles, radians} for "wait", "still" or "look", from ``poses.json``."""
+    """{arm: its joint angles, radians} for "look" or "still", from ``poses.json``."""
     with open(os.path.join(B.HERE, "poses.json"), encoding="utf-8") as f:
         return {int(k): np.radians(np.array(v, float)) for k, v in json.load(f)[what].items()}
+
+
+def waits(seat: int, helped: bool = False) -> tuple[np.ndarray, float]:
+    """(its joint angles, its driven finger joint) where an arm waits: where it looks from, its fingers open. ``helped``: arm 1 only looks, from a pose
+    of its own, its fingers closed."""
+    return (poses("still")[seat], A.GRIP_CLOSED) if helped and seat == 1 else (poses("look")[seat], A.GRIP_OPEN)
 
 
 def base(seat: int, up: float = B.BASE_UP) -> tuple[list, list]:
@@ -189,8 +195,9 @@ def base(seat: int, up: float = B.BASE_UP) -> tuple[list, list]:
     return [x * MM, y * MM, up * MM], [math.cos(a), 0, 0, math.sin(a)]
 
 
-def build(game: str, signs: bool, free: bool = False, arms: bool = True):
-    """The table as an MjSpec. ``free``: cubes that fall and a grid they can hit, for physics; otherwise they're put where they are."""
+def build(game: str, signs: bool, free: bool = False, arms: bool = True, helped: bool = False):
+    """The table as an MjSpec. ``free``: cubes that fall and a grid they can hit, for physics; otherwise they're put where they are. ``helped``: arm 1
+    only looks, and its camera doesn't lean. Each hand has two cameras: "eye 1" where its own is, "look 1" where the other arms have theirs."""
     import mujoco
 
     s = mujoco.MjSpec()
@@ -260,7 +267,8 @@ def build(game: str, signs: bool, free: bool = False, arms: bool = True):
         pos, q = base(seat)
         h = B.BASE_UP * MM / 2
         w.add_geom(name=f"plate {seat}", type=flat, size=[PLATE[0] * MM / 2, PLATE[1] * MM / 2, h], pos=[pos[0], pos[1], h], quat=q, rgba=[0.06, 0.06, 0.065, 1], **plain)
-        one = A.spec(TINT[seat])
+        tilt = A.STRAIGHT if helped and seat == 1 else A.LEANING
+        one = A.spec(TINT[seat], tilt=tilt)
         for x in one.geoms:                                  # the fingers' pads are navy, darker than the model has them
             if x.group == A.DRAWN and "finger" in (x.meshname or ""):
                 x.rgba = [0.07, 0.12, 0.24, 1] if x.rgba[2] > 2 * x.rgba[0] + 0.1 else x.rgba
@@ -269,7 +277,8 @@ def build(game: str, signs: bool, free: bool = False, arms: bool = True):
         one.njmax, one.nconmax = s.njmax, s.nconmax
         s.attach(one, prefix=f"{seat} ", frame=w.add_frame(pos=pos, quat=q))
         hand = next(b for b in s.bodies if b.name == f"{seat} {A.HAND}")
-        hand.add_camera(name=f"look {seat}", pos=list(A.LENS[:3, 3]), quat=A.quat(A.LENS[:3, :3]), fovy=A.FOV_V)
+        for name, T in (("look", A.LENS), ("eye", A.mount(tilt)["T"])):
+            hand.add_camera(name=f"{name} {seat}", pos=list(T[:3, 3]), quat=A.quat(T[:3, :3]), fovy=A.FOV_V)
         if free:
             for cube in B.CUBES:                             # what holds a cube in a closed hand: off until then
                 e = s.add_equality(name=f"{seat} holds {cube}", type=mujoco.mjtEq.mjEQ_WELD, objtype=mujoco.mjtObj.mjOBJ_BODY, name1=f"{seat} {A.HAND}", name2=cube, active=False)

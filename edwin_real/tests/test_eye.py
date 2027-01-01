@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -42,13 +43,13 @@ def test_the_joints_from_the_camera():
 
 
 def test_how_it_stands_when_its_base_isnt_quite_there():
-    """Arm 1 stands almost stretched out, its base is known to a centimetre, its camera sits a little askew in its holder: there's still a way to
-    stand, every part of it where it really is to 3 cm, and the code knows how wrong it can be."""
+    """Its base is known to a centimetre, its camera sits a little askew in its holder: there's still a way to stand, every part of it where it really is
+    to 3 cm, and the code knows how wrong it can be."""
     rng, (pos, yaw), off = np.random.default_rng(5), eye.base(), []
     for _ in range(60):
         q = eye.plan() + rng.uniform(-2, 2, 6) * DEG
         at = pos + rng.normal(0, .006, 3), yaw + rng.normal(0, .6) * DEG
-        held = boardfind.turned(np.asarray(A.LENS, float), np.r_[rng.uniform(-.5, .5, 3) * DEG, rng.uniform(-.001, .001, 3)])
+        held = boardfind.turned(eye.LENS, np.r_[rng.uniform(-.5, .5, 3) * DEG, rng.uniform(-.001, .001, 3)])
         got = eye.joints(eye.cameras_at(q, at, held), known=eye.KNOWN)
         assert got is not None and np.abs(got - eye.plan()).max() < eye.TOO_FAR
         off.append(np.linalg.norm(eye.parts(got) - eye.parts(q, at), axis=1).max())
@@ -63,16 +64,26 @@ def test_not_kept_when_it_isnt_known(home):
     assert p.keep(eye.Says(True, [], found(T, (0.009, 0.6)), eye.plan())) is not None and eye.kept() is not None
 
 
-def test_its_place_by_hand():
-    """Inside its limits, in nobody's way, the whole board and its own row in the picture with every joint up to two degrees off, 9 times of 10."""
-    q = eye.plan()
+def test_its_place_by_hand(monkeypatch):
+    """Inside its limits, not against itself, 15 cm and more from the arms that wait over the board. Its camera is on the middle line of its side, level,
+    the board and its own row in the middle of its picture; they stay in it with every joint up to two degrees off."""
+    from edwin_real import body, place
+
+    q, solids = eye.plan(), eye.model.camera_solids
     assert (np.abs(q) < eye.model.LIMIT - 8 * DEG).all()
-    pl = plan.Planner(1, None, {b: plan.Standing(plan.pose("wait", b), plan.NEAR_STILL) for b in (2, 3, 4)}, wait=plan.pose("left", 1))
-    pl.look_at(dict(B.HOME))
-    assert pl.hits(q, A.GRIP_CLOSED) == []
+    monkeypatch.setattr(eye.model, "camera_solids", lambda tilt=None: solids(A.STRAIGHT))
+    me = body.SelfCheck(True)
+    monkeypatch.undo()
+    assert me.hits(q, eye.CLOSED) == []
+    it = others.Seen(q, eye.CLOSED, ("told", *eye.base()), others.KEEP_TOLD, True, "", A.STRAIGHT)
+    for a in (2, 3, 4):
+        assert others.Others({1: it}, (place.nominal(a).pos, place.nominal(a).yaw)).nearest(plan.pose("look", a), 0.0)[1] > 0.150
+    T, f = eye.cameras_at(q), found(eye.cameras_at(q))
+    assert abs(T[1, 3]) < 0.003 and abs(T[2, 0]) < 0.01 and abs(T[0, 0]) < 0.01                        # (its picture's wide side runs along the board's)
+    uv = f.pixels(eye.must_see())
+    assert np.abs((uv.min(0) + uv.max(0)) / 2 - np.array(HD) / 2).max() < 30
     rng, p, n = np.random.default_rng(1), eye.Placing(), 1000
-    fine = sum(not p.misses(found(eye.cameras_at(q + rng.uniform(-2, 2, 6) * DEG))) for _ in range(n))
-    assert fine >= 0.88 * n                                                       # with 6 px of room to spare all around: 91 of 100; 95 without
+    assert sum(not p.misses(found(eye.cameras_at(q + rng.uniform(-2, 2, 6) * DEG))) for _ in range(n)) >= 0.99 * n
 
 
 def test_the_words_bring_it_to_its_place():
@@ -162,4 +173,8 @@ def test_on_a_stand(home):
     assert k.q is None and eye.kept().q is None and 1000 * np.linalg.norm(k.found.T[:3, 3] - T[:3, 3]) < 1000 * k.found.within[0] < 80
     assert boardfind.moved(k.found, found(T), p.grid.corners) < 6, "the grid is where it is in the picture, whatever the zoom"
     assert eye.Watch(k, None).check(C.rough(d.photo(1, arms, {}, HD, held=held), rng)) < 1.5
+    for turn in ([[0, -1], [1, 0]], [[-1, 0], [0, -1]], [[0, 1], [-1, 0]]):                            # an empty grid looks the same from its four sides
+        R = np.eye(4)
+        R[:2, :2] = turn
+        assert np.linalg.norm(p._its_side(img, replace(says.found, T=R @ says.found.T)).T[:3, 3] - says.found.T[:3, 3]) < 0.002
     d.close()

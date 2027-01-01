@@ -5,6 +5,8 @@
 
 Arms 2, 3 and 4 move, one at a time; arm 1 stands still with its power off, arms 2 and 3 move its cubes, and its camera (``eye.py``) watches the board.
 
+The arms wait over the board, where their own cameras see it: a move starts and ends there, and a picture needs none.
+
 **Before a game** arms 2, 3 and 4 each look at the board and at their own row, and arm 1's camera does too: the 20 cubes have to be in their own pockets
 and the cells empty, or the game doesn't start and says which pocket is wrong. After it every cube is put back, and they look again.
 
@@ -111,7 +113,7 @@ class RealTable(Table):
             (self._real if s.go else self._pretend)()
             away = [w for w in (move.away(a, self.links[a]) for a in HANDS) if w]
             if away:
-                raise SystemExit("not started: " + "; ".join(away) + ". Each arm first: ./edwin --seat N --camera --go home, then the same with grip close")
+                raise SystemExit("not started: " + "; ".join(away) + ". Each arm first: ./edwin --seat N --camera --go home")
             self.mover = plan.Mover(helped=True, bases={a: (self.places[a].pos, self.places[a].yaw) for a in HANDS} | {1: told(1)}, still=self._arm1())
             self.mover.planners = {a: move.planner(self.links[a], self.places[a]) for a in HANDS}
             if s.pictures:
@@ -169,7 +171,7 @@ class RealTable(Table):
         body, pair = guards.make(camera=True).body, others.Pair(True)
         self.standins = {a: self._st.enter_context(StandIn(q=move.table_home(a), rate=RATE, serial=f"PRETEND-{a}")) for a in HANDS}
         for a, x in self.standins.items():
-            x.grip = x._grip_to = 1.0
+            x.grip = x._grip_to = 0.0
             self.cubes.join(a, x)
         self.arm1_q = eye.plan() + rng.uniform(-1, 1, 6) * move.DEG
         self.links = {}
@@ -177,8 +179,8 @@ class RealTable(Table):
             self.links[a] = self._st.enter_context(Arm(x.ip, ("a", "b"), guards.Guards(camera=True, body=body), go=True, port=x.port, say=lambda *_: None,
                                                        log=os.path.join(self.s.logs, f"arm{a}.jsonl") if self.s.logs else None))
         for a, x in self.links.items():
-            rest = {k: others.Seen(move.table_home(k), 1.0, ("marks", self.places[k].pos, self.places[k].yaw), others.KEEP_MARKS) for k in HANDS if k != a}
-            rest[1] = others.Seen(self.arm1_q, 1.0, ("told", *told(1)), others.KEEP_TOLD, True, "pretend")
+            rest = {k: others.Seen(move.table_home(k), 0.0, ("marks", self.places[k].pos, self.places[k].yaw), others.KEEP_MARKS) for k in HANDS if k != a}
+            rest[1] = others.Seen(self.arm1_q, 1.0, ("told", *told(1)), others.KEEP_TOLD, True, "pretend", plan.A.STRAIGHT)
             x.guards.others = others.Others(rest, (self.places[a].pos, self.places[a].yaw), pair, {k: y for k, y in self.links.items() if k != a})
         if self.s.pictures:
             from edwin_real.pretendcam import Eyes
@@ -217,9 +219,7 @@ class RealTable(Table):
         if arm == eye.SEAT:
             shot = self.watch.look()
             return shot.rgb, self.watch.kept.found, self.watch.inside(shot.rgb)
-        link, place = self.links[arm], self.places[arm]
-        q = look.pose(arm)
-        shot, info = look.look(link, self.mover.planners[arm], place, q, lambda: self.cams.take(arm), dict(self.at), self.s.speed)
+        shot, info = look.look(self.links[arm], self.places[arm], lambda: self.cams.take(arm))
         if shot.began < info["stopped"]:
             raise Refused(f"arm {arm}'s picture began before the arm stood still")
         T, hide, glass = np.array(info["camera_at"]), fingers.hidden(look.OPEN), self.hand_glass.get(arm, boardfind.BOOK)

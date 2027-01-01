@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from edwin_real import guards, home_folder, model, sheet, way
+from edwin_real import guards, home_folder, model, move, sheet, way
 from edwin_real import place as pl
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
@@ -112,8 +112,8 @@ def parser():
     cmd("match", "which camera is on which arm: the arms open their fingers one after the other, and each camera that sees its "
                  "own gets that arm's seat. Needs --go")
     c = cmd("light", "find one exposure and white balance for the four arms' cameras, and hold it. They must see the table")
-    c = cmd("pose", "go to the arm's look pose, slowly, and back: somebody watches the camera's cable")
-    c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
+    c = cmd("pose", "'home', slowly, for somebody to watch the camera's cable, and a picture from there")
+    c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw it go there and the cable was fine")
     c = cmd("arm1", "the arm that only looks, its power off: its live picture, the outline the board must fill, which way to turn what; kept once it fits. "
                     "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it. 'arm1 left': somebody put it back as it was left")
     c.add_argument("do", nargs="?", choices=("place", "off", "left"), default="place")
@@ -130,8 +130,9 @@ def parser():
     c.add_argument("--quick", action="store_true", help="with --stop-after: the emergency stop instead of the normal one")
     c = cmd("joints", "go to a joint pose, straight there: six angles in degrees, x for a joint that stays as it is")
     c.add_argument("angles", nargs=6, type=lambda x: None if x == "x" else float(x), metavar="DEG")
-    c = cmd("home", "go to where the table's arms wait, folded back. Its base must be clamped: the weight hangs behind it")
-    c.add_argument("--kinova", action="store_true", help="Kinova's own Home instead: the hand over the board. Only for an arm alone")
+    c = cmd("home", "go where the arm waits during a game, its fingers open: over the board, where its camera sees all of it. Once the arms have their marks")
+    c.add_argument("--kinova", action="store_true", help="Kinova's own Home instead. Only for an arm alone")
+    cmd("aside", "go behind its base, its fingers closed: out of the way while arms touch their marks. Its base must be clamped: the weight hangs behind it")
     cmd("retract", "fold up: Kinova's Retract. The pose to switch it off from: it has no brakes")
     cmd("holder", "the hand level, the side its camera goes on facing up, where the other arms are farthest: to put the "
                   "camera's holder on or take it off")
@@ -185,7 +186,7 @@ def settings_parser(c, without=()):
     c.set_defaults(**{f.name: f.default for f in fields(Settings) if f.name in without and f.name != "game"})
 
 
-MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "touch", "hover", "cube", "pose"}      # these look at the other arms
+MOVES = {"joint", "joints", "home", "aside", "retract", "holder", "grip", "over", "touch", "hover", "cube", "pose"}      # these look at the other arms
 
 
 @contextlib.contextmanager
@@ -297,16 +298,13 @@ def do_mark(arm, a):
 
 def do_touch(arm, a) -> int:
     from edwin_real import touch
-    from edwin_real.move import table_home
 
     arm._need_go("touching the marks")
     with touch.Keyboard() as keys:
-        if arm.read().grip < 0.95:
-            arm.gripper(1.0)
-        way.go(arm, table_home(a.arm), a.speed, "to where the table's arms wait")
+        move.go_aside(arm, a.arm, a.speed)
         t = touch.Touch(arm, pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000), speed=a.speed)
         p = touch.drive(t, keys, a.place or pl.default_path())
-        way.go(arm, table_home(a.arm), a.speed, "back to where the table's arms wait")
+        move.go_aside(arm, a.arm, a.speed)
     return 0 if p else 1
 
 
@@ -398,28 +396,24 @@ def shooter(a):
 
 
 def do_pose(arm, a):
-    """This arm's look pose, once, slowly, for somebody to watch the cable."""
-    from edwin_real import look, move
+    """To where this arm waits and looks from, once, slowly, for somebody to watch the cable. It stays there."""
+    from edwin_real import look
 
     if a.cable_ok:
         if not look.cable_seen(arm.serial):
-            raise Refused(f"arm {a.arm} hasn't been to its look pose yet: do that first, watching the cable")
+            raise Refused(f"arm {a.arm} hasn't been where it looks from yet: do that first, watching the cable (pose)")
         look.note_cable(arm.serial, "free")
-        print(f"noted: arm {a.arm}'s cable is fine at its look pose. Games may use it")
+        print(f"noted: arm {a.arm}'s cable is fine where it looks from. Games may use it")
         return
     if not arm.guards.camera:
         raise Refused("add --camera: this pose is only for an arm with its camera on")
     p, take = the_place(a, False), shooter(a)
-
-    def shoot():
-        input("at the look pose. Look at the cable, then Enter to go back: ") if sys.stdin.isatty() else time.sleep(3)
-        return take("look") if take else None
-
-    path, info = look.look(arm, move.planner(arm, p), p, look.pose(a.arm), shoot, speed=a.speed)
-    print(info, *([path] if path else []))
+    move.go_home(arm, a.arm, a.speed)
     if arm.go:
+        path, info = look.look(arm, p, lambda: take("look") if take else None)
         look.note_cable(arm.serial, "tried")
-        print(f"was the cable free all the way? Then: --seat {a.arm} pose --cable-ok")
+        print(info, *([path] if path else []))
+        print(f"it stays there. Was the cable free all the way? Then: --seat {a.arm} pose --cable-ok")
 
 
 def do_cube(arm, a) -> int:
@@ -481,9 +475,9 @@ def run(a) -> int:
             if a.kinova:
                 way.go(arm, arm.named_pose("Home"), a.speed, "to Kinova's Home")
             else:
-                from edwin_real.move import table_home
-
-                way.go(arm, table_home(a.arm), a.speed, "to where the table's arms wait")
+                move.go_home(arm, a.arm, a.speed)
+        elif w == "aside":
+            move.go_aside(arm, a.arm, a.speed)
         elif w == "retract":
             way.go(arm, arm.named_pose("Retract"), a.speed, "to Retract")
         elif w == "holder":

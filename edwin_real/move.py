@@ -5,7 +5,8 @@
     play(link, way, place, speed=3)                         # {"ok", "reason", "cube", ...}
 
 ``plan.py`` finds the way in its own model; every leg of it is then checked by ``guards.py``, which shares no code with it, before the first one
-moves. Played leg by leg: to the cube, close, carry, let go, close, touch the cube's top, back to where the arm waits.
+moves. Played leg by leg: to the cube, close, carry, let go, close, touch the cube's top, back to where the arm waits, open. That's where its camera sees
+the board from, so a picture needs no move.
 
 The fingers say whether the cube is there. They stop on it when they close; if they close further on the way, it has slipped: the arm stops and says
 over which pocket that was. And once it has let go, they must close to nothing.
@@ -25,7 +26,7 @@ from edwin_real.guards import Refused
 from edwin_real.paths import Path
 from edwin_real.place import Place
 from fourarms import plan
-from fourarms.board import POCKETS, SEATS
+from fourarms.board import POCKETS
 
 DEG = model.DEG
 NEAR = 0.005               # m: the table's margin during a measured move
@@ -35,9 +36,37 @@ SHUT = 0.005               # m: closed fingers that stop wider than this hold so
 OVER = 0.012               # m: a cube that slips this near the middle of its pocket, the hand still going up, has fallen back in
 
 
-def table_home(arm: int = 1) -> np.ndarray:
-    """Where this arm waits (rad): folded back behind its base, out of the others' way."""
-    return plan.pose("wait", arm)
+def table_home(arm: int) -> np.ndarray:
+    """Where this arm waits (rad): over the board, where its camera sees all of it."""
+    return plan.pose("look", arm)
+
+
+def go_home(link, arm: int, speed: float = 1.0):
+    """To where it waits, then its fingers open. From up there nothing may fall: if they hold something, they don't."""
+    from edwin_real import way
+
+    o = link.guards.others
+    if o is not None and (no := o.gripper(table_home(arm), 1.0, 0.0)):
+        raise Refused(f"it can't wait over the board now: {'; '.join(no)}")
+    way.go(link, table_home(arm), speed, "to where it waits")
+    if link.go and OPEN < link.read().grip < CLOSED:
+        empty(link)
+    link.gripper(0.0)
+
+
+def go_aside(link, arm: int, speed: float = 1.0):
+    """Behind its base, its fingers closed: out of the way while arms touch their marks."""
+    from edwin_real import way
+
+    if link.read().grip < CLOSED:
+        empty(link)
+    way.go(link, plan.pose("aside", arm), speed, "out of the way, behind its base")
+
+
+def empty(link):
+    """Closes the fingers, if there's nothing between them."""
+    if link.gripper(1.0).get("holds"):
+        raise Refused("there's something between its fingers, it stays where it is. Take it in your hand, then: grip open")
 
 
 def planner(link, place: Place, grid: bool = True, wait=None) -> plan.Planner:
@@ -46,7 +75,7 @@ def planner(link, place: Place, grid: bool = True, wait=None) -> plan.Planner:
     o = link.guards.others
     arms = o.arms if o else {}
     bases = {place.arm: (place.pos, place.yaw), **{k: (s.where[1], s.where[2]) for k, s in arms.items()}}
-    standing = {k: plan.Standing(s.q, o.keep(k), plan.A.GRIP_OPEN + s.grip * (plan.A.GRIP_CLOSED - plan.A.GRIP_OPEN)) for k, s in arms.items()}
+    standing = {k: plan.Standing(s.q, o.keep(k), plan.A.GRIP_OPEN + s.grip * (plan.A.GRIP_CLOSED - plan.A.GRIP_OPEN), s.tilt) for k, s in arms.items()}
     own = plan.Planner(place.arm, bases, standing, wait, grid)
     floor = place.floor()
 
@@ -88,9 +117,11 @@ def prepare(link, way: plan.Way, speed: float = 1.0, now=None) -> tuple:
         p = Path(leg.t, leg.q, leg.name)
         fine, _ = link.prepare(p, speed, at, grip)
         low = min(low, float(link.guards.lowest(fine.q)[0].min()))
-        at = fine.q[-1]
-        out.append((p, fine, None if leg.then is None else plan.ratio(leg.then)))
-        grip = grip if leg.then is None else out[-1][2]
+        at, then = fine.q[-1], None if leg.then is None else plan.ratio(leg.then)
+        if then is not None and link.guards.others is not None and (no := link.guards.others.gripper(at, grip, then)):
+            raise Refused(f"{leg.name}, then its fingers: {'; '.join(no)}")
+        out.append((p, fine, then))
+        grip = grip if then is None else then
     return out, low
 
 
@@ -140,7 +171,7 @@ def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = Tru
                 link.gripper(g)
                 p = todo[0][0]
                 link.follow(Path(p.t[-1] - p.t[::-1], p.q[::-1], "back the way it came"), speed)
-                link.gripper(1.0)
+                link.gripper(0.0)
                 return done(ok=False, reason=f"{wrong} at {way.start}; they opened and the arm went back")
         try:
             leg(1, holds=side - WIDTH_OFF if cube else None)
@@ -161,12 +192,13 @@ def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = Tru
             return done(ok=False, reason=f"{way.cube} came up again between arm {way.arm}'s fingers over {way.end}", at=None, near=way.end, holding=True)
         for k in range(3, len(todo)):
             leg(k)
+        link.gripper(todo[-1][2])
         return done(ok=True, at=way.end, end_q=np.round(link.read().q, 4).tolist())
 
 
 def home(link, pl: plan.Planner | None, place: Place, cubes: dict, speed: float):
-    """From anywhere over the board: straight up, then back to where its moves end, the fingers closed. ``cubes``: what stands there, one that
-    fell counted where it may be."""
+    """From anywhere over the board: straight up, then back to where its moves end, the fingers closed until it's there. ``cubes``: what stands there,
+    one that fell counted where it may be."""
     if pl is None:
         raise Refused("the arm stays where it is: no planner to bring it back")
     pl.hold(None)
@@ -189,10 +221,11 @@ def home(link, pl: plan.Planner | None, place: Place, cubes: dict, speed: float)
         if w is None:
             raise Refused(f"no way back found: {why}")
         link.follow(Path(np.arange(len(w)) * 1e-3, np.array(w), "back to where it waits", {"no_times": True}), speed)
+    link.gripper(0.0)
 
 
 AT_HOME = 1.0 * DEG
-FINGERS_CLOSED = 0.9       # Kinova's ratio: the planners take the arms that wait with their fingers closed
+OPEN, CLOSED = 0.05, 0.95  # Kinova's ratio: fingers that are as good as open, or closed
 
 
 def away(arm: int, link) -> str:
@@ -205,6 +238,6 @@ def away(arm: int, link) -> str:
         return f"arm {arm} is moving"
     if off > AT_HOME:
         return f"arm {arm} isn't where it waits ({off / DEG:.0f} deg off)"
-    if s.grip < FINGERS_CLOSED:
-        return f"arm {arm} waits with its fingers open"
+    if s.grip > OPEN:
+        return f"arm {arm} waits with its fingers closed"
     return ""

@@ -6,9 +6,11 @@ import pytest
 from edwin_real import guards, look, model, move, others, way
 from edwin_real.guards import Refused
 from edwin_real.paths import Caps, line, pace
+from fourarms import plan
 
 DEG = model.DEG
 FOLD = np.clip(model.RETRACT, -(model.LIMIT - 3.2 * DEG), model.LIMIT - 3.2 * DEG)
+ASIDE = plan.pose("aside", 4)
 
 
 @pytest.fixture(scope="module")
@@ -31,12 +33,27 @@ def test_straight_if_it_can(make_guards):
     assert len(ways) == 1 and np.allclose(ways[0], to)
 
 
-def test_from_folded_to_waiting_and_back(with_camera):
+def test_from_folded_out_of_the_way_and_back(with_camera):
     """Straight, the hand goes through the upper arm (seen on paper on 30 Dec, before the first arm was sent there)."""
-    for a, b in ((FOLD, move.table_home()), (move.table_home(), FOLD)):
+    for a, b in ((FOLD, ASIDE), (ASIDE, FOLD)):
         assert "hit itself" in way.blocked(a, b, with_camera, 1.0)
         ways = way.find(a, b, with_camera, 1.0, 2.0)
         assert len(ways) == 2 and np.allclose(ways[-1], b) and passes(ways, a, with_camera, 2.0)
+
+
+@pytest.mark.parametrize("arm", (2, 3, 4))
+def test_to_where_it_waits(pair, with_camera, arm):
+    """From behind its base and from folded, and back, the two others over the board already, arm 1 stood up: there's a way, every time."""
+    from edwin_real.place import nominal
+
+    at = {a: (nominal(a).pos, nominal(a).yaw) for a in (1, 2, 3, 4)}
+    with_camera.others = others.Others({a: others.Seen(move.table_home(a), 0.0, ("marks", *at[a]), others.KEEP_MARKS) for a in (2, 3, 4) if a != arm}
+                                       | {1: others.Seen(plan.pose("still", 1), 1.0, ("told", *at[1]), others.KEEP_TOLD, True, "", plan.A.STRAIGHT)}, at[arm], pair)
+    home = move.table_home(arm)
+    assert min(with_camera.others.spare(home, g) for g in (0.0, 0.5, 1.0)) > 0.035 and not any(with_camera.body.hits(home, g) for g in np.linspace(0, 1, 11))
+    for a, b in ((ASIDE, home), (home, ASIDE), (FOLD, home), (home, FOLD)):
+        ways = way.find(a, b, with_camera, 1.0, 2.0)
+        assert np.allclose(ways[-1], b) and passes(ways, a, with_camera, 2.0)
 
 
 def test_no_way_says_why(make_guards):
@@ -60,14 +77,14 @@ def test_the_arm_goes_part_by_part(arm_on):
     said = []
     with arm_on(q=FOLD, said=said) as (s, arm):
         with pytest.raises(Refused, match="hits itself: .*Close the gripper first"):
-            way.go(arm, move.table_home())                                       # its open fingers don't fit there
+            way.go(arm, ASIDE)                                                   # its open fingers don't fit there
         arm.gripper(1.0)
-        out = way.go(arm, move.table_home(), 2.0, "to wait")
-        assert [r.sent for r in out] == [True, True] and np.allclose(s.q * DEG, move.table_home(), atol=0.2 * DEG)
-    assert any("not straight" in x for x in said) and any(x.startswith("to wait, 2 of 2: done") for x in said)
+        out = way.go(arm, ASIDE, 2.0, "aside")
+        assert [r.sent for r in out] == [True, True] and np.allclose(s.q * DEG, ASIDE, atol=0.2 * DEG)
+    assert any("not straight" in x for x in said) and any(x.startswith("aside, 2 of 2: done") for x in said)
     with arm_on(q=FOLD, go=False) as (s, arm):
         s.grip = s._grip_to = 1.0
-        assert [r.sent for r in way.go(arm, move.table_home())] == [False]
+        assert [r.sent for r in way.go(arm, ASIDE)] == [False]
         assert "ExecuteWaypointTrajectory" not in s.calls
 
 
@@ -111,6 +128,5 @@ def test_already_there(arm_on):
     """An arm that waits where it's asked to wait: nothing is sent. A way of a thousandth of a degree lasts less than the arm takes for a point."""
     said = []
     for off in (0.0, 0.0005, 0.02):
-        with arm_on(q=move.table_home() + np.array([off, 0, 0, 0, 0, 0]) * DEG, said=said) as (s, arm):
-            s.grip = s._grip_to = 1.0
-            assert way.go(arm, move.table_home(), 1.0, "to wait") == [] and "there already" in said[-1]
+        with arm_on(q=move.table_home(4) + np.array([off, 0, 0, 0, 0, 0]) * DEG, said=said) as (s, arm):
+            assert way.go(arm, move.table_home(4), 1.0, "to wait") == [] and "there already" in said[-1]

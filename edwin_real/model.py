@@ -112,11 +112,12 @@ def outline(camera: bool = False) -> list[np.ndarray]:
     return pts
 
 
-def camera_solids() -> list[dict]:
-    """The camera, its ring and the ring's arm on the hand: the simple solids of ``fourarms/arm`` (m, kg)."""
-    from fourarms.arm import MOUNT
+def camera_solids(tilt: float | None = None) -> list[dict]:
+    """The camera, its ring and the ring's arm on the hand: the simple solids of ``fourarms/arm`` (m, kg). ``tilt``: how the camera leans, if not as on
+    an arm that moves (``arm.mount``)."""
+    from fourarms import arm as A
 
-    return [dict(name=n, shape=s, pos=p, R=R, size=z, mass=g / 1000) for n, s, p, R, z, g in MOUNT["solids"]]
+    return [dict(name=n, shape=s, pos=p, R=R, size=z, mass=g / 1000) for n, s, p, R, z, g in A.mount(A.LEANING if tilt is None else tilt)["solids"]]
 
 
 def camera_points() -> np.ndarray:

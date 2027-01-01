@@ -111,14 +111,14 @@ class Drawn:
         from fourarms import scene
 
         scene.gl()
-        spec = scene.build(game, False)
+        spec = scene.build(game, False, helped=True)
         spec.visual.global_.offwidth, spec.visual.global_.offheight = 2000, 1160
         self.mj, self.A, self.m = mujoco, A, spec.compile()
         self.d = mujoco.MjData(self.m)
         self.cube = {c: int(self.m.body_mocapid[self.m.body(c).id]) for c in B.CUBES}
         self.joints = {s: [int(self.m.joint(f"{s} {n}").qposadr[0]) for n in A.JOINTS + A.FINGERS] for s in B.SEATS}
         self.base = {s: int(self.m.body_rootid[self.m.body(f"{s} {A.HAND}").id]) for s in B.SEATS}
-        self.was = {s: (self.m.cam_pos[self.m.camera(f"look {s}").id].copy(), self.m.cam_quat[self.m.camera(f"look {s}").id].copy()) for s in B.SEATS}
+        self.was = {s: (self.m.cam_pos[self.m.camera(f"eye {s}").id].copy(), self.m.cam_quat[self.m.camera(f"eye {s}").id].copy()) for s in B.SEATS}
         self.options = mujoco.MjvOption()
         self.options.geomgroup[:] = [k in (0, 2) for k in range(len(self.options.geomgroup))]
         self.options.sitegroup[:] = 0
@@ -142,7 +142,7 @@ class Drawn:
             self.m.body_pos[self.base[s]], self.m.body_quat[self.base[s]] = pos, (math.cos(yaw / 2), 0, 0, math.sin(yaw / 2))
         for c, k in self.cube.items():
             self.d.mocap_pos[k] = np.asarray(cubes[c], float) / 1000 if c in cubes else (0, 0, -1)
-        k, edge = self.m.camera(f"look {seat}").id, int(max(abs(v) for v in lens))
+        k, edge = self.m.camera(f"eye {seat}").id, int(max(abs(v) for v in lens))
         pos, quat = self.was[seat]
         if held is not None:
             R = np.zeros(9)
@@ -179,7 +179,7 @@ class Drawn:
 
     def camera(self, seat: int) -> np.ndarray:
         """(4, 4): where that arm's camera was in the last picture."""
-        k, T = self.m.camera(f"look {seat}").id, np.eye(4)
+        k, T = self.m.camera(f"eye {seat}").id, np.eye(4)
         T[:3, :3], T[:3, 3] = self.d.cam_xmat[k].reshape(3, 3), self.d.cam_xpos[k]
         return T
 
@@ -226,13 +226,13 @@ def _slightly(rng, turn: float = 0.5, by: float = 0.001) -> np.ndarray:
 
 
 def standing(arms: dict | None = None) -> dict:
-    """For ``Drawn.photo``: every arm where the board has it, waiting; ``arms``: {arm: (joints (rad), finger ratio)} of those that don't, or with
-    (base's place (m), its turn (rad)) too. Arm 1 stands as its plan has it."""
+    """For ``Drawn.photo``: every arm where the board has it, waiting, its fingers open; ``arms``: {arm: (joints (rad), finger ratio)} of those that
+    don't, or with (base's place (m), its turn (rad)) too. Arm 1 stands as its plan has it, its fingers closed."""
     from edwin_real.place import told
     from fourarms import plan
     from fourarms.board import SEATS
 
-    return {a: ((*x, *told(a)) if len(x) == 2 else tuple(x)) for a in SEATS for x in [(arms or {}).get(a, (plan.pose("still" if a == 1 else "wait", a), 1.0))]}
+    return {a: ((*x, *told(a)) if len(x) == 2 else tuple(x)) for a in SEATS for x in [(arms or {}).get(a, (plan.pose("still", a), 1.0) if a == 1 else (plan.pose("look", a), 0.0))]}
 
 
 def rough(rgb: np.ndarray, rng, noise: float = 3.0, soft: float = 0.7) -> np.ndarray:

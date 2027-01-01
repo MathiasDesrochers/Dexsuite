@@ -23,16 +23,14 @@ draws = pytest.mark.skipif(not can_draw(), reason="this PC can't draw")
 
 
 def test_from_folded_to_the_marks(tmp_path, monkeypatch, capsys):
-    """As they were switched off: folded, over the sheet. All three to where they wait, then arm 4's four points and a look at whether the place is right."""
+    """As they were switched off: folded, over the sheet. All three behind their bases, then arm 4's four points and a look at whether the place is right."""
     with Lab(tmp_path, monkeypatch, drawn=False, at={}) as lab:
-        assert lab.edwin("--seat 4 --camera --go grip close") == 0
-        assert lab.edwin("--seat 4 --camera --go --speed 3 home") == 0
+        assert lab.edwin("--seat 4 --camera --go --speed 3 aside") == 0
         capsys.readouterr()
         assert lab.edwin("--seat 4 --camera --go --speed 3 touch") == 1                    # too soon: it says who is in the way
-        assert "Bring arm 3 to where it waits first" in capsys.readouterr().out
+        assert "Bring arm 3 behind its base first (aside)" in capsys.readouterr().out
         for n in (2, 3):
-            assert lab.edwin(f"--seat {n} --camera --go grip close") == 0
-            assert lab.edwin(f"--seat {n} --camera --go --speed 3 home") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 aside") == 0
         assert lab.edwin("--seat 4 --camera --go --speed 3 touch") == 0
         p, true = P.kept(4), lab.true[4]
         assert np.linalg.norm(p.pos - true.pos) < 0.002 and abs(p.yaw - true.yaw) < 0.4 * DEG and p.check < 0.003
@@ -82,12 +80,13 @@ def test_the_whole_list_in_its_order(tmp_path, monkeypatch, capsys):
     with Lab(tmp_path, monkeypatch, at={"blue1": "B3"}) as lab:
         arms = (4, 2, 3)
         for n in arms:
-            assert lab.edwin(f"--seat {n} --camera --go grip close") == 0 and lab.edwin(f"--seat {n} --camera --go --speed 3 home") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 aside") == 0
         for n in arms:
             assert lab.edwin(f"--seat {n} --camera --go --speed 3 touch") == 0
             assert lab.edwin(f"--seat {n} --camera --go --speed 3 hover B3") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 aside") == 0                                     # before the next one comes
+        for n in arms:                                                                                             # once all three have their marks
             assert lab.edwin(f"--seat {n} --camera --go pose") == 0 and lab.edwin(f"--seat {n} pose --cable-ok") == 0
-            assert lab.edwin(f"--seat {n} --camera --go --speed 3 home") == 0                                      # before the next one comes
         for n in arms:
             assert lab.edwin(f"--seat {n} --camera --go --speed 3 cube --empty") == 0
             assert lab.edwin(f"--seat {n} --camera --go --speed 3 cube --times 1") == 0 and lab.cubes.where() == {"blue1": "B3"}

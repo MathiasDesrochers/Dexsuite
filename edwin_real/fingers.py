@@ -14,11 +14,11 @@ FAR = 0.30                       # m: nothing of the hand is farther from the le
 
 
 @functools.lru_cache(maxsize=8)
-def mask(grip: float) -> np.ndarray:
-    """(HIGH, WIDE), True where the hand is in front. ``grip``: Kinova's, 0 open to 1 closed."""
+def mask(grip: float, tilt: float = A.LEANING) -> np.ndarray:
+    """(HIGH, WIDE), True where the hand is in front. ``grip``: Kinova's, 0 open to 1 closed. ``tilt``: how the camera leans (``arm.mount``)."""
     import mujoco
 
-    m = A.spec(camera=True).compile()
+    m = A.spec(tilt=tilt).compile()
     d = mujoco.MjData(m)
     for j, v in zip(A.FINGERS, A.finger_angles(A.GRIP_OPEN + grip * (A.GRIP_CLOSED - A.GRIP_OPEN))):
         d.qpos[m.joint(j).qposadr[0]] = v
@@ -26,7 +26,7 @@ def mask(grip: float) -> np.ndarray:
     hand = m.body(A.HAND).id
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = d.xmat[hand].reshape(3, 3), d.xpos[hand]
-    T = T @ A.LENS
+    T = T @ A.mount(tilt)["T"]
     group = np.zeros(6, np.uint8)
     group[[A.DRAWN, A.SOLID]] = 1
     f, hit, out = HIGH / 2 / math.tan(math.radians(A.FOV_V / 2)), np.zeros(1, np.int32), np.zeros((HIGH, WIDE), bool)
@@ -45,21 +45,21 @@ def _names(m) -> set:
 
 
 @functools.lru_cache(maxsize=16)
-def _wider(grip: float, room: float) -> np.ndarray:
-    m = mask(grip)
+def _wider(grip: float, room: float, tilt: float) -> np.ndarray:
+    m = mask(grip, tilt)
     k = int(math.ceil(room * HIGH))
     p = np.pad(m, k, mode="edge")
     return np.any([np.roll(p, (i, j), (0, 1)) for i in range(-k, k + 1) for j in range(-k, k + 1) if i * i + j * j <= k * k], 0)[k:-k, k:-k] if k else m
 
 
-def covered(uv, size, grip: float, room: float = 0.0) -> np.ndarray:
+def covered(uv, size, grip: float, room: float = 0.0, tilt: float = A.LEANING) -> np.ndarray:
     """Which of these points (px in a picture of ``size``) the hand covers, or lie less than ``room`` (share of the picture's height) from it."""
-    m, uv = _wider(round(float(grip), 2), round(float(room), 4)), np.asarray(uv, float)
+    m, uv = _wider(round(float(grip), 2), round(float(room), 4), tilt), np.asarray(uv, float)
     c, r = np.floor(uv[..., 0] / size[0] * WIDE).astype(int), np.floor(uv[..., 1] / size[1] * HIGH).astype(int)
     ok = (c >= 0) & (c < WIDE) & (r >= 0) & (r < HIGH)
     return ok & m[np.clip(r, 0, HIGH - 1), np.clip(c, 0, WIDE - 1)]
 
 
-def hidden(grip: float, room: float = 0.02):
+def hidden(grip: float, room: float = 0.02, tilt: float = A.LEANING):
     """For ``boardfind``: which points of its picture its own hand covers."""
-    return lambda uv, size: covered(uv, size, grip, room)
+    return lambda uv, size: covered(uv, size, grip, room, tilt)

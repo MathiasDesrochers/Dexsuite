@@ -7,8 +7,9 @@
     m.move("blue7", "A2", where)                         # a cube on the board to another pocket, or back to a waiting one
     NoWay                                                # raised, with the reason, when there's none. Nothing is ever half planned
 
-A move: over the cube, down, close, up, over the pocket, down, let go 5 mm over the table, up, close, touch the cube's top, back to where the arm
-waits. The pocket's slopes straighten the cube, and the touch settles one that hangs on an edge.
+An arm waits where its camera sees the whole board, its fingers open. A move starts and ends there: over the cube, down, close, up, over the pocket,
+down, let go 5 mm over the table, up, close, touch the cube's top, back, open. The pocket's slopes straighten the cube, and the touch settles one that
+hangs on an edge.
 
 A pocket near the arm's base is reached by a hand that points straight down; a far one only by a hand that leans outward. So the hand may lean one
 way to take a cube and another to put it down: the cube is then let go tilted, its underside over the middle of the pocket. Simulated drops, 5 mm
@@ -98,12 +99,13 @@ class Way:
 
 @dataclass
 class Standing:
-    """An arm that doesn't move now. ``fingers``: the driven joint's angle. ``keep``: how far another arm stays from it (m)."""
+    """An arm that doesn't move now. ``fingers``: the driven joint's angle. ``keep``: how far another arm stays from it (m). ``camera``: how its camera
+    leans (``arm.mount``)."""
 
     q: np.ndarray
     keep: float = NEAR_ARM
-    fingers: float = A.GRIP_CLOSED
-    camera: bool = True
+    fingers: float = A.GRIP_OPEN
+    camera: float = A.LEANING
 
 
 def ratio(g: float) -> float:
@@ -118,7 +120,7 @@ def base(arm: int, up: float = BASE_UP) -> tuple:
 
 
 def pose(what: str, arm: int) -> np.ndarray:
-    """``wait``, ``look`` or ``still``: that arm's joint pose (rad), from ``poses.json``."""
+    """``look`` (where it waits too), ``still``, ``aside``...: that arm's joint pose (rad), from ``poses.json``."""
     return np.array(POSES[what][str(arm)], float) * DEG
 
 
@@ -295,7 +297,8 @@ class IK:
 # ---- one arm's ways ----------------------------------------------------------------------------------------------------
 class Planner:
     """One arm among what stands around it. ``bases``: {arm: (position, turn)}; ``standing``: {arm: Standing} of the others. ``more_no``: one more
-    thing to ask about a pose, f(q) -> a reason or '' (the real arms' guards)."""
+    thing to ask about a pose, f(q) -> a reason or '' (the real arms' guards). ``wait``: where its moves end, its fingers open (default: where it looks
+    from)."""
 
     def __init__(self, arm: int, bases: dict | None = None, standing: dict | None = None, wait=None, grid: bool = True, more_no=None):
         import mujoco
@@ -304,8 +307,8 @@ class Planner:
         bases = bases or {a: base(a) for a in SEATS}
         self.pos, self.turn = np.asarray(bases[arm][0], float), float(bases[arm][1])
         self.R = _rz(self.turn)
-        self.wait = pose("wait", arm) if wait is None else np.asarray(wait, float)
-        self.standing = standing if standing is not None else {a: Standing(pose("wait", a)) for a in SEATS if a != arm}
+        self.wait = pose("look", arm) if wait is None else np.asarray(wait, float)
+        self.standing = standing if standing is not None else {a: Standing(pose("look", a)) for a in SEATS if a != arm}
         self.out = round(math.atan2(-self.pos[1], -self.pos[0]) / (math.pi / 2)) * math.pi / 2         # outward: over the board's middle
         self.ik = IK()
         self.lo, self.hi = self.ik.lo + LIMITS, self.ik.hi - LIMITS
@@ -836,18 +839,18 @@ class Planner:
         self.look_at({cube: end, **others})                                              # it has fallen into its pocket
         off = need(self.line(land[-1], p1 + [0, 0, LIFT], R1, g.open), "leaving the pocket")
         if not touch:
-            return [go, carry, need(self._join(lambda: self.connect(off[-1], self.wait, g.open), lambda way: [off, way], g.open, "back", shut), "going back")]
+            return [go, carry, need(self._join(lambda: self.connect(off[-1], self.wait, g.open), lambda way: [off, way], g.open, "back", A.GRIP_OPEN), "going back")]
         up = need(self.timed([off], g.open, "up", shut), "leaving the pocket")
         self.look_at(others)                                                             # the cube itself is what it touches
         ways = need(self._touches(off[-1], R1, v1, to), "touching the cube")
         legs = [need(self.timed([w], shut, "onto the cube"), "touching the cube") for w in ways[:-1]]
-        back = need(self._join(lambda: self.connect(ways[-1][-1], self.wait, shut), lambda way: [ways[-1], way], shut, "back"), "going back")
+        back = need(self._join(lambda: self.connect(ways[-1][-1], self.wait, shut), lambda way: [ways[-1], way], shut, "back", A.GRIP_OPEN), "going back")
         return [go, carry, up, *legs, back]
 
 
 @functools.lru_cache(maxsize=2)
-def _model(camera: bool):
-    return A.spec(camera=camera, drawn=False).compile()
+def _model(camera: float):
+    return A.spec(drawn=False, tilt=camera).compile()
 
 
 def _seconds(a, b) -> float:
@@ -875,7 +878,7 @@ def _even(way, blend):
 # ---- who moves what ----------------------------------------------------------------------------------------------------
 @dataclass
 class Mover:
-    """The table's arms. ``helped``: arm 1 stands still (``still``: its joint pose, default ``poses.json``'s), arms 2 and 3 move its cubes. ``bases``:
+    """The table's arms. ``helped``: arm 1 only looks (``still``: its joint pose, default ``poses.json``'s), arms 2 and 3 move its cubes. ``bases``:
     {arm: (position (m), turn (rad))} where they were measured. ``more_no``: {arm: f(q)}, see ``Planner``."""
 
     helped: bool = True
@@ -890,9 +893,9 @@ class Mover:
 
     def planner(self, arm: int) -> Planner:
         if arm not in self.planners:
-            stand = {a: Standing(pose("wait", a)) for a in SEATS if a != arm}
+            stand = {a: Standing(pose("look", a)) for a in SEATS if a != arm}
             if self.helped:
-                stand[1] = Standing(pose("still", 1) if self.still is None else np.asarray(self.still, float), NEAR_STILL)
+                stand[1] = Standing(pose("still", 1) if self.still is None else np.asarray(self.still, float), NEAR_STILL, A.GRIP_CLOSED, A.STRAIGHT)
             self.planners[arm] = Planner(arm, self.bases, stand, more_no=self.more_no.get(arm))
         return self.planners[arm]
 
