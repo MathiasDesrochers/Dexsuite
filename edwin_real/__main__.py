@@ -168,6 +168,17 @@ def parser():
     c.add_argument("--out", default="", help="the folder for the games (default: runs/ in the home folder)")
     c.add_argument("--pretend-seed", type=int, default=0, help="without --go: where the pretend arms truly stand")
     settings_parser(c, without=("game", "table", "arm1", "jobs"))
+    from edwin_real import turn
+
+    turn.arguments(cmd("turn", "one turn, step by step: an arm's photo, an LLM's answer, the move after your Enter, a photo after. 'turn photo 4': nothing moves. "
+                               "'turn ask 4 --model NAME': nothing moves. 'turn 4 --model NAME --go': arm 4 moves. With the arms and the cubes that are there"), settings_parser)
+    from edwin_real import reset
+
+    reset.arguments(cmd("reset", "every cube back in its own pocket, from what the cameras see now: also after a crash, or when somebody moved the cubes. Without --go it only "
+                                 "says what it would do. An arm that was stopped in the middle of a move is brought back first"))
+    c = cmd("screen", "the page to watch beside the table: it follows the newest turn or game, until Ctrl+C")
+    c.add_argument("folder", nargs="?", default="", help="a run's folder (default: the newest one of the home folder)")
+    c.add_argument("--port", type=int, default=8060)
     return p
 
 
@@ -441,6 +452,12 @@ def run(a) -> int:
         if a.ip or a.seat:
             raise SystemExit("play: the three arms find their seats by themselves. Without --seat and --ip")
         return table.play(a)
+    if a.what in ("turn", "reset", "screen"):
+        from edwin_real import reset, turn
+
+        if a.ip:
+            raise SystemExit(f"{a.what}: the arms are found by their seats. Without --ip")
+        return turn.run(a) if a.what == "turn" else reset.run(a) if a.what == "reset" else turn.watch(a.port, a.folder)
     if a.what == "arm1":
         from edwin_real import eye
 
@@ -523,8 +540,12 @@ def run(a) -> int:
 
 
 def main(argv=None) -> int:
-    a = parser().parse_args(argv)
-    if a.what == "play" and a.speed == 1.0 and "--speed" not in (sys.argv[1:] if argv is None else argv):
+    a, more = parser().parse_known_args(argv)
+    if more and a.what == "turn" and not any(x.startswith("-") for x in more):           # the arm's number after an option: turn ask --model NAME 4
+        a.words, more = [*a.words, *more], []
+    if more:
+        parser().error(f"unrecognized arguments: {' '.join(more)}")
+    if a.what in ("play", "turn", "reset") and a.speed == 1.0 and "--speed" not in (sys.argv[1:] if argv is None else argv):
         a.speed = 3.0
     if a.seat:
         a.arm = a.seat
