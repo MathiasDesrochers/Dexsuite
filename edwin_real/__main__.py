@@ -176,6 +176,8 @@ def parser():
 
     reset.arguments(cmd("reset", "every cube back in its own pocket, from what the cameras see now: also after a crash, or when somebody moved the cubes. Without --go it only "
                                  "says what it would do. An arm that was stopped in the middle of a move is brought back first"))
+    c = cmd("llm", "a free LLM that reads pictures, on this computer's own card: starts it. 'llm stop' ends it. Then: turn ask 4 --model qwen")
+    c.add_argument("do", nargs="?", choices=("start", "stop"), default="start")
     c = cmd("screen", "the page to watch beside the table: it follows the newest turn or game, until Ctrl+C")
     c.add_argument("folder", nargs="?", default="", help="a run's folder (default: the newest one of the home folder)")
     c.add_argument("--port", type=int, default=8060)
@@ -459,6 +461,10 @@ def run(a) -> int:
         if a.ip or a.seat:
             raise SystemExit("play: the three arms find their seats by themselves. Without --seat and --ip")
         return table.play(a)
+    if a.what == "llm":
+        from edwin_real import free_llm
+
+        return free_llm.start() if a.do == "start" else free_llm.stop()
     if a.what in ("turn", "reset", "screen"):
         from edwin_real import reset, turn
 

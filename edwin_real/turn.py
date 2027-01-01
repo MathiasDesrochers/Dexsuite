@@ -399,6 +399,17 @@ def settings(a, step: str) -> Settings:
     return Settings(**kw)
 
 
+def is_on(s: Settings):
+    """The free LLM of this computer (``free_llm.py``) has to be started first: said before any arm is connected."""
+    from edwin_real import free_llm
+    from fourarms import llm
+    from fourarms.players import free_player
+
+    for name in dict.fromkeys(s.members):
+        if free_player(name) is None and (m := llm.model(name, s.models)).address == free_llm.address() and not free_llm.answers():
+            raise SystemExit(f"NO: {m.called} isn't on. To start it: ./edwin llm")
+
+
 def prices(s: Settings, log: str, say=print):
     """After a dry run: what one turn of each model costs."""
     from fourarms import llm
@@ -454,6 +465,8 @@ def run(a) -> int:
         raise SystemExit(f"turn: {e}") from None
     moves = bool(a.go and step == "move" and not a.dry_run)
     make, money = games.makers(s, a.dry_run)                     # a wrong name, a missing key or price: said before any arm is connected
+    if not a.dry_run:
+        is_on(s)
     out = a.out or os.path.join(home_folder(), "runs", time.strftime("%Y%m%d-%H%M%S-turn"))
     if os.path.exists(os.path.join(out, "games")):
         raise SystemExit(f"{out} has a run already. Another folder: --out")
@@ -515,7 +528,7 @@ def run(a) -> int:
             prices(s, log.path, say)
         say(f"\nAll of it, word for word and picture by picture: {os.path.abspath(screen.show(out))}")
     if money.calls and not a.dry_run:
-        say(f"{money.calls} calls, ${money.spent:.4f} spent" + (f" of ${s.budget:g}" if s.budget else ""))
+        say(f"{money.calls} call{'s' * (money.calls != 1)}, ${money.spent:.4f} spent" + (f" of ${s.budget:g}" if s.budget else ""))
     return code
 
 

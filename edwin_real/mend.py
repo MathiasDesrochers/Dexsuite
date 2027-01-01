@@ -45,8 +45,8 @@ def noted() -> dict | None:
         return None
 
 
-def in_words(n: dict) -> str:
-    return f"arm {n['arm']} was bringing {n['cube']} from {n['from']} to {n['to']} ({n['when']})"
+def in_words(n: dict, who: str = "") -> str:
+    return f"{who or 'arm ' + str(n['arm'])} was bringing {n['cube']} from {n['from']} to {n['to']} ({n['when']})"
 
 
 def _forget(serial: str):
@@ -85,7 +85,7 @@ def still_lost(serial: dict, plug: dict):
     """``serial``: {arm: its number}, ``plug``: those that answer. Raises ``Refused`` if an arm was on its way when it was last heard, and is silent."""
     n = noted()
     if n and serial.get(n["arm"]) not in plug:
-        raise Refused(f"arm {n['arm']} doesn't answer, and when it was last heard {in_words(n)}: nobody knows where it stands, so no arm moves. Is its cable in, "
+        raise Refused(f"arm {n['arm']} doesn't answer, and when it was last heard {in_words(n, 'it')}: nobody knows where it stands, so no arm moves. Is its cable in, "
                       f"its light green? ./edwin doctor says what's there. Then the same line again. If it has to stay off: fold it by hand, then ./edwin reset "
                       f"--folded {n['arm']}")
 

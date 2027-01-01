@@ -402,7 +402,7 @@ class Reset:
             self.say(f"\nNOT ALL HOME: {', '.join(f'{colour_of(c)} in {t.at[c]}' for c in left)}.")
             return False
         t.at = name_cubes({p: v for p, v in t.seen.items()})     # who's who of one colour doesn't matter: each is the one that lives there
-        self.say(f"\nALL HOME: {len(t.at)} cubes, each in a pocket of its own colour" + (f", after {moved} moves" if moved else "") + "."
+        self.say(f"\nALL HOME: {len(t.at)} cube{'s' * (len(t.at) != 1)}, each in a pocket of its own colour" + (f", after {moved} move{'s' * (moved != 1)}" if moved else "") + "."
                  + ("" if len(t.at) == len(B.CUBES) else f" {len(B.CUBES) - len(t.at)} of the 20 aren't on the table."))
         return True
 
