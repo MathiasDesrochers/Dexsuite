@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Four arms: control panel</title>
+<style>
+:root{--ink:#1b1f24;--soft:#5f6872;--line:#dfe3e7;--back:#f2f4f5;--card:#fff;--orange:#e8730f;--blue:#2b63c8;--good:#1b7f4b;--bad:#b3261e;--wait:#8a5a00}
+*{box-sizing:border-box;margin:0}body{background:var(--back);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+button,select,input{font:inherit;color:inherit}button{padding:8px 14px;border:1px solid #c6ccd2;border-radius:8px;background:var(--card);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}button:disabled{opacity:.42;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #8fb2ee;outline-offset:1px}
+select,input{padding:6px 8px;border:1px solid #c6ccd2;border-radius:7px;background:#fff;width:100%}input[type=checkbox]{width:auto}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:10px 18px;min-height:76px}
+header div{flex:1;min-width:0}#says{font-size:21px;font-weight:650;line-height:1.25}#more{color:var(--soft)}
+#stop{background:var(--bad);border:0;color:#fff;font-size:24px;font-weight:750;letter-spacing:.03em;padding:12px 44px;border-radius:12px}#stop:hover{background:#8f1d17}
+#gone{display:none;background:var(--bad);color:#fff;padding:12px 18px;font-weight:600}
+main{display:grid;grid-template-columns:316px minmax(330px,1fr) minmax(520px,1.5fr);gap:14px;padding:14px;align-items:start;max-width:1900px;margin:auto}
+@media (max-width:1180px){main{grid-template-columns:300px 1fr}#seats{grid-column:1/-1}}
+@media (max-width:760px){main{grid-template-columns:1fr}#stop{padding:12px 22px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}.card h2{font-size:15px;font-weight:650;margin-bottom:9px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;color:var(--soft);font-size:13px;margin-top:8px}label select,label input{margin-top:2px;color:var(--ink);font-size:15px}
+label.on{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px}label.line{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center}label.line select,label.line input{margin:0}.top{display:flex;flex-direction:column}.soft{color:var(--soft);font-size:13px}.bad{color:var(--bad)}.good{color:var(--good)}
+.main{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:650}.yes{background:var(--good);border-color:var(--good);color:#fff;font-size:19px;font-weight:700;padding:11px 26px}
+#move{border:2px solid var(--wait);display:none}#move p{font-size:18px;font-weight:600;margin-bottom:6px}#move .row{margin-top:12px}
+#door.shut{border-color:var(--bad)}#door.open{border-color:var(--good)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.45 ui-monospace,Consolas,monospace;background:#f6f7f8;border:1px solid var(--line);border-radius:7px;padding:8px 10px;max-height:190px;overflow:auto}
+#seats{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media (max-width:640px){#seats{grid-template-columns:1fr}}
+.seat{margin:0;padding:12px;min-width:0}.seat.active{outline:3px solid var(--ink);outline-offset:-1px}.seat h2{display:flex;gap:8px;align-items:center;margin-bottom:8px;white-space:nowrap}
+.seat h2 i{width:14px;height:14px;border-radius:4px;flex:none}.seat h2 span{font-weight:400;color:var(--soft);overflow:hidden;text-overflow:ellipsis}.seat h2 em{margin-left:auto;font-style:normal;font-weight:650}
+.eye{aspect-ratio:16/9;background:#e6e9ec;border-radius:8px;display:grid;place-items:center;color:var(--soft);overflow:hidden;margin-bottom:8px}.eye img{width:100%;height:100%;object-fit:cover}
+.seat h3{font-size:13px;color:var(--soft);font-weight:600;margin:8px 0 3px}summary{cursor:pointer;color:var(--soft);font-size:13px;padding:3px 0}details pre{margin-bottom:6px}
+.num{display:flex;gap:22px;margin-top:8px}.num b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+#players li{list-style:none;padding:8px 0;border-top:1px solid var(--line)}#players{padding:0;margin:8px 0}#ticket{display:none;margin-top:8px}#ticket pre{font-size:13px;user-select:all;margin:6px 0 8px}
+#lines{max-height:220px;margin-top:6px}pre.none{color:var(--soft);font-family:inherit;font-size:13px;background:none;border-color:transparent;padding-left:0}
+</style></head><body>
+<header><div><p id="says">...</p><p id="more"></p></div><button id="stop" title="Everything stops where it is (Esc)">STOP</button></header>
+<p id="gone">The panel doesn't answer. At real arms: RB on the Xbox pad, or ./edwin stop in a terminal.</p>
+<main>
+<section class="top">
+ <div class="card" id="move"><p id="what"></p><div class="soft" id="whose"></div><pre id="said"></pre><div class="row"><button class="yes" id="yes">Yes, move it</button><span class="soft" id="whynot"></span></div></div>
+ <div class="card" id="door"><h2 id="doorsays"></h2><button id="open"></button></div>
+ <div class="card"><div class="row"><button id="pause">Pause</button><button id="reset">Reset the table</button></div><label class="on"><input type="checkbox" id="one"> One move at a time: each waits for my yes</label></div>
+ <form class="card" id="form"><h2>A game</h2>
+  <label class="line">Table<select id="table"><option value="text">words, no picture</option><option value="pictures" selected>drawn pictures</option><option value="arms">simulated arms</option><option value="real">the real table</option></select></label><p class="soft" id="real"></p>
+  <label class="line">Game<select id="game"><option value="connect5">Connect 5</option><option value="meeting">Meeting point</option></select></label><label class="line">How many<input id="games" type="number" min="1" max="1000" value="1"></label>
+  <label class="line">Each sees<select id="view"></select></label><label class="line">given in<select id="see"><option value="picture">a picture</option><option value="words">words</option></select></label>
+  <h2 style="margin:14px 0 0">Who decides, in the order they play</h2><label class="line">Arm 2<select class="who"></select></label><label class="line">Arm 4<select class="who"></select></label><label class="line">Arm 3<select class="who"></select></label><label class="line">Arm 1<select class="who"></select></label>
+  <details><summary>All the settings</summary><div id="rest"></div></details>
+  <div class="row" style="margin-top:12px"><button class="main" id="start">Start</button><span class="bad" id="no"></span></div></form>
+ <div class="card" id="guests"><h2>Players from outside</h2><p class="soft">They come in at <span id="address"></span>, each with a ticket of its own. How: the README, "Plug in your LLMs".</p><ul id="players"></ul><button id="invite">A ticket for a new player</button>
+  <div id="ticket"><p class="soft" id="ticketof"></p><pre id="ticketis"></pre><div class="row"><button id="copy">Copy</button><button id="hide">Hide</button></div></div></div>
+</section>
+<section>
+ <div class="card"><div id="board"></div><div class="num" id="num"></div></div>
+ <div class="card"><details><summary>What the table said</summary><pre id="lines"></pre></details><p class="soft" id="folder"></p></div>
+</section>
+<section id="seats"></section>
+</main>
+<script>
+const $=(t,a={},...k)=>{const e=document.createElementNS(t.startsWith("s:")?"http://www.w3.org/2000/svg":"http://www.w3.org/1999/xhtml",t.replace("s:",""));for(const[n,v]of Object.entries(a))n==="text"?e.textContent=v:e.setAttribute(n,v);e.append(...k);return e};
+const id=x=>document.getElementById(x),HEX={orange:"var(--orange)",blue:"var(--blue)"},ORDER=["2","4","3","1"],put=(e,t)=>{if(e.textContent!==t)e.textContent=t},show=(e,on)=>{e.style.display=on?"block":"none"};
+const KEY=location.hash.slice(1)||sessionStorage.getItem("key")||"";if(KEY){sessionStorage.setItem("key",KEY);history.replaceState(0,"",location.pathname+"#"+KEY)}
+let map,can,X=null,last="",busy=false,asked={id:0,at:0};
+async function ask(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Key":KEY},body:body&&JSON.stringify(body),priority:path==="/do/stop"?"high":"auto"});return r.json()}
+async function act(what,body={}){const a=await ask("/do/"+what,body).catch(()=>({no:"the panel doesn't answer"}));put(id("no"),a.no||"");tick();return a}
+
+// ---------------------------------------------------------------- the pictures: one at a time, so that "stop" never waits behind them
+const kept={},queue=[];let loading=false;
+function picture(img,src){if(img.dataset.src===src)return;img.dataset.src=src;if(kept[src])img.src=kept[src];else{queue.push([img,src]);load()}}
+async function load(){if(loading)return;loading=true;while(queue.length){const[img,src]=queue.shift();if(img.dataset.src!==src)continue;try{const r=await fetch("/"+src,{headers:{"X-Key":KEY}});if(r.ok){kept[src]=URL.createObjectURL(await r.blob());if(img.dataset.src===src)img.src=kept[src]}}catch(e){img.dataset.src=""}}loading=false}
+
+// ---------------------------------------------------------------- the board, as on the screen beside the table
+function board(x,w){const v=$("s:svg",{viewBox:"-232 -232 464 464",role:"img","aria-label":"the board from above"}),meet=x.game==="meeting",lids=new Set(meet?map.lids:[]),line=new Set((x.end&&x.end.lines||[]).flat());
+ v.append($("s:path",{d:"M-145-215H145V-145H215V145H145V215H-145V145H-215V-145H-145Z",fill:"#fff",stroke:"#d4d9de"}));
+ for(const[p,[a,b]]of Object.entries(map.pockets)){if(lids.has(p))continue;v.append($("s:rect",{x:a-20,y:-b-20,width:40,height:40,rx:3,fill:p.includes("-")?"#f1f3f5":"#dfe3e7"}))}
+ if(!meet)[..."ABCDE"].forEach((c,i)=>{const k=(i-2)*60,say=(a,b,q)=>v.append($("s:text",{x:a,y:b,text:q,"font-size":13,fill:"#7a838c","text-anchor":"middle","dominant-baseline":"central"}));say(k,156,c);say(-156,-k,i+1)});
+ if(meet&&x.signs)for(const[n,[a,b]]of Object.entries(map.signs)){const g=$("s:g",{transform:`translate(${a} ${-b})`,fill:"#3a4149"});
+  const d={circle:"M-17 0a17 17 0 1 0 34 0a17 17 0 1 0-34 0",triangle:"M0-20L19 13H-19Z",star:"M0-20L5-6.5H19.5L8 2.5L12 16.5L0 8.5L-12 16.5L-8 2.5L-19.5-6.5H-5Z",heart:"M0 17C-26-2-16-19-6-16C-2-15 0-11 0-9C0-11 2-15 6-16C16-19 26-2 0 17Z"}[n];g.append($("s:path",{d}));v.append(g)}
+ for(const[c,k]of Object.entries(x.cubes)){const[a,b]=map.pockets[k.at],won=line.has(k.at);v.append($("s:rect",{x:a-17.5,y:-b-17.5,width:35,height:35,rx:4,fill:HEX[k.colour],opacity:k.at.includes("-")?.35:1,...(won?{stroke:"#1b7f4b","stroke-width":5}:{})}))}
+ const ring=(p,dash)=>{const[a,b]=map.pockets[p];v.append($("s:rect",{x:a-23,y:-b-23,width:46,height:46,rx:6,fill:"none",stroke:"#1b1f24","stroke-width":3,...(dash?{"stroke-dasharray":"7 5"}:{})}))};
+ if(w&&w.end){if(w.start)ring(w.start,1);ring(w.end,1)}else if(x.last&&x.last.moved&&x.last.moved.end&&!x.end)ring(x.last.moved.end);
+ const arm=(n,a,b)=>v.append($("s:text",{x:a,y:b,text:"arm "+n,"font-size":13,fill:"#1b1f24","text-anchor":"middle"}));arm(2,0,228);arm(3,0,-220);for(const[n,a]of[[4,-222],[1,222]])v.append($("s:text",{x:a,y:0,text:"arm "+n,"font-size":13,fill:"#1b1f24","text-anchor":"middle",transform:`rotate(${a<0?-90:90} ${a} 0)`}));
+ return v}
+
+// ---------------------------------------------------------------- the four seats
+const seats=Object.fromEntries(ORDER.map(s=>{const e=$("article",{class:"card seat"}),eye=$("div",{class:"eye"});
+ e.append($("h2",{},$("i"),$("b",{text:"Arm "+s}),$("span"),$("em")),eye,$("h3",{text:"What it said"}),$("pre",{class:"said"}),$("details",{},$("summary",{text:"All that it got"}),$("h3",{text:"The rules, the same at every turn"}),$("pre",{class:"system"}),$("h3",{text:"The words of this turn"}),$("pre",{class:"text"})));
+ id("seats").append(e);return[s,e]}));
+const OUT={placed:"",taken:"That cell is taken: the turn is lost","no valid answer":"No valid answer: the turn is lost"};
+function seat(s,k,x,st){const e=seats[s],d=st.door,now=x&&x.now||{},on=(now.seats||[]).map(String).includes(s),w=d.wants,mine=w&&String(w.seat)===s,m=d.moving&&String(d.moving.seat)===s;
+ e.querySelector("i").style.background=HEX[k.colour]||(s==="2"||s==="3"?HEX.orange:HEX.blue);const who=k.who||st.team&&st.team[s]||"";put(e.querySelector("h2 span"),who==="outside"?"a player from outside":who);
+ const think=st.phase==="playing"&&k.asked!==undefined&&!k.calls&&now.doing==="thinks";
+ const does=mine?"waits for your yes":m?"moves":think?`thinks, ${k.asked} s`:on&&now.doing==="looks"?"looks":"";put(e.querySelector("em"),does);e.classList.toggle("active",!!does);
+ const eye=e.querySelector(".eye"),src=(now.pictures&&now.pictures[s])||k.picture;
+ if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}picture(i,src)}else{const t=!x?"no game yet":x.view==="blind"?"sees nothing":k.text?"gets words: see below":"hasn't looked yet";if(eye.textContent!==t||eye.firstChild&&eye.firstChild.tagName==="IMG")eye.replaceChildren($("span",{text:t}))}
+ const c=k.calls||[];put(e.querySelector(".said"),c.length?c.map(y=>(y.thought?"(thinking) "+y.thought+"\n\n":"")+(y.text||"(nothing)")+(y.refused?"\n-> can't be used: "+y.refused:"")).join("\n\n"):think?"...":"nothing yet");e.querySelector(".said").classList.toggle("none",!c.length);e.querySelector("details").style.visibility=k.text?"":"hidden";
+ const o=!think&&k.said&&c.length&&!mine&&!m?OUT[k.said.outcome]:"";let b=e.querySelector(".came");if(!b){b=$("p",{class:"came bad"});e.querySelector(".said").after(b)}put(b,o||"");
+ put(e.querySelector(".system"),k.system||"");put(e.querySelector(".text"),k.text||"")}
+
+// ---------------------------------------------------------------- one sentence that says where things are
+const place=p=>p&&p.includes("-")?`its row (${p})`:p,num=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
+function moves(w){const a=w.arm?"Arm "+w.arm:"An arm";return w.kind==="back"?`The arms put ${num(w.cubes,"cube")} back`:w.cube?`${a} takes ${w.cube} from ${place(w.start)} to ${w.end}`:`${a} brings a cube to ${w.end}`}
+function sentence(st){const d=st.door,x=st.game,w=d.wants,now=x.now||{},on=(now.seats||[]).map(String),e=x.end;
+ if(st.phase==="opening")return["The table opens",""];
+ if(st.phase==="stopped")return["Stopped. Reset the table before the next game",st.why];
+ if(w&&!d.open)return["The door is closed, the arms wait",moves(w)+", once the door is open"];
+ if(w&&d.paused)return["Paused",moves(w)+", once it goes on"];
+ if(w)return[w.kind==="back"?"May the arms put the cubes back?":"A move waits for your yes",moves(w)];
+ if(d.moving)return[moves(d.moving),d.paused?"Then it pauses":""];
+ if(st.phase==="resetting")return["The cubes go back",""];
+ if(st.phase==="playing"){const n=st.run.waits;if(n.length)return[`Waiting for a player for arm${n.length>1?"s":""} ${n.join(", ")}`,"Give it a ticket (below), or stop"];
+  if(now.doing==="thinks"&&on.length){const s=on.length>1?null:x.seats[on[0]];return[on.length>1?"All four think":`Arm ${on[0]}'s player thinks`,d.paused?"Then it pauses":s&&s.asked!==undefined?`for ${s.asked} s`:""]}
+  return[d.paused?"Paused":"The game goes on",""]}
+ if(e){const how=e.status!=="finished"?"The game was stopped":x.game==="meeting"?(e.success?`They met in round ${e.rounds}`:`They never met in ${num(e.rounds,"round")}`):(e.success?`A full line in ${num(e.tries,"try").replace("trys","tries")}`:`No line in ${num(e.tries,"try").replace("trys","tries")}`);return[how,(st.why?st.why+". ":"")+"Ready for the next game"]}
+ return["Ready",st.why||"Choose a table, a game and who decides, then start"]}
+
+function draw(st){const d=st.door,x=st.game.seats?st.game:null,w=d.wants,run=st.run,live=st.phase!=="idle";st.team=run&&run.team;
+ const[a,b]=sentence(st);put(id("says"),a);put(id("more"),b);document.title=(w&&d.open?"(!) ":"")+"Four arms: control panel";
+ // the move that waits
+ show(id("move"),!!w);if(w){put(id("what"),(w.instead?`Arm ${w.instead} found no way. `:"")+moves(w)+"?");const s=w.seat&&x&&x.seats[w.seat],c=s&&s.calls||[];
+  put(id("whose"),w.seat?`Arm ${w.seat}'s player decided this${w.arm&&w.arm!==w.seat?`. Arm ${w.seat} stands still, so arm ${w.arm} moves its cube`:""}. It said:`:"One yes for all of them");show(id("said"),!!c.length);put(id("said"),c.length?c[c.length-1].text:"");
+  if(asked.id!==w.id)asked={id:w.id,at:Date.now()};const no=!d.open?"The door is closed":d.paused?"It's paused":!d.one?"It goes by itself":"";id("yes").disabled=!!no||Date.now()-asked.at<700;put(id("whynot"),no)}
+ // the door
+ show(id("door"),d.arms.length>0);id("door").className="card "+(d.open?"open":"shut");put(id("doorsays"),d.open?"The door is open: the arms may move":"The door is closed: no arm moves");put(id("open"),d.open?"Close the door":"Open the door");
+ // what can be done now
+ id("form").style.order=live?2:0;id("guests").style.order=live?1:0;id("start").disabled=live;id("pause").disabled=!["opening","playing","resetting"].includes(st.phase);put(id("pause"),d.paused?"Go on":"Pause");id("pause").className=d.paused?"main":"";id("reset").disabled=st.phase!=="stopped";id("reset").className=st.phase==="stopped"?"main":"";
+ if(document.activeElement!==id("one")||id("one").checked!==d.one)id("one").checked=d.one;
+ for(const e of id("form").elements)if(e.id!=="start"&&e.tagName!=="SUMMARY")e.disabled=live||e.dataset.off==="1";
+ // who is there
+ const now=st.players.map(p=>{const s=p.seats.length?`arm${p.seats.length>1?"s":""} ${p.seats.join(", ")}: ${[...new Set(p.seats.map(k=>p.names[k]))].join(", ")}`:"hasn't come in yet",t=Object.entries(p.thinks),far=p.silent>40&&!t.length;
+  const how=!p.seats.length?"":t.length?`thinks, ${Math.max(...t.map(k=>k[1]))} s`:far?`silent for ${p.silent} s`:"there";return[p.number,s,how,far]}),sign=JSON.stringify(now);
+ if(id("players").dataset.sign!==sign){id("players").dataset.sign=sign;id("players").replaceChildren(...now.map(([n,s,how,far])=>{const t=$("button",{text:"Ticket",type:"button"}),out=$("button",{text:"Send away",type:"button",title:"Its ticket is worth nothing any more"});
+  t.onclick=()=>ticket(n);out.onclick=()=>{act("dismiss",{number:n});show(id("ticket"),false)};return $("li",{},$("b",{text:"Player "+n+" "}),$("span",{text:s}),$("div",{class:far?"bad":"good",text:how}),$("div",{class:"row"},t,out))}))}
+ // the board and the seats
+ const t=JSON.stringify([x,w,d.moving]);if(t!==last||!x){last=t;const empty={game:run?run.game:"connect5",signs:true,cubes:Object.fromEntries(Object.entries(map.home).map(([c,p])=>[c,{at:p,colour:c.replace(/\d+$/,"")}])),seats:{}};id("board").replaceChildren(board(x||empty,w&&w.kind==="move"?w:d.moving));
+  const meet=x&&x.game==="meeting";id("num").replaceChildren(...(!x?[]:(meet?[["round of "+x.limit,x.round]]:[["tries",x.tries],["cubes",x.on_board],["taken cells hit",x.taken]])).map(([n,v])=>$("div",{},$("b",{text:v}),n)))}
+ for(const s of ORDER)seat(s,x?x.seats[s]:{},x,st);
+ put(id("lines"),st.lines.join("\n"));put(id("folder"),run&&run.folder?"Kept in "+run.folder:"")}
+
+// ---------------------------------------------------------------- what somebody does
+async function ticket(n){const a=await act(n?"ticket":"invite",{number:n});if(a.ticket){put(id("ticketof"),`Player ${a.number}'s ticket. Give it to that player alone: whoever has it plays its seats.`);put(id("ticketis"),a.ticket);show(id("ticket"),true)}}
+const stop=()=>{put(id("says"),"Stopping");act("stop",{})};id("stop").onpointerdown=stop;id("stop").onclick=e=>{if(!e.detail)stop()};
+document.onkeydown=e=>{if(e.key==="Escape"){e.preventDefault();stop()}};
+id("pause").onclick=()=>act("pause",{on:!X.door.paused});id("open").onclick=()=>act("open",{on:!X.door.open});id("one").onchange=()=>act("one",{on:id("one").checked});id("yes").onclick=()=>{if(X.door.wants)act("yes",{id:X.door.wants.id})};id("reset").onclick=()=>act("reset");
+id("invite").onclick=()=>ticket();id("hide").onclick=()=>show(id("ticket"),false);id("copy").onclick=()=>navigator.clipboard.writeText(id("ticketis").textContent).then(()=>{put(id("copy"),"Copied");setTimeout(()=>put(id("copy"),"Copy"),1500)});
+id("form").onsubmit=e=>{e.preventDefault();const s={table:id("table").value,game:id("game").value,team:[...document.querySelectorAll(".who")].map(e=>e.value).join(","),games:id("games").value,view:id("view").value,see:id("see").value};for(const e of id("rest").querySelectorAll("[name]"))s[e.name]=e.value;act("start",s)};
+function fits(){const t=id("table").value,g=id("game").value,v=id("view").value,off=(e,on)=>{e.dataset.off=on?"1":"0";e.disabled=on||X&&X.phase!=="idle"};
+ const views=g==="meeting"?[["whole","the whole table"],["blind","nothing"]]:[["whole","the whole board"],["nearest","its two nearest rows"],["random","12 of the 25 cells"],["blind","nothing"]];id("view").replaceChildren(...views.map(([k,n])=>$("option",{value:k,text:n,...(k===v?{selected:""}:{})})));
+ off(id("see"),t==="text");if(t==="text")id("see").value="words";put(id("real"),t!=="real"?"":can.real.no?"The real table: "+can.real.no:can.real.go?"The real arms.":"Pretend arms and cameras, with the real table's own code. Nothing real moves.");
+ const a=id("rest").querySelector("[name=arm1]");if(t==="real")a.value="helped";off(a,t==="real")}
+id("table").onchange=()=>{id("see").value=id("table").value==="text"?"words":"picture";fits()};id("game").onchange=fits;
+function form(){const o=(v,t)=>$("option",{value:v,text:t}),who=()=>[$("optgroup",{label:"from outside"},o("outside","a player's own program")),...(Object.keys(can.models).length?[$("optgroup",{label:"models.ini"},...Object.entries(can.models).map(([k,m])=>o(k,k+(m.called!==k?` (${m.called})`:"")+(m.free?"":", costs money"))))]:[]),$("optgroup",{label:"a small program"},...can.free.map(k=>o(k,k)))];
+ for(const e of document.querySelectorAll(".who"))e.replaceChildren(...who());
+ for(const[k,s]of Object.entries(can.settings)){if(["games","view","see"].includes(k))continue;const e=s.may?$("select",{name:k},...s.may.map(v=>o(v,v))):$("input",{name:k,...(typeof s.default==="number"?{type:"number",step:"any",min:0}:{})});e.value=s.default;id("rest").append($("label",{text:k.replace("_"," "),title:s.help},e,$("span",{class:"soft",text:s.help})))}
+ put(id("address"),can.address);fits()}
+
+async function tick(){if(busy)return;busy=true;try{map=map||await ask("/map");if(map.no){put(id("says"),"This page needs its key");put(id("more"),"Open the whole address that the panel's terminal says, with what's behind the #");map=null;return}
+ if(!can){can=await ask("/choices");form()}X=await ask("/state");show(id("gone"),false);draw(X)}catch(e){if(e instanceof TypeError&&/fetch/i.test(e.message))show(id("gone"),true);else console.error(e)}finally{busy=false}}
+tick();setInterval(tick,400);
+</script></body></html>

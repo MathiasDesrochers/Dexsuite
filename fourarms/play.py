@@ -8,11 +8,12 @@
 
 ``receiver``: where the players from outside come in (``receiver.py``), for a team with ``outside`` in it.
 
-``door``: called before every move, and before a seat is asked: ``with door(what, **about):`` the move is made inside. It may take its time, or raise
-``TableStopped``. With no one there, nothing changes. What it's told:
-    "ask"     seat                                a seat's turn is about to be made: its picture, then its player is asked
-    "move"    seat, said, do, args                the player's answer, and the table's function that moves its cube, with what it gets
-    "back"                                        every cube goes back to its waiting pocket
+``door``: called before every move: ``with door(what, **about):`` the move is made inside. It may take its time, or raise ``TableStopped``. With no one
+there, nothing changes. What it's told (``door.py`` is one):
+    "look"    seat                                a turn begins: the seat's picture is about to be taken
+    "ask"     seat, turn                          all that its player gets, just before it's asked
+    "move"    seat, calls, do, args               what it answered, and the table's function that's about to move its cube, with what it gets
+    "back"                                        every cube is about to go back to its waiting pocket
 """
 
 from __future__ import annotations
@@ -125,7 +126,7 @@ class Game:
     # -------------------------------------------------------------- one seat's choice
     def look(self, seat: int) -> tell.Turn:
         s, picture = self.told[seat], None
-        with self.door("ask", seat=seat):
+        with self.door("look", seat=seat):
             if s.see == "picture" and s.view != "blind":
                 self.live(game=self.log.name, seats=[seat], doing="looks", pictures=self.pictures)
                 picture = self.table.picture(seat)
@@ -137,7 +138,8 @@ class Game:
             n = self.n + 1 + (SEATS.index(seat) if s.game == "meeting" else 0)
             t.kept = {"picture": self.log.picture(t.image, f"{n:02d}-seat{seat}.png", s.keep != "none")}
             self.pictures[str(seat)] = t.kept["picture"]["file"]
-        return t
+        with self.door("ask", seat=seat, turn=t):
+            return t
 
     def record(self, t: tell.Turn, choice, calls, outcome, **more) -> None:
         self.n += 1
@@ -158,13 +160,13 @@ class Game:
                        text=t.text, **kept, calls=calls, answer=None if choice is None else tell.answer_of(self.s, seat, choice), choice=choice,
                        outcome=outcome, **more)
 
-    def on_table(self, seat, said, do, *args):
+    def on_table(self, seat, calls, do, *args):
         pocket = args[-1]
         arm = helper(pocket) if self.s.arm1 == "helped" and seat == 1 else seat
         now = {"game": self.log.name, "seats": [seat], "to": pocket, "arm": arm, "pictures": self.pictures}
         if self.watched:
             self.live(doing="waits", **now)
-        with self.door("move", seat=seat, said=said, do=do, args=args):
+        with self.door("move", seat=seat, calls=calls, do=do, args=args):
             self.live(doing="moves", **now)
             return do(*args)
 
@@ -215,7 +217,7 @@ class Game:
             if out == PLACED:
                 if any(p not in CELLS for p in self.before.values()):
                     try:
-                        more["moved"] = vars(self.on_table(seat, calls[-1]["text"], self.table.put, seat, choice))
+                        more["moved"] = vars(self.on_table(seat, calls, self.table.put, seat, choice))
                     except TableStopped as e:
                         more["moved"], bad = {"stopped": e.reason}, e
                 else:
@@ -248,7 +250,7 @@ class Game:
                 if k in moves and not bad:
                     pocket = PLATES[choice][k]
                     try:
-                        m = self.on_table(k, calls[-1]["text"], *((self.table.move, cubes[k]) if k in cubes else (self.table.put, k)), pocket)
+                        m = self.on_table(k, calls, *((self.table.move, cubes[k]) if k in cubes else (self.table.put, k)), pocket)
                         cubes[k], more["moved"] = m.cube, vars(m)
                     except TableStopped as e:
                         more["moved"], bad = {"stopped": e.reason}, e

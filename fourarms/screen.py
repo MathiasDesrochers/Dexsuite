@@ -85,8 +85,8 @@ def names(folder: str, game: str) -> dict[str, str]:
 
 @functools.lru_cache(maxsize=1)
 def table_map() -> dict:
-    """Where things are, for the drawing in the middle: the pockets, the lids, the signs (mm, x right, y up)."""
-    return {"pockets": POCKETS, "cells": sorted(CELLS), "lids": LIDS, "signs": {SIGNS[p]: SIGN_AT[p] for p in SIGNS}, "plates": PLATES}
+    """Where things are, for the drawing in the middle: the pockets, where the cubes wait, the lids, the signs (mm, x right, y up)."""
+    return {"pockets": POCKETS, "home": HOME, "cells": sorted(CELLS), "lids": LIDS, "signs": {SIGNS[p]: SIGN_AT[p] for p in SIGNS}, "plates": PLATES}
 
 
 class Page(BaseHTTPRequestHandler):

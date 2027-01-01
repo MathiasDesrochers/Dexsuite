@@ -1,0 +1,362 @@
+"""The control panel without a browser: what each of its buttons does in each state, who may press them, and the door at the arms."""
+
+import http.client
+import json
+import os
+import threading
+import time
+
+import pytest
+
+from fourarms import receiver as way_in
+from fourarms.door import Door, Held
+from fourarms.log import games, read
+from fourarms.panel import Panel, serve
+from fourarms.screen import state as on_screen
+from fourarms.tables import TableStopped, TextTable
+from fourarms.tests.test_receiver import Caller, first
+
+
+class Page:
+    """What the page does: its key, its buttons."""
+
+    def __init__(self, p: Panel):
+        self.p, self.server = p, serve(p, 0)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+
+    def __call__(self, path: str, body=None, key: str | None = None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), {"X-Key": self.p.key if key is None else key})
+        a = c.getresponse()
+        data = a.read()
+        c.close()
+        return a.status, json.loads(data) if a.headers["Content-Type"] == "application/json" else data
+
+    def do(self, what: str, **body) -> dict:
+        return self("/do/" + what, body)[1]
+
+    def until(self, what, wait=10.0) -> dict:
+        end = time.monotonic() + wait
+        while not what(s := self("/state")[1]):
+            assert time.monotonic() < end, {k: s[k] for k in ("phase", "why", "door", "lines")}
+            time.sleep(0.02)
+        return s
+
+    def start(self, **s) -> dict:
+        return self.do("start", **{"table": "text", "game": "connect5", "team": "follower", "games": "1", "view": "whole", "see": "words", **s})
+
+
+@pytest.fixture
+def page(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(way_in, "GOODBYE", 0.3)
+    with Panel(str(tmp_path / "runs"), str(tmp_path / "models.ini"), 0) as p:
+        it = Page(p)
+        yield it
+        it.server.shutdown()
+        it.server.server_close()
+
+
+def log(s: dict) -> list[dict]:
+    return read(games(s["run"]["folder"])[-1])
+
+
+def test_a_game_from_start_to_end(page):
+    assert page.until(lambda s: True)["phase"] == "idle" and page("/")[1].startswith(b"<!doctype html>")
+    assert page.start(games=2, seed=3) == {} and page.start() == {"no": "a game is on"}
+    s = page.until(lambda s: s["phase"] == "idle" and s["run"])
+    assert s["game"]["end"]["status"] == "finished" and [read(p)[-1]["status"] for p in games(s["run"]["folder"])] == ["finished"] * 2
+    assert all(k["who"] == "follower" and k["system"] and k["text"] and k["calls"][0]["text"] for k in s["game"]["seats"].values())
+    assert page.start(game="meeting", team="random,follower,stubborn,random") == {}
+    s = page.until(lambda s: s["phase"] == "idle" and s["game"].get("end"))
+    assert s["game"]["game"] == "meeting" and s["run"]["team"] == {"2": "random", "4": "follower", "3": "stubborn", "1": "random"}
+
+
+def test_one_move_at_a_time(page):
+    assert page.do("one", on=True) == {} and page.start(tries=3) == {}
+    for n in range(3):
+        s = page.until(lambda s: s["door"]["wants"] and s["door"]["wants"]["id"] == n + 1)
+        w = s["door"]["wants"]
+        time.sleep(0.2)
+        assert sum(x["at"] in "A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 C1 C2 C3 C4 C5 D1 D2 D3 D4 D5 E1 E2 E3 E4 E5".split() for x in s["game"]["cubes"].values()) == n, "it moved before the yes"
+        assert w["seat"] == w["arm"] == (2, 4, 3)[n] and w["start"] == f"{w['seat']}-1" and w["cube"] and s["game"]["now"]["doing"] == "waits"
+        k = s["game"]["seats"][str(w["seat"])]
+        assert json.loads(k["calls"][0]["text"]) and k["text"].startswith("This is your first turn"), "what it got and said, before the move"
+        assert page.do("yes", id=w["id"] + 1)["no"] and page.do("yes")["no"] and page.p.door.wants
+        assert page.do("yes", id=w["id"]) == {}
+    s = page.until(lambda s: s["phase"] == "idle")
+    assert [x["choice"] for x in log(s) if x["kind"] == "turn"] and s["game"]["end"]["cubes"] == 3 and page.do("yes", id=3)["no"]
+    assert page.start(tries=2) == {}                              # it's still on for the next game
+    page.until(lambda s: s["door"]["wants"])
+    page.do("one", on=False)                                     # the move that waits goes too
+    page.until(lambda s: s["phase"] == "idle")
+
+
+def test_the_same_with_arm_1_that_stands_still(page):
+    page.do("one", on=True)
+    page.start(arm1="helped", team="fourarms")
+    assert page.start(arm1="helped", tries=4) == {}
+    for n in range(4):
+        w = page.until(lambda s: s["door"]["wants"] and s["door"]["wants"]["id"] == n + 1)["door"]["wants"]
+        page.do("yes", id=w["id"])
+    s = page.until(lambda s: s["phase"] == "idle")
+    last = [x for x in log(s) if x["kind"] == "turn"][-1]
+    assert w["seat"] == 1 and w["arm"] in (2, 3) and {k: last["moved"][k] for k in ("arm", "cube", "start", "end")} == {k: w[k] for k in ("arm", "cube", "start", "end")}
+
+
+def test_pause_stop_and_reset(page):
+    me = Caller(page.p.receiver, page.do("invite")["ticket"])
+    assert page.start(team="outside") == {}
+    s = page.until(lambda s: s["phase"] == "playing" and s["run"]["waits"] == [2, 4, 3, 1])
+    me("/join", {"seats": [2, 4, 3, 1], "name": "theirs"})
+    x = me.turn(2)
+    s = page.until(lambda s: s["players"][0]["thinks"] == {"2": 0})
+    assert s["players"][0]["seats"] == [2, 4, 3, 1] and s["run"]["waits"] == [] and s["game"]["seats"]["2"]["text"] and s["game"]["seats"]["2"]["calls"] is None
+    assert page.do("pause", on=True) == {}
+    me("/answer", {"turn": x["turn"], "text": first(x)})         # what has begun ends: this move was asked for before, and waits too
+    s = page.until(lambda s: s["door"]["wants"])
+    assert s["door"]["paused"] and not [x for x in log(s) if x["kind"] == "turn"]
+    page.do("pause", on=False)
+    page.until(lambda s: len([x for x in log(s) if x["kind"] == "turn"]) == 1)
+    x = me.turn(4)
+    page.do("pause", on=True)
+    assert page.do("reset")["no"] and page.start()["no"] == "a game is on"
+    assert page.do("stop") == {"said": []}                       # paused, and a player thinks: it stops all the same
+    s = page.until(lambda s: s["phase"] == "stopped")
+    assert s["why"] == "stopped on the panel" and s["game"]["end"]["status"] == "stopped" and s["game"]["on_board"] == 1
+    assert me("/answer", {"turn": x["turn"], "text": first(x)})[0] == 409 and all(me("/next", {"seat": k})[1]["over"] == [{"status": "stopped"}] for k in (2, 4, 3, 1))
+    assert page.start() == {"no": "reset the table first"} and page.p.table.where() != TextTable().where()
+    assert page.do("reset") == {}
+    s = page.until(lambda s: s["phase"] == "idle")
+    assert s["game"] == {"waiting": ""} and not s["door"]["paused"]
+    page.do("one", on=True)
+    page.start(team="outside", tries=2)                          # the same player is still there, and plays again
+    x = me.turn(2)
+    me("/answer", {"turn": x["turn"], "text": first(x)})
+    page.until(lambda s: s["door"]["wants"])
+    page.do("stop")                                              # stopped while a move waits for its yes: it isn't made, and what was said is kept
+    s = page.until(lambda s: s["phase"] == "stopped")
+    (t,) = [x for x in log(s) if x["kind"] == "turn"]
+    assert t["moved"] == {"stopped": "stopped on the panel"} and t["calls"][0]["text"] and s["game"]["on_board"] == 0
+    page.do("reset"), page.until(lambda s: s["phase"] == "idle")
+
+
+def test_stop_before_anything_and_while_nobody_has_come(page):
+    assert page.do("stop") == {"said": []} and page.until(lambda s: True)["phase"] == "idle"
+    page.start(team="outside,follower,follower,follower")
+    page.until(lambda s: s["phase"] == "playing" and s["run"]["waits"] == [2])
+    page.do("stop")
+    s = page.until(lambda s: s["phase"] == "stopped")
+    assert games(s["run"]["folder"]) == [] and "stopped on the panel" in s["why"]
+    page.do("reset"), page.until(lambda s: s["phase"] == "idle")
+    assert page.start() == {} and page.until(lambda s: s["phase"] == "idle" and s["game"].get("end"))["game"]["end"]["status"] == "finished"
+
+
+def test_what_it_says_no_to(page, tmp_path):
+    for bad, why in (({"team": "os:system"}, "nobody here"), ({"team": "nobody"}, "nobody here"), ({"team": "follower,follower"}, "one name, or four"), ({"table": "os:system"}, "no such table"),
+                     ({"game": "chess"}, "game is one of"), ({"tries": "0"}, "tries"), ({"games": "x"}, "invalid literal"), ({"view": "nearest", "game": "meeting"}, "two views")):
+        assert why in page.start(**bad)["no"], bad
+    if page.p.no_real:
+        assert page.start(table="real")["no"] == page.p.no_real
+    (tmp_path / "models.ini").write_text("[dear]\nserver = openai\naddress = http://127.0.0.1:9/v1\nname = x\nprice = 1 2\n")
+    assert "--budget" in page.start(team="dear")["no"] and page("/choices")[1]["models"] == {"dear": {"called": "x", "see": "picture", "free": False}}
+    for what, body in (("pause", {}), ("one", {"on": 1}), ("open", {"on": True}), ("fly", {}), ("ticket", {"number": 9}), ("dismiss", {})):
+        assert page.do(what, **body)["no"]
+    assert page.until(lambda s: True)["phase"] == "idle"
+
+
+def test_nobody_gets_in_without_the_key(page):
+    me = Caller(page.p.receiver, page.do("invite")["ticket"])
+    for path in ("/state", "/choices", "/map", "/pictures/0000/01-seat2.png"):
+        assert page(path, key="")[0] == page(path, key=me.ticket)[0] == 403
+    for what in ("start", "stop", "yes", "invite", "open"):
+        assert page("/do/" + what, {}, key="nope")[0] == 403
+    for path in ("/state", "/choices", "/map", "/do/stop", "/do/open"):            # and the players' port knows nothing of all this
+        assert me(path)[0] == 404 and me(path, {})[0] == 404
+    for bad in ("/pictures/../../run.json", "/pictures/0000/..%2f..%2frun.json", "/run.json", "/panel.py"):
+        assert page(bad)[0] == 404
+
+
+def test_tickets_are_shown_only_when_asked_for(page, capsys, tmp_path):
+    a, b = page.do("invite"), page.do("invite")
+    assert a["number"] == 1 and b["number"] == 2 and page.do("ticket", number=1) == a
+    page.start(team="outside", tries=2)
+    Caller(page.p.receiver, b["ticket"]).plays(first)
+    s = page.until(lambda s: s["phase"] == "idle" and s["game"].get("end"))
+    everything = json.dumps(s) + json.dumps(page("/choices")[1]) + capsys.readouterr().out
+    for at, _, files in os.walk(tmp_path):
+        everything += "".join(open(os.path.join(at, f), encoding="utf-8").read() for f in files if f.endswith((".json", ".jsonl")))
+    assert a["ticket"] not in everything and b["ticket"] not in everything and page.p.key not in everything
+    assert page.do("dismiss", number=2) == {} and page.do("ticket", number=2)["no"] and Caller(page.p.receiver, b["ticket"])("/next", {"seat": 2})[0] == 401
+
+
+def test_the_screen_for_people_says_nothing_more(page):
+    """S26's page beside the table reads the same files: while a move waits, it has words for it, and never what an LLM said."""
+    page.do("one", on=True)
+    page.start(tries=2)
+    s = page.until(lambda s: s["door"]["wants"])
+    seen = on_screen(s["run"]["folder"])
+    assert seen["now"]["doing"] == "waits" and "calls" not in json.dumps(seen) and "follower" not in json.dumps(seen)
+    page.do("stop"), page.until(lambda s: s["phase"] == "stopped")
+
+
+# ---------------------------------------------------------------------- the door, with arms that are only a list
+class ArmError(RuntimeError):
+    pass
+
+
+class Arms(TextTable):
+    """A table whose moves go through an arm's own functions, as the real one's do."""
+
+    class Arm:
+        speed = 1
+
+        def __init__(self, k, did):
+            self.k, self.did = k, did
+
+        def read(self):
+            return f"arm {self.k} is there"
+
+        def follow(self, way):
+            self.did.append((self.k, way))
+
+        gripper = home = something_new = follow
+
+    def __init__(self):
+        super().__init__(helped=True)
+        self.did = []
+        self.links = {k: self.Arm(k, self.did) for k in (2, 3, 4)}
+        self.other = {}                                          # {the arm that was named: the one that goes}
+
+    def _go(self, cube, arm, pocket):
+        arm = self.other.get(arm, arm)
+        for k in range(3):
+            self.links[arm].follow(f"{cube} {k}")
+        return super()._go(cube, arm, pocket)
+
+
+@pytest.fixture
+def door(monkeypatch):
+    """A door at such a table, its ways to stop left out: those need the real driver (``test_real_door.py``)."""
+    import sys
+    import types
+
+    driver = types.ModuleType("edwin_real.driver")
+    driver.ArmError = ArmError
+    monkeypatch.setitem(sys.modules, "edwin_real", types.ModuleType("edwin_real"))
+    monkeypatch.setitem(sys.modules, "edwin_real.driver", driver)
+    monkeypatch.setattr(Door, "_way_to_stop", lambda self, x: types.SimpleNamespace(stop=lambda: {"s": 0.1, "how": "stop"}, close=lambda: None))
+    d, t = Door(say=lambda *_: None), Arms()
+    t.mover = types.SimpleNamespace(choices=lambda seat, to, where: [(next(c for c, p in where.items() if p.startswith(f"{seat}-")), 3 if seat == 1 else seat)], hands=lambda seat: (seat,))
+    d.at(t)
+    return d
+
+
+def in_thread(f):
+    got = []
+
+    def run():
+        try:
+            got.append(f())
+        except Exception as e:
+            got.append(e)
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t, got
+
+
+def put(d, seat, to):
+    def f():
+        with d("move", seat=seat, calls=[{"text": "x"}], do=d.table.put, args=(seat, to)):
+            return d.table.put(seat, to)
+    return in_thread(f)
+
+
+def test_nothing_moves_while_the_door_is_closed_nor_before_the_yes(door):
+    t = door.table
+    assert not door.open and door.one and isinstance(t.links[2], Held)
+    for what in ("follow", "gripper", "home", "something_new"):      # no way around it, whatever the table's code calls
+        with pytest.raises(ArmError, match="the door is closed"):
+            getattr(t.links[2], what)("x")
+    assert t.links[2].read() == "arm 2 is there" and t.links[2].speed == 1 and t.did == []
+    th, got = put(door, 2, "A1")
+    time.sleep(0.4)
+    assert door.wants == {"kind": "move", "seat": 2, "arm": 2, "cube": "orange1", "start": "2-1", "end": "A1", "id": 1} and t.did == []
+    door.let(yes=1)                                              # a yes alone doesn't open the door
+    time.sleep(0.4)
+    assert t.did == [] and th.is_alive()
+    door.let(open=True)
+    th.join(5)
+    assert got[0].end == "A1" and len(t.did) == 3
+    th, got = put(door, 4, "A2")
+    time.sleep(0.4)
+    assert len(t.did) == 3 and door.wants["id"] == 2, "the next one waits for its own yes"
+    door.let(one=False)
+    th.join(5)
+    assert len(t.did) == 6
+    with pytest.raises(ArmError):                                # between two moves, nothing
+        t.links[4].follow("x")
+    door.let(open=False)
+    th, got = put(door, 3, "A3")
+    time.sleep(0.4)
+    assert len(t.did) == 6 and door.stop("enough") and th.join(5) is None and isinstance(got[0], TableStopped) and len(t.did) == 6
+    door.leave()
+    t.links[2].follow("x")                                       # the table's own again
+    assert len(t.did) == 7
+
+
+def test_another_arm_than_the_one_that_was_named_asks_again(door):
+    t = door.table
+    door.let(open=True)
+    t.other = {2: 3}
+    th, got = put(door, 2, "A1")
+    time.sleep(0.1)
+    door.let(yes=1)
+    time.sleep(0.4)
+    assert t.did == [] and door.wants["id"] == 2 and door.wants["arm"] == 3 and door.wants["instead"] == 2
+    door.let(yes=2)
+    th.join(5)
+    assert [k for k, _ in t.did] == [3] * 3 and got[0].arm == 3
+
+
+def test_stop_in_the_middle_of_a_move_and_nobody_watching(door):
+    t, go_on = door.table, threading.Event()
+    follow = Arms.Arm.follow
+
+    class Slow(Arms.Arm):
+        def follow(self, way):
+            follow(self, way)
+            go_on.wait(5)
+    door.arms[2].__class__ = Slow
+    door.let(open=True, one=False, watched=lambda: False)
+    th, got = put(door, 2, "A1")
+    time.sleep(0.5)
+    assert t.did == [], "nobody has the page open: no move begins"
+    door.let(watched=lambda: True)
+    while not t.did:
+        time.sleep(0.01)
+    assert sorted(door.stop("enough")) == ["arm 2 stands still", "arm 3 stands still", "arm 4 stands still"]
+    go_on.set()
+    th.join(5)
+    assert isinstance(got[0], ArmError) and len(t.did) == 1, "the next leg isn't begun"
+
+
+def test_putting_the_cubes_back_is_one_yes(door):
+    t = door.table
+    door.let(open=True, one=False)
+    put(door, 2, "A1")[0].join(5), put(door, 4, "A2")[0].join(5)
+    door.let(one=True)
+
+    def back():
+        with door("back"):
+            for k in (4, 2):
+                t.links[k].follow("back")
+            t.clear()
+    th, _ = in_thread(back)
+    time.sleep(0.3)
+    assert door.wants == {"kind": "back", "seat": None, "arm": None, "cubes": 2, "id": 3} and len(t.did) == 6
+    door.let(yes=3)
+    th.join(5)
+    assert len(t.did) == 8
+    with door("back"):                                           # nothing to put back, nothing to ask
+        pass

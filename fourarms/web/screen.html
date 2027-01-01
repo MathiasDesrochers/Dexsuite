@@ -59,7 +59,7 @@ function draw(x){
  const now=x.now||{},on=(now.seats||[]).map(String);
  for(const[s,e]of Object.entries(seats)){const k=x.seats[s],eye=e.querySelector(".eye"),f=e.querySelector("footer"),active=on.includes(s)||(!on.length&&!x.end&&x.last&&String(x.last.seat)===s);
   e.classList.toggle("active",active);e.querySelector(".chip").style.background=HEX[k.colour];e.querySelector(".who").textContent=names?names[s]:"";
-  e.querySelector(".does").textContent=on.includes(s)?{looks:"looks",thinks:"thinks",moves:now.arm&&String(now.arm)!==s?"decides":"moves"}[now.doing]||"":"";
+  e.querySelector(".does").textContent=on.includes(s)?{looks:"looks",thinks:"thinks",waits:"has decided",moves:now.arm&&String(now.arm)!==s?"decides":"moves"}[now.doing]||"":"";
   const src=(now.pictures&&now.pictures[s])||k.picture;
   if(src){let i=eye.querySelector("img");if(!i){i=$("img",{alt:"what arm "+s+" sees"});eye.replaceChildren(i)}if(i.getAttribute("src")!==src)i.src=src}
   else eye.replaceChildren(k.words?$("pre",{text:k.words}):$("span",{text:x.view==="blind"?"sees nothing":"hasn't looked yet"}));
@@ -67,7 +67,7 @@ function draw(x){
    f.append($("span",{class:o==="placed"?"":"taken",text:o==="placed"?`chose ${what}`:o==="taken"?`chose ${what}: taken, turn lost`:"no valid answer, turn lost"}));
    if(k.line)f.append($("span",{class:"goes",text:`, going for ${k.line[0]} to ${k.line[4]}`}))}}
  const m=x.last&&x.last.moved,s=x.last&&x.last.seat;let a="",b="";
- if(on.length&&now.doing){a=on.length>1?"All four "+{looks:"look",thinks:"think"}[now.doing]:`Arm ${on[0]} `+{looks:"looks",thinks:"thinks",moves:"decided"}[now.doing];if(now.doing==="moves"){if(now.arm&&String(now.arm)!==on[0])a+=`, arm ${now.arm} moves its cube`;b=`to ${now.to}`}}
+ if(on.length&&now.doing){a=on.length>1?"All four "+{looks:"look",thinks:"think"}[now.doing]:`Arm ${on[0]} `+{looks:"looks",thinks:"thinks",waits:"has decided",moves:"decided"}[now.doing];if(now.doing==="moves"){if(now.arm&&String(now.arm)!==on[0])a+=`, arm ${now.arm} moves its cube`;b=`to ${now.to}`}}
  else if(s&&!x.end)a=m&&m.arm&&m.arm!==s?`Arm ${s} decided, arm ${m.arm} moved its cube`:m?`Arm ${s} decided and moved`:`Arm ${s} lost its turn`;
  if(m&&m.arm&&m.arm!==s&&on.length)b=`Arm ${s} decided the last move, arm ${m.arm} moved its cube`;
  id("now").textContent=a;id("then").textContent=step!==null?`turn ${x.turns} of ${x.total} (arrow keys; End for live)`:b;

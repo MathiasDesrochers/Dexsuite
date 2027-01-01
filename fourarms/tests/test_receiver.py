@@ -494,7 +494,7 @@ def test_the_door_is_asked_before_every_move_and_changes_nothing(tmp_path, game)
     run(s, str(tmp_path / "without"), TextTable(helped=True), lambda *_: None)
     moves = [a for w, a in asked if w == "move"]
     assert len(moves) == Counting.moves == sum(isinstance(x.get("moved"), dict) for x in turns(tmp_path / "with")) > 8 and [w for w, _ in asked].count("back") == 2
-    assert all(json.loads(a["said"]) and a["args"][-1] in tell.CELLS and a["do"].__name__ in ("put", "move") for a in moves)
+    assert all(json.loads(a["calls"][-1]["text"]) and a["args"][-1] in tell.CELLS and a["do"].__name__ in ("put", "move") for a in moves)
     strip = lambda d: [{k: v for k, v in x.items() if k != "calls"} for x in turns(d)]
     assert strip(tmp_path / "with") == strip(tmp_path / "without")
 

@@ -1,4 +1,4 @@
-"""python -m fourarms <command>: play, results, show, screen, film, replay, models, stand-in. ``<command> --help`` says more."""
+"""python -m fourarms <command>: play, panel, results, show, screen, film, replay, models, stand-in. ``<command> --help`` says more."""
 
 from __future__ import annotations
 
@@ -101,6 +101,27 @@ def screen(args) -> int:
     return 0
 
 
+def panel(args) -> int:
+    import signal
+    import webbrowser
+
+    from fourarms.panel import Panel, serve
+
+    signal.signal(signal.SIGTERM, signal.default_int_handler)            # ended from outside: as Ctrl+C, so that no arm goes on
+    with Panel(args.out, args.models, args.players, args.listen, args.go) as p:
+        server = serve(p, args.port)
+        url = f"http://127.0.0.1:{server.server_address[1]}/#{p.key}"
+        print(f"The panel: {url}\n(only with the part behind the #: it's the key)\nPlayers come in at {p.receiver.address}. Ctrl+C closes both", flush=True)
+        if args.open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("Closing: what moves is stopped", flush=True)
+        server.server_close()
+    return 0
+
+
 def film(args) -> int:
     import os
 
@@ -180,6 +201,15 @@ def main(argv=None) -> int:
     p.add_argument("run", help="the run's folder, also while it plays")
     p.add_argument("--port", type=int, default=8060)
     p.set_defaults(do=screen)
+    p = sub.add_parser("panel", help="the control panel: a page to choose the table, the game and who plays, to start, pause and stop, and to let players from outside in")
+    p.add_argument("--port", type=int, default=8061, help="the page's own (default: 8061). It's for this computer alone")
+    p.add_argument("--players", type=int, default=8070, metavar="PORT", help="where players from outside come in (default: 8070)")
+    p.add_argument("--listen", default="127.0.0.1", metavar="ADDRESS", help="for the players, not for the page: another address of this computer, on a private network (default: 127.0.0.1)")
+    p.add_argument("--models", default="models.ini", help="the file that says what each model is")
+    p.add_argument("--out", default="runs/panel", help="the folder for the games")
+    p.add_argument("--open", action="store_true", help="open it in the browser")
+    p.add_argument("--go", action="store_true", help="the real table is the real arms. Without it: pretend arms and cameras, the same code")
+    p.set_defaults(do=panel)
     p = sub.add_parser("replay", help="play logged games again from their files, and say if they end the same")
     p.add_argument("runs", help="a run's folder, or one game's file")
     p.set_defaults(do=replay)
