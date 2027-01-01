@@ -1,298 +1,66 @@
-"""``do_move(arm, piece, to)`` on the real arm: the sim's own planner, the sim's names, no camera.
+"""A cube goes from one pocket to another, for real.
 
-    t = RealTable({1: link}, {1: place}, {"red1": Block("C2")})
-    t.do_move(1, "red1", "C4")                   # {"ok", "reason", ...}
+    pl = planner(link, place)                               # fourarms/plan.py's, with this arm and the others where they really stand
+    way = pl.way("blue1", "B3", {"blue1": "4-1", ...})      # the whole move, worked out before anything moves
+    play(link, way, place, speed=3)                         # {"ok", "reason", "cube", ...}
 
-A move is planned whole (``edwin_sim.moves_gen3.plan``), written as the sim writes its joint paths, checked whole by
-``guards.py``, then played leg by leg: to the piece, close, carry, open, back to Kinova's Home. ``replay`` plays such a
-file, the sim's or ours. ``height``: the same move this much higher, over the table instead of on it.
+``plan.py`` finds the way in its own model; every leg of it is then checked by ``guards.py``, which shares no code with it, before the first one
+moves. Played leg by leg: to the cube, close, carry, let go, close, touch the cube's top, back to where the arm waits.
+
+The fingers say whether the cube is there. They stop on it when they close; if they close further on the way, it has slipped: the arm stops and says
+over which pocket that was. And once it has let go, they must close to nothing.
 """
 
 from __future__ import annotations
 
 import contextlib
 import math
-import os
-import threading
-from dataclasses import dataclass, replace
+import time
 
 import numpy as np
 
-from edwin_real import model, shape
+from edwin_real import model
+from edwin_real.driver import Slipped
 from edwin_real.guards import Refused
-from edwin_real.paths import Path, legs, to_json
+from edwin_real.paths import Path
 from edwin_real.place import Place
+from fourarms import plan
+from fourarms.board import POCKETS, SEATS
 
 DEG = model.DEG
-TIP_GAP = 0.010            # m: the fingertips stop this far above the table (4 mm in the sim, which knows its table)
-SIDE_GAP = 0.012           # m: the fingers open this much wider than the piece, each side (6 mm in the sim)
-LEAN_GAP = 0.008           # m: the same for a hand that leans. It has one way to turn, so on cells of 68 mm its fingers open between a cube and the next
-#                            two: 7 mm to its own, 7.5 to theirs (with 12, 11 and under 4)
 NEAR = 0.005               # m: the table's margin during a measured move
-SQUEEZE = 0.010            # m: the fingers are asked to close this much past the piece's width, no more
-WIDTH_OFF = 0.006          # m: what the fingers stopped on may be this much wider or narrower than the piece
-AIR = (0.063, 0.043, 0.028)      # m: a move is planned this far from the other arms, the first of these that leaves it a way. The sim keeps
-#                                  15 mm: it knows where they are. All moves of the 3x3 and the 4x4 have one at 43 mm (30 Dec 2026)
+SQUEEZE = 0.010            # m: the fingers are asked to close this much past the cube's width, no more
+WIDTH_OFF = 0.006          # m: what the fingers stop on may be this much wider or narrower than a cube
+SHUT = 0.005               # m: closed fingers that stop wider than this hold something
+OVER = 0.012               # m: a cube that slips this near the middle of its pocket, the hand still going up, has fallen back in
 
 
-@dataclass
-class Block:
-    """A cube at a place of the sim's board, its sides along the table's axes."""
-
-    at: str
-    side: float = 0.040
+def table_home(arm: int = 1) -> np.ndarray:
+    """Where this arm waits (rad): folded back behind its base, out of the others' way."""
+    return plan.pose("wait", arm)
 
 
-class NoPlan(RuntimeError):
-    """The planner found no way. Nothing moved."""
+def planner(link, place: Place, grid: bool = True, wait=None) -> plan.Planner:
+    """``plan.Planner`` for this connected arm where it stands, around the others where they are now, as far from each as the guards want.
+    ``wait``: where its moves end, if not where it waits."""
+    o = link.guards.others
+    arms = o.arms if o else {}
+    bases = {place.arm: (place.pos, place.yaw), **{k: (s.where[1], s.where[2]) for k, s in arms.items()}}
+    standing = {k: plan.Standing(s.q, o.keep(k), plan.A.GRIP_OPEN + s.grip * (plan.A.GRIP_CLOSED - plan.A.GRIP_OPEN)) for k, s in arms.items()}
+    own = plan.Planner(place.arm, bases, standing, wait, grid)
+    floor = place.floor()
 
-
-def _sim():
-    """S5's planner, told where the arm's model is: asking DexSuite would load PyTorch and a simulator."""
-    from edwin_sim import gen3lite, gen3lite_plan, moves_gen3
-
-    if gen3lite.model_source is not _model:
-        gen3lite.model_source = _model
-        gen3lite.model_path.cache_clear()
-    return gen3lite, gen3lite_plan, moves_gen3
-
-
-def _model() -> str:
-    return shape.MODEL
-
-
-def places() -> dict:
-    """The sim's places by name: {name: (x, y)} (m)."""
-    from edwin_sim import layout_gen3_lite as L
-
-    out = {k: np.array(v, float) for k, v in L.grid(5).items()}
-    for a, sl in L.corner_slots().items():
-        out.update({f"s{a}_{k + 1}": np.array(xy, float) for k, xy in enumerate(sl)})
-    return out
-
-
-def table_home() -> np.ndarray:
-    """Where the arms of a table for four wait (rad): folded back behind their bases, out of each other's way. Kinova's
-    own Home holds the hand out over the middle: fine for one arm, not for four."""
-    from edwin_sim import layout_gen3_lite as L
-
-    return np.asarray(L.HOME_Q, float)
-
-
-_CLASS: dict = {}
-
-
-def _planner_class():
-    """The sim's planner, keeping more air from the other arms than the sim does: ``airs``, tried in that order."""
-    P = _sim()[1]
-    if P.Planner in _CLASS:
-        return _CLASS[P.Planner]
-
-    @contextlib.contextmanager
-    def keeping(**air):
-        was = {k: P.MARGIN[k] for k in air}
-        P.MARGIN.update(air)
+    def low(q):
+        """The guards take the fingers as wide as they go: in a leaning hand they come lower than the ones that hold a cube."""
+        g, was = link.guards, link.guards.floor
+        g.floor = floor
         try:
-            yield
+            return "the hand - the table" if g.lowest(q)[0][0] < NEAR + 0.001 else ""
         finally:
-            P.MARGIN.update(was)
+            g.floor = was
 
-    class Planner(P.Planner):
-        """``airs``: from the other arms of the game. ``apart``: from the ``fixed`` ones (``others.Others.boxes``)."""
-
-        def __init__(self, airs, apart, *a, **kw):
-            from edwin_real.guards import Floor, Guards
-
-            self.airs, self.air, self.apart = tuple(airs), max(airs), max(apart, P.MARGIN["fixed"])
-            with keeping(arm=self.air, fixed=self.apart):
-                super().__init__(*a, **kw)
-            self._low = Guards(camera=True, floor=Floor(np.array([0.0, 0.0, -self.base_pos[2]]))).lowest
-
-        def hits(self, q, g, *a, **kw):
-            with keeping(arm=self.air, fixed=self.apart):
-                hit = super().hits(q, g, *a, **kw)
-            # the guards take the fingers as wide as they go: in a leaning hand they come 2 cm lower than the ones that hold a cube
-            return hit or (["the hand - the table"] if self._low(q)[0][0] < NEAR + 0.001 else [])
-
-        def way(self, q0, q1, g, **kw):
-            """``connect``, with as much air as leaves it a way."""
-            path, why = None, ""
-            for self.air in self.airs:
-                if self.air > min(self.airs) and (self.hits(q0, g) or self.hits(q1, g)):
-                    continue
-                path, why = self.connect(q0, q1, g, **kw)
-                if path is not None:
-                    break
-            return path, why
-
-    _CLASS[P.Planner] = Planner
-    return Planner
-
-
-def planner(place: Place, others: dict | None = None, home=None, keep: float = 0.0, beside: tuple = (), lean=0.0):
-    """The sim's planner for this arm where it really stands. ``others``: {arm: Place} of the arms that stand by, at
-    ``home`` (default: Kinova's Home), where this one goes back too. ``keep``: what the guards keep from them (m): a way nearer
-    than that would only be refused. ``beside``: what else stands there and how far to stay from it (``others.Others.boxes``).
-    ``lean``: how far the hand leans outward to take a cube and put it down (rad), or the ones it may try in order (``tables.leans``)."""
-    P = _sim()[1]
-    bases = {p.arm: (p.pos, p.yaw) for p in [place, *(others or {}).values()]}
-    table = P.Solid("box", (1.6, 1.6, 0.03), np.array([0.0, 0.0, -0.015]))
-    airs = [a for a in AIR if a > keep + 0.002] or [keep + 0.003]
-    solids, apart = beside or ({}, 0.0)
-    return _planner_class()(airs, apart + 0.002, place.arm, bases, model.HOME if home is None else home, table, solids, lean)
-
-
-def planner_among(arm, place: Place, known: dict | None = None, home=None, lean=0.0):
-    """The planner for this connected arm among those its guards know of. ``known``: {arm: Place} of the ones that wait at ``home``;
-    any other is gone around where it is now."""
-    o, known = arm.guards.others, known or {}
-    return planner(place, known, home, o.keeps(known) if o else 0.0, o.boxes(place, known) if o else (), lean)
-
-
-def solid(b: Block, height: float = 0.0, spots: dict | None = None):
-    _, P, _ = _sim()
-    x, y = (spots or places())[b.at]
-    return P.Solid("box", (b.side,) * 3, np.array([x, y, height + b.side / 2]))
-
-
-def plan_move(pl, pid: str, blocks: dict, to: str, now, height: float = 0.0, spots: dict | None = None) -> dict:
-    """The whole move as a joint-path file (``paths.check_file``), planned from joint pose ``now``. ``spots``: the board's
-    places, {name: (x, y)} (default: the shape board's). Raises ``NoPlan``."""
-    G, P, M = _sim()
-    where = spots or places()
-    if pid not in blocks:
-        raise NoPlan(f"there is no piece {pid}; there is {', '.join(sorted(blocks)) or 'none'}")
-    if to not in where:
-        raise NoPlan(f"there is no place {to}")
-    taken = [k for k, b in blocks.items() if b.at == to]
-    if taken:
-        raise NoPlan(f"{to} is taken by {taken[0]}")
-    b = blocks[pid]
-    if any(pl.leans):
-        grasps = [(v, M.cube_grasp(b.side, 0.0, lean=v, tip_gap=TIP_GAP, side_gap=LEAN_GAP)) for v in pl.leans]
-    else:
-        g = M.cube_grasp(b.side, 0.0)
-        tip = g.up + b.side / 2 - M.TIP_GAP
-        z = (max(tip + TIP_GAP - b.side, 0.120), tip - 0.004)
-        g = replace(g, up=tip + TIP_GAP - b.side / 2, g_open=G.Grip.angle_for(b.side + 2 * SIDE_GAP, *z),
-                    g_hold=G.Grip.angle_for(b.side, *z))
-        grasps = [(0.0, g)]
-    others = {k: solid(x, height, where) for k, x in blocks.items() if k != pid}
-    goal = np.array([*where[to], height + b.side / 2 + M.DROP])
-    yaws = [k * math.pi / 2 for k in range(-1, 3)]
-    first = ""
-    for pl.air, (pl.lean, g) in ((a, x) for a in pl.airs for x in grasps):
-        mv, why = M.plan(pl, pid, solid(b, height, where), others, g, goal, yaws, q_start=np.asarray(now, float))
-        if mv is not None:
-            break
-        first = first or why
-    else:
-        raise NoPlan(first if len(grasps) > 1 else why)
-    return _file(pl.id, pid, to, mv, ratio(g.g_open), ratio(g.g_hold), b.side, height)
-
-
-def ratio(g: float) -> float:
-    """Kinova's gripper position (0 open, 1 closed) for the finger joint's angle."""
-    G = _sim()[0]
-    return float((G.GRIP_OPEN - g) / (G.GRIP_OPEN - G.GRIP_CLOSED))
-
-
-def _file(arm, pid, to, mv, r_open, r_hold, side, height) -> dict:
-    t, q, grip = [], [], []
-
-    def add(tr, r):
-        t0 = t[-1] + 0.01 if t else 0.0
-        t.extend((tr.t - tr.t[0] + t0).tolist())
-        q.extend(np.asarray(tr.q).tolist())
-        grip.extend([r] * len(tr.t))
-
-    def work(r):                                   # the arm stands still while the gripper works
-        t.append(t[-1] + 0.5)
-        q.append(q[-1])
-        grip.append(r)
-
-    add(mv.to_piece, r_open)
-    work(r_hold)
-    add(mv.carry, r_hold)
-    work(r_open)
-    add(mv.back, r_open)
-    return to_json(dict(robot="gen3_lite", arm=arm, piece=pid, to=to, t_s=t, q_rad=q, grip=grip,
-                        side_mm=round(1000 * side, 1), height_mm=round(1000 * height, 1)))
-
-
-AT_HOME = 1.0 * DEG
-FINGERS_CLOSED = 0.9       # Kinova's ratio: the planners take the arms that wait with their fingers closed
-
-
-class RealTable:
-    """One arm, or several on one table: then only one moves at a time, and before each move every other one is read: it
-    must be home, still, its fingers closed and without a fault."""
-
-    def __init__(self, links: dict, places_: dict, blocks: dict, say=print, spots: dict | None = None, lean: dict | None = None):
-        """``links``: {arm: driver.Arm}; ``places_``: {arm: place.Place}; ``blocks``: {piece: Block}; ``spots``: the
-        board's places, {name: (x, y)} (default: the shape board's); ``lean``: {arm: how far its hand may lean outward for a cube (rad)}, the square table's."""
-        self.links, self.places, self.blocks, self.say, self.spots, self.lean = links, places_, dict(blocks), say, spots, dict(lean or {})
-        among = len(links) > 1 or any(x.guards.others for x in links.values())
-        self.home = table_home() if among else model.HOME             # one arm among others waits as they do
-        self._planners: dict = {}
-        self._one = threading.Lock()
-
-    def away(self, arm: int) -> str:
-        """Why this arm isn't waiting as it should, or ''."""
-        s = self.links[arm].read()
-        off = float(np.abs((s.q - self.home + np.pi) % (2 * np.pi) - np.pi).max())
-        if s.faults:
-            return f"arm {arm} is in fault ({', '.join(s.faults)})"
-        if not s.still:
-            return f"arm {arm} is moving"
-        if off > AT_HOME:
-            return f"arm {arm} isn't home ({off / DEG:.0f} deg off)"
-        if s.grip < FINGERS_CLOSED:
-            return f"arm {arm} waits with its fingers open"
-        return ""
-
-    def planner(self, arm: int):
-        if arm not in self._planners:
-            self._planners[arm] = planner_among(self.links[arm], self.places[arm], {a: p for a, p in self.places.items() if a != arm}, self.home,
-                                                self.lean.get(arm, 0.0))
-        return self._planners[arm]
-
-    def do_move(self, arm: int, piece: str, to: str, height: float = 0.0, with_block: bool = True, speed: float = 1.0,
-                keep: str | None = None) -> dict:
-        """The same call as ``edwin_sim.api.do_move``. Never raises for a refusal: it says why. ``with_block`` False: the
-        whole move with nothing in the fingers. ``keep``: the joint path is written there."""
-        if arm not in self.links:
-            return {"ok": False, "reason": f"arm {arm} isn't connected", "moved": False}
-        if not self._one.acquire(blocking=False):
-            return {"ok": False, "reason": "another arm is moving: one at a time", "moved": False}
-        try:
-            return self._do_move(arm, piece, to, height, with_block, speed, keep)
-        finally:
-            self._one.release()
-
-    def _do_move(self, arm, piece, to, height, with_block, speed, keep):
-        import json
-
-        link = self.links[arm]
-        try:
-            for a in self.links:
-                why = "" if a == arm else self.away(a)
-                if why:
-                    raise Refused(why)
-            if len(self.links) > 1 and set(self.places) != set(self.links):
-                raise Refused("every arm on the table must be connected and have its place")
-            d = plan_move(self.planner(arm), piece, self.blocks, to, link.read().q, height, self.spots)
-            if keep:
-                with open(keep, "w") as f:
-                    json.dump(d, f)
-            out = replay(link, d, self.places[arm], with_block=with_block, speed=speed, say=self.say)
-        except (NoPlan, Refused) as e:
-            return {"ok": False, "reason": f"arm {arm}: {piece} to {to}: {e}; refused before moving", "moved": False}
-        if out["ok"] and out["moved"] and with_block and not height:
-            self.blocks[piece] = replace(self.blocks[piece], at=to)
-        if len(self.links) > 1 and out["moved"]:
-            link.gripper(1.0)                               # it waits with its fingers closed
-        return out
+    own.more_no = low
+    return own
 
 
 @contextlib.contextmanager
@@ -312,128 +80,131 @@ def near_the_table(link, place: Place, needed: float):
         g.floor, g.margin = old
 
 
-def prepare(link, d: dict, place: Place, speed: float = 1.0, now=None):
-    """Every leg of a joint-path file, checked in one go before the first one moves: [(Path, sent, gripper)], and the
-    lowest point (m). Raises ``Refused``. Call inside ``near_the_table``."""
-    mv = legs(d)
-    out, low, at, grip = [], np.inf, now, mv.info["grip_start"]
-    for k, (p, then) in enumerate(mv.legs):
-        if p.seconds > 0 or len(p.q) > 1:
-            fine, send = link.prepare(p, speed, at, grip)
-            low = min(low, float(link.guards.lowest(fine.q)[0].min()))
-            at = fine.q[-1]
-            out.append((p, fine, then))
-        else:
-            out.append((p, None, then))
-        grip = grip if then is None else then
+def prepare(link, way: plan.Way, speed: float = 1.0, now=None) -> tuple:
+    """Every leg, checked before the first one moves: ([(Path, its real times, the fingers after it or None)], lowest point (m)). Raises
+    ``Refused``. Call inside ``near_the_table``."""
+    out, low, at, grip = [], np.inf, now, plan.ratio(way.fingers)
+    for leg in way.legs:
+        p = Path(leg.t, leg.q, leg.name)
+        fine, _ = link.prepare(p, speed, at, grip)
+        low = min(low, float(link.guards.lowest(fine.q)[0].min()))
+        at = fine.q[-1]
+        out.append((p, fine, None if leg.then is None else plan.ratio(leg.then)))
+        grip = grip if leg.then is None else out[-1][2]
     return out, low
 
 
-def replay(link, d: dict, place: Place, with_block: bool = True, speed: float = 1.0, say=print) -> dict:
-    """Play a joint-path file. Refused (nothing sent) if it doesn't start where the arm is or a guard says no to any part
-    of it. If the fingers close on nothing it opens them, goes back the way it came and says so."""
-    import time
+def hand_at(place: Place, q) -> np.ndarray:
+    """Where the gripper's middle is over the board (mm)."""
+    return 1000 * place.to_table(model.hand_point(np.asarray(q, float)))
 
-    mv = legs(d)
-    side = float(d.get("side_mm", 0.0)) / 1000
+
+def nearest(xy) -> tuple:
+    """(the pocket nearest to that point of the board, how far (mm))."""
+    k = min(POCKETS, key=lambda p: math.dist(POCKETS[p], xy[:2]))
+    return k, math.dist(POCKETS[k], xy[:2])
+
+
+def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = True, pl: plan.Planner | None = None, others: dict | None = None,
+         say=print) -> dict:
+    """Plays a move. Refused (nothing sent) if it doesn't start where the arm is or a guard says no to any part of it. ``cube`` False: all of it
+    with nothing in the fingers. Gives back {"ok", "reason", "moved", "at": the pocket the cube is in now (None: not in one for sure), ...}.
+
+    The fingers close on nothing: they open and the arm goes back. The cube slips out on the way: the arm stops, goes up and back (``pl``: the
+    planner, ``others``: {cube: pocket} of the rest), and ``at`` is its pocket again if it fell right over it, else None and ``near`` says where."""
+    side, t0, g = plan.SIDE, time.time(), plan.ratio(way.fingers)
     now = link.read()
-    R = link.guards.lowest(np.vstack([p.q for p, _ in mv.legs]))[0].min()
-    with near_the_table(link, place, float(R) + place.pos[2]):
-        plan, low = prepare(link, d, place, speed, now.q)
-        seconds = sum(f.seconds for _, f, _ in plan if f is not None)
-        out = {"ok": True, "reason": "done", "moved": False, "planned_s": round(seconds, 1), "lowest_mm": round(1000 * low, 1)}
-        say(f"arm {d['arm']}: {d['piece']} to {d['to']}: checked whole, {len(plan)} legs, {seconds:.0f} s of motion, never "
-            f"closer than {1000 * low:.0f} mm to the table")
+    with near_the_table(link, place, 0.0):
+        todo, low = prepare(link, way, speed, now.q)
+        seconds = sum(f.seconds for _, f, _ in todo)
+        out = {"ok": True, "reason": "done", "moved": False, "cube": way.cube, "at": way.start, "planned_s": round(seconds, 1), "lowest_mm": round(1000 * low, 1)}
+        say(f"arm {way.arm}: {way.cube if cube else 'no cube,'} from {way.start} to {way.end}: checked whole, {len(todo)} parts, {seconds:.0f} s of motion, never lower than {1000 * low:.0f} mm")
         if not link.go:
             return dict(out, reason="checked, NOT sent (no --go)")
-        t0, holding, faults = time.time(), False, []
-        link.gripper(mv.info["grip_start"])
-        out["moved"], g = True, mv.info["grip_start"]
-        for k, (p, fine, then) in enumerate(plan):
-            if fine is not None:
-                rep = link.follow(replace_name(p, f"leg {k + 1} of {len(plan)}"), speed)
-                faults.append(round(rep.off_path_deg, 1))
-            if then is None:
-                continue
-            if then > g:                                        # closing
-                ask = min(then, 1.0) if not side else min(1.0, model.grip_for(max(0.0, side - SQUEEZE)))
-                got = link.gripper(ask)
-                if with_block:
-                    wrong = "" if got["holds"] else "the fingers closed on nothing"
-                    if not wrong and side and abs(got["mm"] / 1000 - side) > WIDTH_OFF:
-                        wrong = f"the fingers stopped at {got['mm']:.0f} mm, and the piece is {1000 * side:.0f} wide"
-                    if wrong:
-                        link.gripper(g)
-                        link.follow(Path(p.t[-1] - p.t[::-1], p.q[::-1], "back the way it came"), speed)
-                        return dict(out, ok=False, reason=f"{wrong}; it opened them and went back", s=round(time.time() - t0, 1))
-                    holding = True
-            else:
-                link.gripper(then)
-                holding = False
-            g = then
-        s = link.read()
-        return dict(out, s=round(time.time() - t0, 1), off_path_deg=faults, holding=holding, end_q=np.round(s.q, 4).tolist())
+
+        def done(**kw):
+            return dict(out, moved=True, s=round(time.time() - t0, 1), **kw)
+
+        def leg(k, **kw):
+            p = todo[k][0]
+            link.follow(Path(p.t, p.q, p.name), speed, p.name, **kw)
+
+        link.gripper(g)
+        leg(0)
+        got = link.gripper(model.grip_for(side - SQUEEZE))
+        if cube:
+            wrong = "" if got["holds"] else "the fingers closed on nothing"
+            if not wrong and abs(got["mm"] / 1000 - side) > WIDTH_OFF:
+                wrong = f"the fingers stopped at {got['mm']:.0f} mm, and a cube is {1000 * side:.0f}"
+            if wrong:
+                link.gripper(g)
+                p = todo[0][0]
+                link.follow(Path(p.t[-1] - p.t[::-1], p.q[::-1], "back the way it came"), speed)
+                link.gripper(1.0)
+                return done(ok=False, reason=f"{wrong} at {way.start}; they opened and the arm went back")
+        try:
+            leg(1, holds=side - WIDTH_OFF if cube else None)
+            if cube and model.width_for(link.read().grip) < side - WIDTH_OFF:
+                raise Slipped(link.read().q)
+        except Slipped as e:
+            xy = hand_at(place, e.q)
+            k, off = nearest(xy)
+            back = k == way.start and off < 1000 * OVER
+            why = f"{way.cube} slipped out of arm {way.arm}'s fingers over {k}" + (": it fell back into its pocket" if back else f", {off:.0f} mm from its middle")
+            say(why)
+            home(link, pl, place, {way.cube: k, **(others or {})}, speed)
+            return done(ok=False, reason=why, at=way.start if back else None, near=k)
+        link.gripper(todo[1][2])
+        leg(2)
+        got = link.gripper(1.0)
+        if cube and got["mm"] > 1000 * SHUT:
+            return done(ok=False, reason=f"{way.cube} came up again between arm {way.arm}'s fingers over {way.end}", at=None, near=way.end, holding=True)
+        for k in range(3, len(todo)):
+            leg(k)
+        return done(ok=True, at=way.end, end_q=np.round(link.read().q, 4).tolist())
 
 
-def replace_name(p: Path, name: str) -> Path:
-    return Path(p.t, p.q, name, dict(p.info))
+def home(link, pl: plan.Planner | None, place: Place, cubes: dict, speed: float):
+    """From anywhere over the board: straight up, then back to where its moves end, the fingers closed. ``cubes``: what stands there, one that
+    fell counted where it may be."""
+    if pl is None:
+        raise Refused("the arm stays where it is: no planner to bring it back")
+    pl.hold(None)
+    pl.look_at(cubes)
+    q = link.read().q
+    p, R = pl.fk(q)
+    way, up = [q], q
+    pl.look_at({})                                                    # the fallen cube may touch the fingers: up is away from all of them
+    for high in (0.14, 0.10, 0.06, 0.03):
+        w, _ = pl.line(q, p + [0, 0, high], R, plan.A.GRIP_CLOSED)
+        if w is not None:
+            way, up = w, w[-1]
+            break
+    with near_the_table(link, place, 0.0):
+        if len(way) > 1:
+            link.follow(Path(np.arange(len(way)) * 1e-3, np.array(way), "straight up", {"no_times": True}), speed)
+        link.gripper(1.0)
+        pl.look_at(cubes)
+        w, why = pl.connect(link.read().q, pl.wait, plan.A.GRIP_CLOSED)
+        if w is None:
+            raise Refused(f"no way back found: {why}")
+        link.follow(Path(np.arange(len(w)) * 1e-3, np.array(w), "back to where it waits", {"no_times": True}), speed)
 
 
-# ---- the move in the sim's model: check 4 ----------------------------------------------------------------------------
-def contacts(pl, d: dict, blocks: dict, height: float = 0.0, speed: float = 1.0, camera: bool = False,
-             guards=None) -> dict:
-    """The points really sent to the arm, replayed in the planner's model every half degree: everything it touches or
-    comes nearer to than the planner's margins, but the block between its fingers. And the speeds it asks for."""
-    from edwin_real import guards as gd
-    from edwin_real.paths import Caps, pace, speeds, waypoints
-
-    G, P, M = _sim()
-    mv = legs(d)
-    pid = d["piece"]
-    side = blocks[pid].side
-    rest = {k: solid(b, height) for k, b in blocks.items() if k != pid}
-    piece = solid(blocks[pid], height)
-    goal = np.array([*places()[d["to"]], height + side / 2])
-    span = G.GRIP_OPEN - G.GRIP_CLOSED
-    g, held, hits, looked, top = G.GRIP_OPEN - mv.info["grip_start"] * span, None, [], 0, {"joint": np.zeros(6), "hand": 0.0,
-                                                                                           "accel": np.zeros(6)}
-    seconds, trail = 0.0, []
-    for k, (p, then) in enumerate(mv.legs):
-        fine = pace(p, Caps.slow(speed), camera)
-        send = waypoints(fine)
-        v = speeds(send, camera)
-        top = {"joint": np.maximum(top["joint"], v["joint"]), "hand": max(top["hand"], v["hand"]),
-               "accel": np.maximum(top["accel"], v["accel"])}
-        n = int(np.ceil(np.abs(np.diff(send.q, axis=0)).max(axis=1).sum() / (0.5 * DEG))) + 1
-        t = np.linspace(0, send.seconds, n)
-        pl.hold(held)
-        pl.set_pieces(dict(rest, **({} if held is not None else {pid: piece})))
-        for ti, q in zip(t, send.at(t)):
-            looked += 1
-            h = pl.hits(q, g)
-            if h:
-                hits.append((k + 1, round(float(ti), 2), h))
-        trail.append((k + 1, seconds, send, g, held is not None))
-        seconds += send.seconds
-        if then is None:
-            continue
-        new = G.GRIP_OPEN - then * span
-        pos, R = pl.fk(send.q[-1])
-        if new < g:                                             # closed: the block goes with the hand
-            held = M.held_solid(piece, pos, R)
-        elif held is not None:                                  # opened: it stays where it is
-            piece = P.Solid("box", (side,) * 3, pos + R @ held.pos, R @ held.R)
-            held = None
-        g = new
-    off = 1000 * (piece.pos - goal)
-    return {"hits": hits, "looked": looked, "seconds": seconds, "block_off_mm": np.round(off, 2).tolist(), "joint_deg_s":
-            np.round(top["joint"] / DEG, 1).tolist(), "accel_deg_s2": np.round(top["accel"] / DEG, 1).tolist(),
-            "hand_mm_s": round(1000 * top["hand"], 1), "trail": trail}
+AT_HOME = 1.0 * DEG
+FINGERS_CLOSED = 0.9       # Kinova's ratio: the planners take the arms that wait with their fingers closed
 
 
-def save(d: dict, path: str):
-    import json
-
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", newline="\n") as f:
-        json.dump(d, f)
+def away(arm: int, link) -> str:
+    """Why this arm isn't waiting as it should, or ''."""
+    s = link.read()
+    off = float(np.abs((s.q - table_home(arm) + np.pi) % (2 * np.pi) - np.pi).max())
+    if s.faults:
+        return f"arm {arm} is in fault ({', '.join(s.faults)})"
+    if not s.still:
+        return f"arm {arm} is moving"
+    if off > AT_HOME:
+        return f"arm {arm} isn't where it waits ({off / DEG:.0f} deg off)"
+    if s.grip < FINGERS_CLOSED:
+        return f"arm {arm} waits with its fingers open"
+    return ""

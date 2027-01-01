@@ -1,9 +1,9 @@
-"""An arm's four marks from the keyboard: no Xbox pad.
+"""An arm's four points of the sheet from the keyboard: no Xbox pad.
 
     ./edwin --seat 4 --go touch                                       # at franka2's own keyboard
     ssh -t franka2 'cd edwin-coord && ./edwin --seat 4 --go touch'    # from another PC
 
-The arm goes over each mark of the sheet (``sheet.py``) by itself, its fingers closed. The arrow keys bring its fingertips over
+The printed grid isn't there yet: only its paper, taped to the table. The arm goes over each of its points by itself, its fingers closed. The arrow keys bring its fingertips over
 the mark's box, T lets them down onto the paper, Enter says they're on it. The first mark tells how high the table is, the
 second how the arm is turned: from then on it comes down close to the next one by itself. The fourth checks the others.
 
@@ -45,43 +45,44 @@ ROOM = 0.030                   # m over what the guards keep from another arm: t
 TIP = np.array([0.0, 0.0, model.TIP_CLOSED])
 
 
-def hand_over(arm, p: Place, xy, height: float, speed: float, what: str, lean: tuple = (0.0,)) -> np.ndarray:
+def hand_over(arm, p: Place, xy, height: float, speed: float, what: str, lean: tuple = (0.0,), grid: bool = False, cubes: dict | None = None) -> np.ndarray:
     """The closed fingertips ``height`` m over a point of the table, the hand straight down, its long side along x: turned the way that
     leaves ``ROOM`` to the other arms, else the way that leaves the most. Returns the joint pose it was asked for. ``lean``: how far
-    the hand may lean outward (rad) if it can't get there straight, the first that goes."""
+    the hand may lean outward (rad) if it can't get there straight, the first that goes. ``grid``, ``cubes``: what lies on the table."""
     from edwin_real import move
+    from fourarms import plan
 
-    G, _, _ = move._sim()
     s = arm.read()
     if s.grip < 0.95:
         raise Refused("close the gripper first (grip close)")
-    at, o = np.array([xy[0], xy[1], height + model.TIP_CLOSED]), arm.guards.others
-    planners = [move.planner_among(arm, p, lean=lean), *([move.planner(p, lean=lean)] if o else [])]        # around the others; else the
-    qs = [q for yaw in (0.0, np.pi) for q in planners[0].solutions(at, G.hand_down(yaw))]                  # guards say what's in the way
-    for v in lean if any(lean) else ():
+    o, tip, pl, qs = arm.guards.others, np.array([xy[0], xy[1], height]), move.planner(arm, p, grid), []
+    pl.hold(None)
+    pl.look_at(cubes or {})
+    for v in lean:
+        for yaw in (pl.out, pl.out + np.pi) if v else (0.0, np.pi):
+            R = plan.hand(yaw, v, pl.out)
+            qs += pl.solutions(tip - R @ TIP, R)
         if qs:
             break
-        planners[0].lean, tip = v, np.array([xy[0], xy[1], height])
-        qs = [q for yaw in (0.0, np.pi / 2, np.pi, -np.pi / 2) for R in [planners[0].hand(yaw)] for q in planners[0].solutions(tip - R @ TIP, R)]
 
     def order(q):
         short = max(0.0, ROOM - o.spare(q, 1.0)) if o else 0.0
         return round(short, 3), np.abs(q - s.q).max()
 
-    why = "no way there found from where the arm is; go Home first"
-    for planner in planners:
+    why = "no way there found from where the arm is; go where it waits first (home)"
+    with move.near_the_table(arm, p, height):
         for q in sorted(qs, key=order):
-            path, _ = planner.way(s.q, q, G.GRIP_CLOSED)
-            if path is None:
+            way, no = pl.connect(s.q, q, plan.A.GRIP_CLOSED)
+            if way is None:
+                why = no
                 continue
-            path = Path(np.arange(len(path)) * 1e-3, np.array(path), what, {"no_times": True})
-            with move.near_the_table(arm, p, height):
-                try:
-                    arm.prepare(path, speed, s.q, 1.0)
-                except Refused as e:
-                    why = str(e)
-                    continue
-                arm.follow(path, speed, what)
+            path = Path(np.arange(len(way)) * 1e-3, np.array(way), what, {"no_times": True})
+            try:
+                arm.prepare(path, speed, s.q, 1.0)
+            except Refused as e:
+                why = str(e)
+                continue
+            arm.follow(path, speed, what)
             return np.asarray(path.q[-1], float)
     raise Refused(why if why.startswith(what) else f"{what}: {why}")
 
@@ -90,10 +91,10 @@ class Touch:
     """One arm's way through the marks. ``first``: where it stands, to a few cm (``place.nominal``)."""
 
     def __init__(self, arm, first: Place, say=print, speed: float = 1.0):
-        from edwin_real.move import _sim
+        from fourarms.plan import IK
 
         self.arm, self.first, self.say, self.speed = arm, first, say, speed
-        self.ik = _sim()[0].IK()
+        self.ik = IK()
         self.points = points(first.arm)         # the four it touches, the check last
         self.tips: dict = {}                    # {mark: where the fingertips touched it, in the base's frame (m)}
         self.mark = None                        # the one it's at
@@ -168,7 +169,7 @@ class Touch:
 
     def done(self, keep: str) -> Place:
         """All four touched: the arm's place, kept in that file. Raises ``BadMarks`` if they don't fit together."""
-        p = solve(self.first.arm, self.tips, self.points)
+        p = solve(self.first.arm, self.tips)
         p.save(keep)
         return p
 
@@ -221,7 +222,7 @@ def _quiet(arm):
 # ---- the keyboard ------------------------------------------------------------------------------------------------------
 KEYS = {"\x1b[A": "away", "\x1b[B": "near", "\x1b[C": "right", "\x1b[D": "left", "\x1bOA": "away", "\x1bOB": "near", "\x1bOC": "right",
         "\x1bOD": "left", "\x1b[5~": "up", "\x1b[6~": "down", "+": "up", "=": "up", "-": "down", "_": "down", " ": "step", "t": "touch",
-        "\r": "here", "\n": "here", "q": "quit", **{k: k for k in "123456"}}
+        "\r": "here", "\n": "here", "q": "quit", **{k: k for k in "12345678"}}
 WAYS = {"right": (1, 0, 0), "left": (-1, 0, 0), "away": (0, 1, 0), "near": (0, -1, 0), "up": (0, 0, 1), "down": (0, 0, -1)}
 HELP = """The arrows move the fingertips along the sheet, the way its writing reads.
   arrows  %g mm a press        space   steps of %g or %g mm        + -     up, down
@@ -262,10 +263,8 @@ class Keyboard:
 
 def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
     """The marks one after the other, by the keys. ``keys``: (word, times) pairs. None: somebody stopped before the end."""
-    whole = t.points == tuple(sheet.MARKS)
-    say(HELP % (STEPS[0], *STEPS, "1 to 4" if whole else ",".join(map(str, t.points))))
-    if not whole:
-        say(f"This arm touches {', '.join(sheet.called(k) for k in t.points)}: the last one is the check")
+    say(HELP % (STEPS[0], *STEPS, ",".join(map(str, t.points))))
+    say(f"This arm touches {', then '.join(sheet.called(k) for k in t.points)}: the last one is the check")
     size = STEPS[0]
     t.over(t.points[0])
 
@@ -296,7 +295,7 @@ def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
                     except BadMarks as e:
                         say(f"NO: {e}\nType the number of a mark to touch it again, or Q")
                         continue
-                    say(f"{p}\n{'the fourth mark' if whole else sheet.called(t.points[-1])} was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. Kept in {keep}")
+                    say(f"{p}\n{sheet.called(t.points[-1])} was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. Kept in {keep}")
                     return p
                 t.over(left[0])
             else:

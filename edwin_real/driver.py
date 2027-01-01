@@ -419,9 +419,9 @@ class Arm:
         return fine, send
 
     def follow(self, p: Path, speed: float = 1.0, what: str = "", stop_after: float | None = None,
-               quick: bool = False) -> Report:
+               quick: bool = False, holds: float | None = None) -> Report:
         """Follow a joint path, slowly, watched all the way. ``stop_after``: stop on purpose after that many seconds
-        (``quick``: with the emergency stop)."""
+        (``quick``: with the emergency stop). ``holds``: something between the fingers, at least that wide (m): ``Slipped`` once they close further."""
         what = what or p.name or "path"
         s = self.read()
         s = self._ready(s)
@@ -457,13 +457,13 @@ class Arm:
                 self._starts(what)
             else:
                 self._ask(self.base.ExecuteWaypointTrajectory, msg, wait=3.0)
-            self._watch(fine, rep, low, stop_after, top)
+            self._watch(fine, rep, low, stop_after, top, holds)
         except _SaidNo:                                               # it looked at the path and didn't start it
             self.log("refused by the arm", name=what)
             raise
         except BaseException as e:
             self.log("trouble", error=repr(e))
-            self._halt(str(e) or type(e).__name__, quick=quick or not isinstance(e, _OnPurpose))
+            self._halt(str(e) or type(e).__name__, quick=quick or not isinstance(e, (_OnPurpose, Slipped)))         # a cube that slipped is no danger
             if isinstance(e, _OnPurpose):
                 rep.sent = True
                 return rep
@@ -531,8 +531,8 @@ class Arm:
             time.sleep(0.01)
         raise ArmError(f"{what}: it never said that it starts")
 
-    def _watch(self, fine: Path, rep: Report, low: float, stop_after: float | None, top: float | None = None):
-        goal, t0 = fine.q[-1], time.time()
+    def _watch(self, fine: Path, rep: Report, low: float, stop_after: float | None, top: float | None = None, holds: float | None = None):
+        goal, t0, slipped = fine.q[-1], time.time(), None
         moved, still_since, at = False, None, 0
         seen: list = []                                      # (when, angles), the last fifth of a second
         limit = fine.seconds + 10.0
@@ -542,6 +542,12 @@ class Arm:
             self.log("at", q=s.q, dq=s.dq, grip=s.grip, mode=s.mode)
             if s.faults:
                 raise ArmFault(", ".join(s.faults))
+            if holds is not None and np.isfinite(s.grip) and model.width_for(s.grip) < holds:
+                if slipped is not None:                      # said twice in a row
+                    raise Slipped(slipped)
+                slipped = s.q
+            else:
+                slipped = None
             d, at = _from_path(fine.q, s.q, at)
             rep.off_path_deg = max(rep.off_path_deg, d / DEG)
             if d > OFF_PATH:
@@ -879,6 +885,14 @@ class Arm:
             self.log("news", event=k, why=why)
 
         self._topic = self._ask(self.base.OnNotificationActionTopic, heard, C.NotificationOptions())
+
+
+class Slipped(ArmError):
+    """What the fingers held isn't between them any more. ``q``: where the arm was when they said so."""
+
+    def __init__(self, q):
+        super().__init__("the fingers closed further: what they held is gone")
+        self.q = np.array(q, float)
 
 
 class _SaidNo(Refused):

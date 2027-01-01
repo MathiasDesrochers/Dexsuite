@@ -1,10 +1,9 @@
-"""An arm looks: it goes to its look pose, opens its fingers, stands still, its own camera takes one picture, and it goes
-back. The poses are the sim's (``edwin_sim/look_poses.json``), the same for the four arms.
+"""An arm looks: it goes to its look pose, opens its fingers, stands still, its own camera takes one picture, and it goes back. The poses are
+``fourarms/poses.json``'s: one for each arm, from which it sees the whole board and its own row.
 
-The camera is held in a collar beside the gripper; in some poses it hangs upside down, and the picture is then turned, as
-in the sim. The collar bends joint 5 to 117-135 degrees on the four boards, and nobody has seen what its cable does there.
-So each arm does each look pose once by itself, slowly, with somebody watching the cable (``python -m edwin_real pose``),
-before a game may use it: ``cable.json`` in the home folder keeps who has.
+The camera is held in a collar beside the gripper; in some poses it hangs upside down, and the picture is then turned. Nobody has seen what its cable
+does in the look pose. So each arm goes there once by itself, slowly, with somebody watching the cable (``./edwin --seat 4 --camera --go pose``), before
+a game may use it: ``cable.json`` in the home folder keeps who has.
 """
 
 from __future__ import annotations
@@ -18,8 +17,10 @@ import numpy as np
 from edwin_real import home_folder, model
 from edwin_real.guards import Refused
 from edwin_real.paths import Path
+from fourarms import arm as A
+from fourarms import plan as plan_
 
-FOV_V = 42.0                     # degrees, a D435i's colour camera (the sim's number)
+FOV_V = A.FOV_V                  # degrees, a D435i's colour camera
 # To put the camera's collar on: the hand level, 34 cm in front of the base and 38 cm up, pointing away from it, the side the
 # camera goes on facing up. Joint 1 then turns the whole arm to the side with the most room.
 COLLAR = np.array([15.0, -5.0, 114.0, -61.0, 32.0, -115.0]) * model.DEG
@@ -30,35 +31,18 @@ STILL_WAIT = 4.0                 # s it may take to stand still
 OPEN, CLOSED = 0.0, 1.0          # Kinova's gripper
 
 
-def pose(scene: str, arm: int, side: str | None = None, table: str | None = None) -> np.ndarray:
-    """The look pose's joint angles (rad). ``side``: "right" or "left", for the arm two players share (``edwin_sim/three_arms.json``).
-    ``table``: "square", the table as it was built: every arm has its own there (``arm``: the table's)."""
-    if side or table:
-        from edwin_sim import three_arms
-
-        try:
-            return three_arms.look_q(scene, side or str(arm), table)
-        except (KeyError, ValueError) as e:
-            raise Refused(str(e.args[0])) from None
-    from edwin_sim.armview import LOOK_FILE
-
-    with open(LOOK_FILE) as f:
-        p = json.load(f)["gen3_lite"]
-    if scene not in p:
-        raise Refused(f"no look pose for {scene}: there is {', '.join(sorted(p))}")
-    q = p[scene]
-    return np.asarray(q[str(arm)] if isinstance(q, dict) else q, float)
+def pose(arm: int) -> np.ndarray:
+    """The look pose's joint angles (rad)."""
+    return plan_.pose("look", arm)
 
 
 # ---- where the camera is ---------------------------------------------------------------------------------------------
 def camera_in_base(q) -> np.ndarray:
     """(4, 4): the hand's camera in the arm's base frame (x right, y up, looking along -z), for joint angles ``q``."""
-    from edwin_sim.gen3lite_camera import camera_on_gripper
-
     R, p = model.frames(np.asarray(q, float))
     H = np.eye(4)
     H[:3, :3], H[:3, 3] = R[5], p[5]
-    return H @ camera_on_gripper()["T"]
+    return H @ A.LENS
 
 
 def camera_on_table(q, place) -> np.ndarray:
@@ -73,20 +57,16 @@ def upside_down(q) -> bool:
 
 
 # ---- the look --------------------------------------------------------------------------------------------------------
-def plan(planner, link, q, blocks: dict | None = None) -> tuple[Path, Path]:
+def plan(planner, link, q, cubes: dict | None = None) -> tuple[Path, Path]:
     """(there, back), from where the arm is to the look pose ``q``. The fingers stay closed on the way and open there.
-    ``blocks``: {piece: solid} on the table. Raises ``Refused``: then nothing has moved."""
-    from edwin_real.move import _sim
-
-    G = _sim()[0]
+    ``cubes``: {cube: pocket} on the table. Raises ``Refused``: then nothing has moved."""
     planner.hold(None)
-    planner.set_pieces(blocks or {})
-    planner.air = min(planner.airs)
-    for g in np.linspace(G.GRIP_CLOSED, G.GRIP_OPEN, 6):
+    planner.look_at(cubes or {})
+    for g in np.linspace(A.GRIP_CLOSED, A.GRIP_OPEN, 6):
         hit = planner.hits(q, g)
         if hit:
             raise Refused(f"the fingers can't open at the look pose: {'; '.join(hit)}")
-    way, why = planner.way(link.read().q, q, G.GRIP_CLOSED)
+    way, why = planner.connect(link.read().q, q, A.GRIP_CLOSED)
     if way is None:
         raise Refused(f"no way to the look pose: {why}")
     way = np.asarray(way, float)
@@ -94,7 +74,7 @@ def plan(planner, link, q, blocks: dict | None = None) -> tuple[Path, Path]:
     return (Path(t, way, "to its look pose", {"no_times": True}), Path(t, way[::-1], "back from its look pose", {"no_times": True}))
 
 
-def look(link, planner, place, q, shoot, blocks: dict | None = None, speed: float = 1.0) -> tuple:
+def look(link, planner, place, q, shoot, cubes: dict | None = None, speed: float = 1.0) -> tuple:
     """(what ``shoot()`` gave, what to log). ``shoot`` is called with the arm still, at the look pose, fingers open.
 
     Both ways are checked before the first moves. If the picture can't be taken the arm still goes back, then the
@@ -102,7 +82,7 @@ def look(link, planner, place, q, shoot, blocks: dict | None = None, speed: floa
     from edwin_real.move import near_the_table
 
     t0 = time.time()
-    there, back = plan(planner, link, q, blocks)
+    there, back = plan(planner, link, q, cubes)
     low = float(link.guards.lowest(np.vstack([there.q, back.q]))[0].min()) + place.pos[2]
     with near_the_table(link, place, low):
         if link.guards.body is not None:
@@ -162,7 +142,7 @@ def collar_way(now, guards, grip: float = 1.0, speed: float = 1.0) -> list:
     for turn in TURNS:
         q = COLLAR + np.array([turn, 0, 0, 0, 0, 0]) * model.DEG
         if abs(q[0]) <= model.LIMIT[0] - guards.joint_margin:
-            near = [x for x, _ in guards.others.nearest(q, grip).values()] if guards.others is not None else []
+            near = list(guards.others.nearest(q, grip).values()) if guards.others is not None else []
             sides.append((-round(min([ROOM, *near]), 3), len(sides), q))
     why = ""
     for _, _, q in sorted(sides, key=lambda x: x[:2]):
@@ -177,32 +157,28 @@ def upright(rgb: np.ndarray, turned: bool) -> np.ndarray:
     return np.ascontiguousarray(rgb[::-1, ::-1]) if turned else rgb
 
 
-# ---- who has done which look pose with somebody watching the cable -----------------------------------------------------
-def board(scene: str, side: str | None = None, table: str | None = None) -> str:
-    """What a look pose is called in ``cable.json``: the board, and the side for a shared arm's: its two looks are two poses. The square
-    table's are other poses again, the same ones whether arm 1 looks there or not."""
-    table = "square" if table == "square_eye" else table
-    return " ".join(x for x in (scene, side, table) if x)
+# ---- who has done its look pose with somebody watching the cable ----------------------------------------------------------
+NAME = "the printed grid"           # the table this look pose is for: another table's doesn't count
 
 
 def _cables() -> str:
     return os.path.join(home_folder(), "cable.json")
 
 
-def cable_seen(serial: str, scene: str) -> str:
+def cable_seen(serial: str) -> str:
     """'tried': it has been there; 'free': and somebody saw that the cable was fine; '': neither."""
     if not os.path.exists(_cables()):
         return ""
     with open(_cables()) as f:
-        return json.load(f).get(serial, {}).get(scene, {}).get("state", "")
+        return json.load(f).get(serial, {}).get(NAME, {}).get("state", "")
 
 
-def note_cable(serial: str, scene: str, state: str):
+def note_cable(serial: str, state: str):
     d = {}
     if os.path.exists(_cables()):
         with open(_cables()) as f:
             d = json.load(f)
-    d.setdefault(serial, {})[scene] = {"state": state, "when": time.strftime("%Y-%m-%d %H:%M")}
+    d.setdefault(serial, {})[NAME] = {"state": state, "when": time.strftime("%Y-%m-%d %H:%M")}
     with open(_cables() + ".new", "w") as f:
         json.dump(d, f, indent=1)
     os.replace(_cables() + ".new", _cables())

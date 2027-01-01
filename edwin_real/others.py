@@ -2,10 +2,9 @@
 
 The guards know one arm and its table. Four arms around one table reach each other, so before a command moves one of them
 the three others are read (``around``), and every path is checked against where they are at that moment. Where they stand:
-as their marks say, once this arm and the other have done theirs. Before that, as somebody said (``place.told``). Without that
-all that's known is that the four stand as in the sim, not which one stands where: each is tried at every place it may have. An arm that doesn't answer is switched
-off, and an arm without power sinks: it's taken where it was last seen, and kept farther away from. One that ``table.json`` leaves
-out and that doesn't answer was taken off the table: it doesn't count.
+as their marks say, once this arm and the other have done theirs. Before that, where the board has them (``place.told``). An arm that
+doesn't answer is switched off, and an arm without power sinks: it's taken where it was last seen, and kept farther away from. One that
+``table.json`` leaves out and that doesn't answer was taken off the table: it doesn't count.
 """
 
 from __future__ import annotations
@@ -26,8 +25,7 @@ from edwin_real import home_folder, model, shape
 DEG = model.DEG
 KEEP_MARKS = 0.025      # m: a path comes no nearer than this to another arm, once the marks have said where both stand. An arm leaves its
 #                         path by 0.8 deg at most (1 cm at the hand), and the camera's cable sticks out
-KEEP = 0.060            # m: the same if nobody measured where they stand
-KEEP_TOLD = 0.100       # m: the same where somebody said where they stand: that's to a few cm, and there's no second guess
+KEEP_TOLD = 0.100       # m: the same as long as one of the two hasn't done its marks: where it stands is known to a few cm
 KEEP_OFF = 0.100        # m: the same for one that doesn't answer
 SLACK = 0.003           # m: an arm that starts nearer than that may go away, or stay as near
 FAR = 0.5               # m: beyond this it doesn't matter how far
@@ -42,8 +40,8 @@ class Seen:
 
     q: np.ndarray
     grip: float
-    where: list                       # [(what to call it, base position (m), yaw)]: every place it may stand
-    keep: float = KEEP
+    where: tuple                      # (how that's known: "marks" or "told", base position (m), yaw)
+    keep: float = KEEP_TOLD
     off: bool = False
     when: str = ""
 
@@ -159,7 +157,7 @@ class Others:
     ``links``: {number: driver.Arm} of the arms this program is connected to: they are read again at every question."""
 
     arms: dict
-    me: tuple = field(default_factory=lambda: _sim_place(1))
+    me: tuple
     pair: Pair = field(default_factory=Pair)
     links: dict = field(default_factory=dict)
 
@@ -175,9 +173,9 @@ class Others:
         self.refresh(self.links)
         return self._no([(q, x, "with its fingers there") for x in np.linspace(now, to, 5)])
 
-    def keeps(self, of=None) -> float:
-        """The most any of them is kept away (m). ``of``: only these numbers."""
-        return max([self._keep(s) for k, s in self.arms.items() if of is None or k in of], default=0.0)
+    def keep(self, arm: int) -> float:
+        """How far this one is stayed away from (m)."""
+        return self._keep(self.arms[arm])
 
     @staticmethod
     def _keep(s) -> float:
@@ -186,29 +184,7 @@ class Others:
     def spare(self, q, grip: float) -> float:
         """How much farther than it must this pose is from the nearest of them (m)."""
         with self.pair._one:
-            return min([x - self._keep(self.arms[k]) for k, (x, _) in self.nearest(q, grip).items()], default=FAR)
-
-    def boxes(self, here, but=()) -> tuple:
-        """For the planner, ({name: Solid}, how far to stay from them (m)): the arms that aren't in ``but`` (those it knows already),
-        where they are now, a box around each part. ``here``: this arm's ``place.Place``, in the axes the planner uses. One that may
-        stand in several places is left out: the guards ask about it all the same."""
-        from edwin_sim.gen3lite_plan import Solid
-
-        m, d, out = self.pair.m, self.pair.d, {}
-        R = model.rz(here.yaw - self.me[1])
-        keep = min([self._keep(s) for k, s in self.arms.items() if k not in but and len(s.where) == 1], default=0.0)
-        with self.pair._one:
-            for k, s in self.arms.items():
-                if k in but or len(s.where) > 1:
-                    continue
-                self.pair.put("it ", s.where[0][1], s.where[0][2], s.q, s.grip)
-                self.pair.mj.mj_kinematics(m, d)
-                for i, g in enumerate(self.pair.parts["it "]):
-                    at, half = m.geom_aabb[g][:3], m.geom_aabb[g][3:]
-                    X = d.geom_xmat[g].reshape(3, 3)
-                    out[f"arm {k} {i}"] = Solid("box", tuple(2 * (half + self._keep(s) - keep)),
-                                                np.asarray(here.pos) + R @ (d.geom_xpos[g] + X @ at - np.asarray(self.me[0])), R @ X)
-        return out, keep
+            return min([x - self.keep(k) for k, x in self.nearest(q, grip).items()], default=FAR)
 
     def refresh(self, links: dict):
         """Where they are now, for arms this program is connected to: {number: driver.Arm}."""
@@ -222,18 +198,14 @@ class Others:
                 self.arms[k].q, self.arms[k].grip = s.q, s.grip if np.isfinite(s.grip) else 0.0
 
     def nearest(self, q, grip: float) -> dict:
-        """{number: (m, where it would stand)}: the nearest each one can be to this pose."""
-        out = {}
-        for k, s in self.arms.items():
-            r = [(self._gaps(s, w, [(q, grip, "")])[0][0], w[0]) for w in s.where]
-            out[k] = min(r)
-        return out
+        """{number: m}: how near each one is to this pose."""
+        return {k: self._gaps(s, [(q, grip, "")])[0][0] for k, s in self.arms.items()}
 
-    def _gaps(self, s, where, poses, gone=None, keep: float = 0.0):
+    def _gaps(self, s, poses, gone=None, keep: float = 0.0):
         """How near each pose is: [(m, my part, its part)]. With ``gone``, how far any part of this arm may have gone by each
         pose: where it can't have come nearer than ``keep`` (or than it was at the start) it isn't worked out, and says inf."""
         self.pair.put("me ", *self.me)
-        self.pair.put("it ", where[1], where[2], s.q, s.grip)
+        self.pair.put("it ", s.where[1], s.where[2], s.q, s.grip)
         out, last, room = [], 0, -1.0
         for i, (q, grip, _) in enumerate(poses):
             if gone is not None and i < len(poses) - 1 and gone[i] - gone[last] < room:
@@ -248,57 +220,32 @@ class Others:
         no = []
         with self.pair._one:
             for k, s in self.arms.items():
-                keep, worst = self._keep(s), None
-                for w in s.where:
-                    g = self._gaps(s, w, poses, gone, keep)
-                    far = np.array([x[0] for x in g])
-                    bad = far < min(far[0] - SLACK, keep)
-                    if bad.any():
-                        i = int(np.argmin(np.where(bad, far, np.inf)))
-                        if worst is None or far[i] < worst[0]:
-                            worst = far[i], g[i], poses[i][2], w[0]
-                if worst:
-                    x, (_, mine, its), when, w = worst
-                    no.append(f"{mine} comes {f'{1000 * x:.0f} mm from' if x > 0 else 'into'} arm {k}, {its}, {when}"
-                              f"{f' (if it stands {w})' if w else ''}; it keeps {1000 * keep:.0f}"
-                              + (f". Arm {k} doesn't answer: that's where it was {s.when}" if s.off else ""))
+                keep = self._keep(s)
+                g = self._gaps(s, poses, gone, keep)
+                far = np.array([x[0] for x in g])
+                bad = far < min(far[0] - SLACK, keep)
+                if not bad.any():
+                    continue
+                i = int(np.argmin(np.where(bad, far, np.inf)))
+                x, mine, its = g[i]
+                no.append(f"{mine} comes {f'{1000 * x:.0f} mm from' if x > 0 else 'into'} arm {k}, {its}, {poses[i][2]}; it keeps {1000 * keep:.0f}"
+                          + (f". Arm {k} doesn't answer: that's where it was {s.when}" if s.off else ""))
         return no
 
 
 # ---- where they are --------------------------------------------------------------------------------------------------
-def _sim_place(arm: int):
-    from edwin_sim import layout_gen3_lite as L
-
-    pos, yaw = L.arm_base_pose(arm)
-    return np.asarray(pos, float), float(yaw)
-
-
 def _measured(arm: int):
     from edwin_real.place import kept
 
     p = kept(arm)
-    return (p.pos, p.yaw) if p else None
+    return ("marks", p.pos, p.yaw) if p else None
 
 
-def standing(me: int, others) -> tuple[tuple, dict]:
-    """(this arm's place, {number: [(what to call it, position, yaw)]}). By the marks, else as somebody said (``told``): both
-    count from the table's middle, and an arm whose marks are far from what was said has none (``place.kept``)."""
+def stands(arm: int) -> tuple:
+    """(how that's known, position (m), yaw) of an arm's base: by its marks, else where the board has it."""
     from edwin_real.place import told
 
-    mine, said = _measured(me), told(me)
-    side = {2: "on its left", 3: "opposite", 4: "on its right"}                      # seen from the sim's place 1
-    out = {}
-    for k in others:
-        its = (_measured(k) if mine or (said and told(k)) else None) or (told(k) if said else None)
-        out[k] = [("", *its)] if its else None
-    p1, y1 = _sim_place(1)
-    here = mine or said or (p1, y1)
-    if all(out.values()):
-        return here, out
-    c, s = math.cos(here[1] - y1), math.sin(here[1] - y1)       # nobody knows where one stands: at any place of the sim's table,
-    R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])          # turned so that its place 1 is this arm's
-    any_ = [(side[n], here[0] + R @ (p - p1), y + here[1] - y1) for n, p, y in ((n, *_sim_place(n)) for n in (2, 3, 4))]
-    return here, {k: v or any_ for k, v in out.items()}
+    return _measured(arm) or ("told", *told(arm))
 
 
 # ---- where they were last --------------------------------------------------------------------------------------------
@@ -389,10 +336,9 @@ def together(login, go: bool = False, camera: bool = True, say=print, logs: str 
 def _as_they_are(me: int, serial: dict, got: dict, pair: Pair) -> Others:
     """What this arm's guards need: ``serial``: {number: serial} of the others, ``got``: {number: state} of those that answered."""
     from edwin_real.guards import Refused
-    from edwin_real.place import told
 
-    mine, where = standing(me, serial)
-    keep = {n: KEEP_MARKS if _measured(me) and _measured(n) else KEEP_TOLD if told(me) else KEEP for n in serial}
+    mine, where = stands(me), {n: stands(n) for n in serial}
+    keep = {n: KEEP_MARKS if mine[0] == w[0] == "marks" else KEEP_TOLD for n, w in where.items()}
     arms = {}
     for n, s in serial.items():
         r = got.get(n)
@@ -407,7 +353,7 @@ def _as_they_are(me: int, serial: dict, got: dict, pair: Pair) -> Others:
             raise Refused(f"arm {n} has a seat, doesn't answer and was never seen here: where it is isn't known. If nothing "
                           "of it is within reach, say so with --alone")
         arms[n] = Seen(np.array(old["q_deg"]) * DEG, old["grip"], where[n], keep[n], True, old["when"])
-    return Others(arms, mine, pair)
+    return Others(arms, mine[1:], pair)
 
 
 def _read(login, serial: str):

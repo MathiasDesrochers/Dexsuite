@@ -90,6 +90,8 @@ class StandIn:
         self._grip_to = 0.0
         self.block = block                       # m: a block between the fingers, this wide
         self.leaves = False                      # True: once let go, the block stays where it was put
+        self.cubes, self.arm = None, None        # a pretend.Cubes, and which arm this is on it: the block is then what really is between the fingers
+        self._slips = None                       # s of motion after which what it holds slips out
         self.rate, self.firmware, self.model_id = float(rate), firmware, model_id
         self.serial, self.ip, self.port = serial, ip, port
         self.drift = drift                       # deg/s: joint 2 leaves its path (a slipping gearbox, a bump)
@@ -185,6 +187,11 @@ class StandIn:
                 self._tell("ABORT")
             self._owner = None
         if self.path is not None:
+            if self._slips is not None:
+                self._slips -= dt
+                if self._slips <= 0:
+                    self._slips, self.block = None, None
+                    self.cubes.leave(self.arm, self.q * DEG)
             t, a, el = self.path
             el += dt
             new = np.array([np.interp(el, t, a[:, j]) for j in range(6)])
@@ -414,6 +421,12 @@ class StandIn:
         to = float(np.clip(req.gripper.finger[0].value, 0, 1))
         if self.leaves and self.block and to < self.grip and abs(self.grip - model.grip_for(self.block)) < 0.01:
             self.block = None
+        if self.cubes is not None:
+            if to < self.grip and self.block:
+                self.cubes.leave(self.arm, self.q * DEG)
+                self.block = self._slips = None
+            elif to > self.grip and not self.block and (got := self.cubes.take(self.arm, self.q * DEG)):
+                self.block, self._slips = got
         self._grip_to = to
 
     def _do_OnNotificationActionTopic(self, conn, req, ans):

@@ -34,15 +34,15 @@ def keep(rgb: np.ndarray, name: str) -> str:
     return p
 
 
-def one(seat, pretend: bool = False, address: str | None = None, keep_it: bool = True) -> tuple:
-    """(the shot, where it's kept)."""
+def one(seat, pretend: bool = False, address: str | None = None, keep_it: bool = True, name: str = "") -> tuple:
+    """(the shot, where it's kept). ``name``: what it shows, for the file's name."""
     there = Remote(address or f"http://127.0.0.1:{PORT}")
     if address or (not pretend and there.alive()):
         shot = there.take(seat)
     else:
         with Cameras([seat], pretend=pretend, say=lambda *_: None) as c:
             shot = c.take(seat, wait=8)
-    return shot, keep(shot.rgb, f"camera_{seat}") if keep_it else None
+    return shot, keep(shot.rgb, "_".join(x for x in (f"camera_{seat}", name) if x)) if keep_it else None
 
 
 def first(f: camfind.Found, frames: int = 1, wait: float = FIRST) -> np.ndarray | None:

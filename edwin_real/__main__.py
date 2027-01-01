@@ -27,7 +27,7 @@ from edwin_real import guards, home_folder, model, sheet, way
 from edwin_real import place as pl
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
-from edwin_real.paths import BadPath, load
+from edwin_real.paths import BadPath
 from edwin_real.seats import SeatError
 from edwin_real.touch import hand_over
 from edwin_real.webcam import CameraError
@@ -81,9 +81,9 @@ def parser():
     p.add_argument("--camera", action="store_true", help="the camera and its collar are on the hand")
     p.add_argument("--alone", action="store_true", help="with --seat: don't look at the other arms. Only if somebody saw that "
                    "none of them is within this one's reach")
-    p.add_argument("--arm", type=int, default=1, choices=(1, 2, 3, 4), help="which arm of the sim's table (default 1)")
+    p.add_argument("--arm", type=int, default=4, choices=(1, 2, 3, 4), help="without --seat: which arm of the table the stand-in is (default 4)")
     p.add_argument("--base-height", type=float, metavar="MM", help="the base's underside over the table, by a ruler: used "
-                   "until the marks are done (default 0)")
+                   "until the marks are done (default: about 45)")
     p.add_argument("--place", help="the arm's place, as 'mark 4' saved it (default: place.json in the home folder)")
     s = p.add_subparsers(dest="what", required=True, metavar="command")
 
@@ -91,10 +91,9 @@ def parser():
         return s.add_parser(name, help=text, description=text)
 
     c = cmd("doctor", "what's plugged in, which one is which, and is it well? Reads, never moves")
-    c.add_argument("--pretend", action="store_true", help="on 4 pretend Gen3 lite and 4 pretend SO-101 boards")
+    c.add_argument("--pretend", action="store_true", help="on 4 pretend Gen3 lite")
     c = cmd("seat", "give the robot just plugged in its seat, 1 to 4: kept by its serial number. With --camera: a camera's")
     c.add_argument("number", type=a_seat, metavar="1-4 (or table, for the wide camera)")
-    c.add_argument("--so101", action="store_true", help="an SO-101 (default: a Gen3 lite)")
     c.add_argument("--camera", dest="cam", action="store_true", help="the camera of this arm, or of the table")
     c.add_argument("--which", default="", help="with --camera, several being plugged in: the end of its serial number, or its USB socket")
     c.add_argument("--name", default="")
@@ -113,14 +112,11 @@ def parser():
     cmd("match", "which camera is on which arm: the arms open their fingers one after the other, and each camera that sees its "
                  "own gets that arm's seat. Needs --go")
     c = cmd("light", "find one exposure and white balance for the four arms' cameras, and hold it. They must see the table")
-    c = cmd("pose", "go to the arm's look pose for this board, slowly, and back: somebody watches the camera's cable")
-    c.add_argument("board", help="the board: tictactoe, tictactoe4, connect4, shape")
+    c = cmd("pose", "go to the arm's look pose, slowly, and back: somebody watches the camera's cable")
     c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
-    c.add_argument("--turned", choices=("right", "left"), help="the arm two players share, on a table with three arms: its look to this side")
     c = cmd("arm1", "the arm that only looks, its power off: its live picture, the outline the board must fill, which way to turn what; kept once it fits. "
                     "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it. 'arm1 folded': somebody folded it back as it was")
-    c.add_argument("board", help="the board on the table: tictactoe, tictactoe4; or off, folded")
-    c.add_argument("--fingers", choices=("closed", "open"), help="how its fingers are (default: as in the table's file)")
+    c.add_argument("do", nargs="?", choices=("place", "off", "folded"), default="place")
     c.add_argument("--once", action="store_true", help="end as soon as it's kept")
     c.add_argument("--port", type=int, default=8792, help="of the page with its picture")
     c.add_argument("--pretend", action="store_true", help="on a pretend camera; nothing is kept")
@@ -133,9 +129,8 @@ def parser():
     c.add_argument("--quick", action="store_true", help="with --stop-after: the emergency stop instead of the normal one")
     c = cmd("joints", "go to a joint pose, straight there: six angles in degrees, x for a joint that stays as it is")
     c.add_argument("angles", nargs=6, type=lambda x: None if x == "x" else float(x), metavar="DEG")
-    c = cmd("home", "go to Kinova's Home")
-    c.add_argument("--table", action="store_true", help="where the arms of a table for four wait, folded back. Its base must "
-                   "be clamped: the weight hangs behind it")
+    c = cmd("home", "go to where the table's arms wait, folded back. Its base must be clamped: the weight hangs behind it")
+    c.add_argument("--kinova", action="store_true", help="Kinova's own Home instead: the hand over the board. Only for an arm alone")
     cmd("retract", "fold up: Kinova's Retract. The pose to switch it off from: it has no brakes")
     cmd("holder", "the hand level, the side its camera goes on facing up, where the other arms are farthest: to put the "
                   "camera's holder on or take it off")
@@ -149,28 +144,22 @@ def parser():
                    help="mm: how low the gripper's centre may go; the closed fingertips are 28 mm lower (default 25)")
     c = cmd("over", "the hand straight down over the sheet's middle, fingers closed: ready for the marks")
     c.add_argument("--height", type=float, default=120.0, help="mm between the fingertips and the table (default 120)")
-    c = cmd("mark", "the closed fingertips are on this mark: read where that is. 1 starts again; the last one gives the place")
+    c = cmd("mark", "the closed fingertips are on this point of the sheet: read where that is. The first one starts again; the last one gives the place")
     c.add_argument("number", type=int, choices=tuple(sheet.POINTS))
-    cmd("touch", "the four marks without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives "
-                 "its place")
-    c = cmd("hover", "the closed fingertips over a mark or a spot: is the place right?")
-    c.add_argument("over", help="1 to 4, C2 or C4")
+    cmd("touch", "this arm's four points without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives its place. "
+                 "On the bare sheet, before the grid lies on it")
+    c = cmd("hover", "the closed fingertips over a point of the sheet or a pocket: is the place right?")
+    c.add_argument("over", help="1 to 8, or a pocket: C3, 4-1")
     c.add_argument("--height", type=float, default=60.0, help="mm between the fingertips and the table (default 60)")
-    c = cmd("move", "take the block at a spot and put it on another: do_move")
-    c.add_argument("piece", nargs="?", default="red1")
-    c.add_argument("to", nargs="?", default="C4")
-    c.add_argument("--from", dest="at", default="C2", help="where the block is (default C2)")
-    c.add_argument("--block", type=float, default=40.0, help="its width in mm (default 40)")
-    c.add_argument("--height", type=float, default=0.0, help="the whole move this many mm higher (default 0)")
-    c.add_argument("--empty", action="store_true", help="without a block")
-    c = cmd("replay", "play a joint-path file written by the sim or by 'move'")
-    c.add_argument("file")
-    c.add_argument("--empty", action="store_true", help="without a block")
-    c.add_argument("--to-start", action="store_true", help="only go to where the file starts")
+    c = cmd("cube", "the first real cube: from one pocket of the test piece to the other and back, touched after each drop, its picture taken. The piece lies "
+                    "in its outline on the sheet, the cube in B3, nothing else on the table")
+    c.add_argument("--times", type=int, default=1, help="how many times there and back (default 1)")
+    c.add_argument("--empty", action="store_true", help="all of it without a cube")
+    c.add_argument("--from", dest="at", default="B3", help="the pocket the cube is in (default B3)")
     return p
 
 
-MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "touch", "hover", "move", "replay", "pose"}      # these look at the other arms
+MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "touch", "hover", "cube", "pose"}      # these look at the other arms
 
 
 @contextlib.contextmanager
@@ -220,9 +209,15 @@ def connected(a, say=print):
         with np.load(kept) as z:
             q, grip = z["q"], float(z["grip"])
     kw["undo_dir"] = None
-    block = getattr(a, "block", 40.0) / 1000 if a.what in ("move", "replay") and not getattr(a, "empty", False) else None
-    with StandIn(q=q, rate=4, block=block) as s:
+    at = pl.kept(a.arm, a.place or pl.default_path()) or pl.nominal(a.arm)
+    with StandIn(q=q, rate=4) as s:
         s.grip = s._grip_to = grip
+        if a.what in ("touch", "mark"):
+            s.table = -pl.nominal(a.arm).pos[2]                      # something to touch
+        if a.what == "cube" and not a.empty:
+            from edwin_real import pretend
+
+            pretend.Cubes({"the cube": a.at}, {a.arm: at}).join(a.arm, s)
         with Arm(s.ip, ("standin", "standin"), g, port=s.port, **kw) as arm:
             yield arm
         np.savez(kept, q=s.q * DEG, grip=s.grip)
@@ -239,16 +234,8 @@ def the_place(a, needed: bool) -> pl.Place:
             return p
         print(f"(the marks of {p.when} don't count any more: table.json says arm {a.arm} stands somewhere else)")
     if needed:
-        raise SystemExit("where the arm stands isn't known: do 'touch' first, or 'mark 1' to 'mark 4' with the pad")
+        raise Refused(f"where the arm stands isn't known: do 'touch' first, or 'mark' with the pad on its points {', '.join(map(str, pl.points(a.arm)))}")
     return pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000)
-
-
-def leans_of(arm: int) -> tuple:
-    """How far this arm's hand may lean outward for a cube (rad), the first that goes: on the square table (``table.json``)."""
-    from edwin_sim import three_arms
-
-    mine = pl.square_arm(arm)
-    return three_arms.leans("square", mine) if mine else (0.0,)
 
 
 def do_mark(arm, a):
@@ -275,7 +262,7 @@ def do_mark(arm, a):
     if left:
         print(f"lift the hand, then mark {left[0]}")
         return
-    p = pl.solve(a.arm, got, ks)
+    p = pl.solve(a.arm, got)
     path = a.place or pl.default_path()
     p.save(path)
     print(f"{p}\nthe check mark was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. "
@@ -290,15 +277,15 @@ def do_touch(arm, a) -> int:
     with touch.Keyboard() as keys:
         if arm.read().grip < 0.95:
             arm.gripper(1.0)
-        way.go(arm, table_home(), a.speed, "to where the table's arms wait")
+        way.go(arm, table_home(a.arm), a.speed, "to where the table's arms wait")
         t = touch.Touch(arm, pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000), speed=a.speed)
         p = touch.drive(t, keys, a.place or pl.default_path())
-        way.go(arm, table_home(), a.speed, "back to where the table's arms wait")
+        way.go(arm, table_home(a.arm), a.speed, "back to where the table's arms wait")
     return 0 if p else 1
 
 
 def look_around(a) -> int:
-    from edwin_real import boards, doctor, seats
+    from edwin_real import doctor, seats
 
     if a.what == "seat" and a.cam:
         print(doctor.take_seat("camera", doctor.camera_serials(a.number, a.which), a.number, a.name, a.replace))
@@ -306,9 +293,7 @@ def look_around(a) -> int:
     if a.what == "seat":
         if a.number == "table" or a.which:
             raise SeatError("'table' and --which are for the cameras: add --camera")
-        kind = "so101" if a.so101 else "gen3_lite"
-        there = [b.serial for b in boards.find()] if a.so101 else list(doctor.gen3_serials(login()))
-        print(doctor.take_seat(kind, there, a.number, a.name, a.replace))
+        print(doctor.take_seat("gen3_lite", list(doctor.gen3_serials(login())), a.number, a.name, a.replace))
         return 0
     if a.pretend:
         print("(pretend robots: nothing real)")
@@ -372,45 +357,55 @@ def cameras(a) -> int:
     return 0
 
 
-def do_pose(arm, a):
-    """The look pose of a board, once, slowly, for somebody to watch the cable."""
+def shooter(a):
+    """f(what it shows) -> where this arm's picture is kept. On a stand-in: nothing to see."""
+    from edwin_real import camlook
     from edwin_real import cameras as C
-    from edwin_real import eye, look, move
 
-    mine = pl.square_arm(a.arm)
-    alone = mine == 2 and not a.turned and eye.kept() is not None              # arm 1 looks for the other player: one look, from its own side
-    if mine == 2 and not a.turned and not alone:
-        raise Refused(f"two players share arm {a.arm}: say --turned right or --turned left. If arm 1's camera looks for one of them, place arm 1 first: "
-                      f"./edwin arm1 {a.board}")
-    if mine and mine != 2 and a.turned:
-        raise Refused(f"arm {a.arm} plays for one player: without --turned")
-    table = eye.TABLE if alone else "square" if mine else None
-    q, name = look.pose(a.board, mine or a.arm, a.turned, table), look.board(a.board, a.turned, table)
-    more = f" --turned {a.turned}" if a.turned else ""
-    if a.cable_ok:
-        if not look.cable_seen(arm.serial, name):
-            raise Refused(f"arm {a.arm} hasn't been to {a.board}'s look pose yet: do that first, watching the cable")
-        look.note_cable(arm.serial, name, "free")
-        print(f"noted: arm {a.arm}'s cable is fine at {name}'s look pose. Games may use it")
-        return
-    if not arm.guards.camera:
-        raise Refused("add --camera: this pose is only for an arm with its camera on")
-    p = the_place(a, False)
-
-    def shoot():
-        from edwin_real import camlook
-
-        input("at the look pose. Look at the cable, then Enter to go back: ") if sys.stdin.isatty() else time.sleep(3)
+    def shoot(what=""):
         try:
-            return camlook.one(a.arm)[1]
+            return camlook.one(a.arm, name=what)[1]
         except C.CameraError as e:
             print(f"no picture: {e}")
 
-    path, info = look.look(arm, move.planner_among(arm, p), p, q, shoot, speed=a.speed)
+    return shoot if a.ip or a.seat else None
+
+
+def do_pose(arm, a):
+    """This arm's look pose, once, slowly, for somebody to watch the cable."""
+    from edwin_real import look, move
+
+    if a.cable_ok:
+        if not look.cable_seen(arm.serial):
+            raise Refused(f"arm {a.arm} hasn't been to its look pose yet: do that first, watching the cable")
+        look.note_cable(arm.serial, "free")
+        print(f"noted: arm {a.arm}'s cable is fine at its look pose. Games may use it")
+        return
+    if not arm.guards.camera:
+        raise Refused("add --camera: this pose is only for an arm with its camera on")
+    p, take = the_place(a, False), shooter(a)
+
+    def shoot():
+        input("at the look pose. Look at the cable, then Enter to go back: ") if sys.stdin.isatty() else time.sleep(3)
+        return take("look") if take else None
+
+    path, info = look.look(arm, move.planner(arm, p), p, look.pose(a.arm), shoot, speed=a.speed)
     print(info, *([path] if path else []))
     if arm.go:
-        look.note_cable(arm.serial, name, "tried")
-        print(f"was the cable free all the way? Then: --seat {a.arm} pose {a.board}{more} --cable-ok")
+        look.note_cable(arm.serial, "tried")
+        print(f"was the cable free all the way? Then: --seat {a.arm} pose --cable-ok")
+
+
+def do_cube(arm, a) -> int:
+    from edwin_real import cube
+
+    if arm.go and not arm.guards.camera and (a.ip or a.seat):
+        raise Refused("add --camera: the arm's own camera takes a picture after each drop")
+    r = cube.trips(arm, the_place(a, True), a.times, not a.empty, a.at, a.speed, None if a.empty else shooter(a))
+    print(f"{r['drops']} of {2 * a.times} drops: {r['said']}" + (f". The cube is in {r['at']}" if r["at"] and not a.empty else ""))
+    for x in filter(None, r["pictures"]):
+        print(f"  {x}")
+    return 0 if r["ok"] else 1
 
 
 def run(a) -> int:
@@ -423,10 +418,10 @@ def run(a) -> int:
     if a.what == "arm1":
         from edwin_real import eye
 
-        if a.board in ("off", "folded"):
-            print(eye.off() if a.board == "off" else eye.folded())
+        if a.do != "place":
+            print(eye.off() if a.do == "off" else eye.folded())
             return 0
-        return eye.place(a.board, a.fingers, a.pretend, a.port, a.once)
+        return eye.place(a.pretend, a.port, a.once)
     if a.what == "pages":
         from edwin_real import pages
 
@@ -451,12 +446,12 @@ def run(a) -> int:
                 to[k] = to[k] if x is None else x * DEG
             way.go(arm, to, a.speed, "to that joint pose")
         elif w == "home":
-            if a.table:
+            if a.kinova:
+                way.go(arm, arm.named_pose("Home"), a.speed, "to Kinova's Home")
+            else:
                 from edwin_real.move import table_home
 
-                way.go(arm, table_home(), a.speed, "to where the table's arms wait")
-            else:
-                way.go(arm, arm.named_pose("Home"), a.speed, "to Home")
+                way.go(arm, table_home(a.arm), a.speed, "to where the table's arms wait")
         elif w == "retract":
             way.go(arm, arm.named_pose("Retract"), a.speed, "to Retract")
         elif w == "holder":
@@ -489,30 +484,15 @@ def run(a) -> int:
         elif w == "touch":
             return do_touch(arm, a)
         elif w == "hover":
-            from edwin_real import move
+            from fourarms.board import POCKETS
+            from fourarms.plan import LEANS
 
-            xy = np.array(sheet.MARKS[int(a.over)]) / 1000 if a.over in "1234" else move.places().get(a.over)
-            if xy is None:
-                raise SystemExit(f"no mark or spot called {a.over}")
-            hand_over(arm, the_place(a, True), xy, a.height / 1000, a.speed, f"over {a.over}", leans_of(a.arm))
-        elif w == "move":
-            from edwin_real.move import Block, RealTable
-
-            t = RealTable({a.arm: arm}, {a.arm: the_place(a, False)}, {a.piece: Block(a.at, a.block / 1000)}, lean={a.arm: leans_of(a.arm)})
-            keep = os.path.join(home_folder(), "last_move.json")
-            r = t.do_move(a.arm, a.piece, a.to, a.height / 1000, not a.empty, a.speed, keep)
-            print(r)
-            return 0 if r["ok"] else 1
-        elif w == "replay":
-            from edwin_real.move import replay
-
-            d = load(a.file)
-            if a.to_start:
-                arm.go_to(d["q_rad"][0], a.speed, "to the file's start")
-            else:
-                r = replay(arm, d, the_place(a, False), not a.empty, a.speed)
-                print(r)
-                return 0 if r["ok"] else 1
+            at = sheet.POINTS.get(int(a.over)) if a.over.isdigit() else POCKETS.get(a.over)
+            if at is None:
+                raise Refused(f"no point and no pocket called {a.over}")
+            hand_over(arm, the_place(a, True), np.array(at) / 1000, a.height / 1000, a.speed, f"over {a.over}", LEANS, grid=True)
+        elif w == "cube":
+            return do_cube(arm, a)
     return 0
 
 
