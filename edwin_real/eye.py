@@ -325,9 +325,13 @@ class Placing:
         return self._its_side(rgb, f) if self.stand else f
 
     def _its_side(self, rgb, f) -> boardfind.Found:
-        """An empty grid looks the same from its four sides, so a picture fits four places: the one on arm 1's side."""
+        """An empty grid looks the same from its four sides, so a picture fits four places. The waiting cubes' colours leave two of them, blue in front of arms 1
+        and 4, orange in front of 2 and 3; of those, or without cubes, the one on arm 1's side."""
         x, y, _ = B.BASES[SEAT]
-        k = round((math.atan2(f.T[1, 3], f.T[0, 3]) - math.atan2(y, x)) / (math.pi / 2)) % 4
+        away = (math.atan2(f.T[1, 3], f.T[0, 3]) - math.atan2(y, x)) / (math.pi / 2)                          # in quarter turns
+        should, seen = {p: B.colour(c) for c, p in B.HOME.items()}, boardfind.inside(rgb, self.grid, f, self.hidden)
+        right = sum(1 if seen[p] == c else -1 for p, c in should.items() if seen.get(p))
+        k = min((k for k in range(4) if not right or k % 2 == (right < 0)), key=lambda k: abs((away - k + 2) % 4 - 2))
         if not k:
             return f
         turn = np.eye(4)
