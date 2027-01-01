@@ -20,7 +20,7 @@ from dataclasses import replace
 
 from fourarms import __version__, tell, views
 from fourarms.board import CELLS, LETTER, PLATES, SEATS, helper
-from fourarms.log import NOT_KNOWN, Log, machine
+from fourarms.log import NOT_KNOWN, Log, games, machine, read
 from fourarms.players import free_player
 from fourarms.rules import GAMES, INVALID, PLACED, VERSION
 from fourarms.settings import Settings
@@ -89,7 +89,7 @@ class Game:
         s = self.s
         masks = {k: views.shown(k, s.view, s.seed, self.index) for k in SEATS}
         self.log.write("scenario", id=self.log.name, game=s.game, rules=VERSION, index=self.index, seed=s.seed, order=SEATS,
-                       roles={k: "team" for k in SEATS}, masks=masks, settings=s.dict(), package=__version__, machine=machine(),
+                       roles={k: "team" for k in SEATS}, dry=any(getattr(p, "dry", False) for p in self.players.values()), masks=masks, settings=s.dict(), package=__version__, machine=machine(),
                        started=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                        identification={"candidates": sorted(set(self.models.values())), "labels": {LETTER[k]: self.models[k] for k in SEATS},
                                        "permitted": "the turns and their outcomes, without the seats' lines",
@@ -247,9 +247,29 @@ def makers(s: Settings, dry: bool = False):
     return (lambda name, seat, rng: known[name](seat, rng)), money
 
 
+MAY_CHANGE = ("games", "first", "jobs", "budget", "wait", "patience", "keep", "models")      # between two parts of one run
+
+
+def room(s: Settings, out: str, dry: bool) -> None:
+    """One folder, one run: no finished game is written over, and no game with other settings is put beside them."""
+    other = lambda d: {k: v for k, v in d["settings"].items() if k not in MAY_CHANGE} | {"dry": d["dry"]}
+    try:
+        with open(os.path.join(out, "run.json"), encoding="utf-8") as f:
+            before = json.load(f)
+    except (OSError, ValueError):
+        return
+    ended = lambda path: os.path.exists(path) and bool(rows := read(path)) and rows[-1].get("status") == "finished"
+    if other(before) != other({"settings": s.dict(), "dry": dry}) and any(ended(p) for p in games(out)):
+        raise SystemExit(f"{out} holds a run with other settings. Give this one its own folder: --out")
+    for g in range(s.first, s.first + s.games):
+        if ended(os.path.join(out, "games", f"{g:04d}.jsonl")):
+            raise SystemExit(f"{out} has game {g:04d} already. Another folder: --out. To go on with it: --first {len(games(out))}")
+
+
 def run(s: Settings, out: str, table: Table | None = None, say=print, dry: bool = False) -> list[dict]:
     """Plays the games, and returns their outcomes. ``dry``: no call is made, a free player answers for every LLM."""
     make, money = makers(s, dry)
+    room(s, out, dry)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "run.json"), "w", encoding="utf-8") as f:
         json.dump({"settings": s.dict(), "package": __version__, "dry": dry}, f, indent=1)

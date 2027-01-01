@@ -3,6 +3,8 @@
 import csv
 import json
 
+import pytest
+
 from fourarms.log import games, read
 from fourarms.play import run
 from fourarms.replay import check
@@ -61,3 +63,17 @@ def test_a_changed_log_is_noticed(tmp_path):
     t["choice"] = "A1" if t["choice"] != "A1" else "B1"
     open(path, "w", encoding="utf-8").write("\n".join([*lines[:6], json.dumps(t), *lines[7:]]))
     assert check(path)
+
+
+def test_a_dry_run_counts_for_nothing_and_runs_dont_mix(tmp_path):
+    (tmp_path / "m.ini").write_text("[x]\nserver = openai\naddress = http://localhost:1/v1\nname = x\nprice = free\n")
+    quiet, out = lambda *_: None, str(tmp_path / "run")
+    run(Settings(team="x", models=str(tmp_path / "m.ini"), games=2), str(tmp_path / "dry"), say=quiet, dry=True)
+    said = []
+    assert not any(results([str(tmp_path / "dry")], "", said.append).values()) and "2 games of a dry run" in said[-1]
+    run(Settings(games=2), out, say=quiet)
+    for s in (Settings(games=3), Settings(games=1, first=2, view="nearest")):                    # written over; put beside games of another kind
+        with pytest.raises(SystemExit):
+            run(s, out, say=quiet)
+    run(Settings(games=1, first=2), out, say=quiet)
+    assert len(results([out], "", quiet)["connect5"]) == 3

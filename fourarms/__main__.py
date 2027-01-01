@@ -19,9 +19,19 @@ def settings_parser(p: argparse.ArgumentParser) -> None:
 
 
 def play(args) -> int:
+    import glob
+    import os
+    import shutil
+
     from fourarms.play import run
 
     s = Settings(**{f.name: getattr(args, f.name) for f in fields(Settings)})
+    if not args.out:                                         # no name given: the last such run goes
+        args.out = "runs/dry" if args.dry_run else "runs/latest"
+        for k in ("games", "pictures"):
+            shutil.rmtree(os.path.join(args.out, k), ignore_errors=True)
+        for k in glob.glob(os.path.join(args.out, "show-*.html")):
+            os.remove(k)
     done = run(s, args.out, dry=args.dry_run)
     if args.dry_run:
         from fourarms.llm import dry_report
@@ -134,7 +144,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("play", help="play games")
     p.add_argument("game", choices=CHOICES["game"])
     settings_parser(p)
-    p.add_argument("--out", default="runs/latest", help="the folder for the games (default: runs/latest)")
+    p.add_argument("--out", default="", help="the folder for the games (default: runs/latest, which the next run without a name takes over)")
     p.add_argument("--dry-run", action="store_true", help="call nobody: say what the run would send and cost")
     p.set_defaults(do=play)
     p = sub.add_parser("results", help="the table of numbers of one run or of many")

@@ -1,1 +1,0 @@
-"""Bimanual rigid-body environments."""

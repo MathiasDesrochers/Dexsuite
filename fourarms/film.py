@@ -170,8 +170,8 @@ def film(path: str, out: str, speed: float = 8.0, turns: int = 0, say=print) -> 
             scene.count = ""
             run(scene.hold, 3.0)
     finally:
-        table.world.each = None
         made = scene.reel.close()
+        table.close()
     return made, table.where()
 
 

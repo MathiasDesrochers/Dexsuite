@@ -1,319 +1,96 @@
-<p align="center">
-  <img src="docs/readme/wordmark.svg" alt="DexSuite" width="400">
-</p>
+# Four arms, two games, no words
 
-<h3 align="center">Dexterous manipulation. Simulated, teleoperated, benchmarked.<br>All in one framework.</h3>
+Four robot arms (Kinova Gen3 lite) stand around one table. An LLM decides for each arm. They play on the same team, and they can't say anything to each other: each one only sees the table, from its own arm's camera.
 
-<p align="center">
-  <a href="https://dexsuiteorg.github.io/"><b>Website</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://dexsuite.readthedocs.io/"><b>Documentation</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://huggingface.co/dexsuite"><b>Datasets</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://arxiv.org/abs/2610.37799"><b>Paper</b></a>
-</p>
+- **Connect 5:** in turns, each puts a cube on the 5 x 5 board. A full line of five cubes of any colours, a row, a column or a long diagonal, and all four win. A taken cell costs the turn.
+- **Meeting point:** all at once, each puts its cube on one of four plates. All four cubes on the same plate, and all four win. Otherwise another round.
 
-<p align="center">
-  <a href="https://pypi.org/project/dexsuite/"><img alt="PyPI" src="https://img.shields.io/pypi/v/dexsuite?style=flat-square&labelColor=24292f&color=289be4"></a>
-  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-e3a008?style=flat-square&labelColor=24292f">
-  <img alt="Python 3.10 to 3.13" src="https://img.shields.io/badge/python-3.10_to_3.13-289be4?style=flat-square&labelColor=24292f">
-  <img alt="Genesis 0.4.3" src="https://img.shields.io/badge/simulator-Genesis_0.4.3-289be4?style=flat-square&labelColor=24292f">
-  <img alt="Gymnasium API" src="https://img.shields.io/badge/API-Gymnasium-289be4?style=flat-square&labelColor=24292f">
-  <a href="https://huggingface.co/dexsuite"><img alt="Datasets in LeRobot format" src="https://img.shields.io/badge/datasets-LeRobot-289be4?style=flat-square&labelColor=24292f"></a>
-</p>
+Any LLM plugs in, and every game ends in a table of numbers. It needs no graphics card. Tried on Windows and Linux, not yet on a Mac.
 
-<p align="center"><sub>DexSuite is in beta: the API may still change before 1.0. Pin the version for reproducible work, and please
-<a href="https://github.com/anashoussaini/Dexsuite/issues">open an issue</a> if anything breaks.</sub></p>
+## Start
 
-<p align="center">
-  <img src="docs/readme/hero.webp" alt="A Sharpa hand picks up a spray can and paints the stencil, replayed from a recorded demonstration" width="560">
-</p>
+Python 3.10 or newer. In this folder, in a fresh environment:
 
-<p align="center">
-  <img src="docs/readme/stats.webp" alt="31 tasks, 10 arms, 11 end-effectors, 16 benchmark pairs, 4,700 episodes" width="100%">
-</p>
-
-## Built for real dexterity.
-
-DexSuite brings the robot, the tasks, teleoperation, tactile sensing, the data and the evaluation into one stack. A
-task is written once and runs with any arm and any hand, from a parallel-jaw gripper to a 24-joint hand.
-
-```python
-import dexsuite as ds
-
-env = ds.make("lift", manipulator="franka", gripper="allegro")
-obs, info = env.reset(seed=0)
-obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+```
+pip install .
+python -m fourarms play connect5 --table pictures --view nearest --games 5 --out runs/first
+python -m fourarms results runs/first
+python -m fourarms show runs/first
 ```
 
-<br>
+That's five games by a small program (no LLM), its numbers, and a page with exactly what each arm's player got and answered, turn by turn (`--open` opens it). `python -m fourarms play meeting` is the other game.
 
-## Same task. Any embodiment.
+## With your LLMs
 
-Each task is defined once, with the same reset, observations and success check for a gripper and a hand. Every pair
-below is a recorded human demonstration from the benchmark.
-
-<p align="center">
-  <img src="docs/readme/track1.webp" alt="Reach, Lift, Push, Pick and Place and Stack, each recorded with a gripper and with the Allegro hand" width="100%">
-</p>
-
-Switching the embodiment is one argument:
-
-```python
-env = ds.make("pick_place", manipulator="franka", gripper="umi")                    # UMI gripper, 8 actions
-env = ds.make("pick_place", manipulator="franka", gripper="allegro")                # Allegro hand, 22 actions
+```
+python -m fourarms models --new
 ```
 
-<br>
+writes `models.ini`, with examples: a server of your own (vLLM, llama.cpp, Ollama, LM Studio), OpenAI, Anthropic. A model is a few lines: where it is, its name, its price, and the NAME of the environment variable that holds its key. Never put a key in the file. Then:
 
-## Every arm. Every hand.
-
-Ten arms and six integrated robots, from the Franka Panda to the SO-100.
-
-<p align="center">
-  <img src="docs/readme/arms.webp" alt="The ten arms and six integrated robots" width="100%">
-</p>
-
-Eleven end-effectors, from a parallel-jaw gripper to the 24-joint Shadow Hand. An adapter file mounts each one on the
-arm's flange, and DexSuite builds the controllers, the workspace and the wrist camera around the pair. Both Franka arms
-take all of them except the Sharpa hand, which runs on the floating wrist. Every arm takes the Robotiq gripper and the
-Allegro hand, and the [compatibility table](https://dexsuite.readthedocs.io/en/latest/robots/compatibility.html) lists the rest.
-
-<p align="center">
-  <img src="docs/readme/hands.webp" alt="The eleven end-effectors" width="100%">
-</p>
-
-```python
-env = ds.make("lift", manipulator="ur5", gripper="leap")              # a modular arm and a hand
-env = ds.make("lift", manipulator="so_100")                           # an integrated robot, its own gripper
-env = ds.make("bimanual_lift", manipulator=("franka", "franka"),
-              gripper=("allegro_left", "allegro_right"))              # two arms
-env = ds.make("spray_graffiti", manipulator="floating",
-              gripper="sharpa")                                       # a hand on its own: 6 wrist + 22 finger actions
+```
+python -m fourarms models --ask local
+python -m fourarms play connect5 --table pictures --view nearest --team local --games 20 --dry-run
+python -m fourarms play connect5 --table pictures --view nearest --team local --games 20 --out runs/local
 ```
 
-<br>
+The first makes one short call, to see that it works. The second calls nobody: it says how many calls such a run makes and what it can cost, and its games count for nothing. A model with a price needs `--budget <dollars>`: the run stops before a call that could pass it.
 
-## 31 tasks, ready to run.
+Four different ones: `--team local,haiku,local,haiku`. They move one seat on with every game (`--rotate no` keeps them).
 
-The benchmark has two tracks. Track 1 holds five tasks that a gripper and a hand can both do, so the two are compared
-on equal terms. Track 2 asks for dexterity: lift a pan by its handle, aim a drill, stand a slice of bread in a
-toaster, spray a stencil.
+**Nothing to plug in yet?** `python -m fourarms stand-in`, in another terminal, is a server that answers like an LLM's. The model `standin` of `models.ini` uses it.
 
-<p align="center">
-  <img src="docs/readme/tasks-benchmark.webp" alt="The eleven benchmark tasks of Track 1 and Track 2" width="100%">
-</p>
+## The settings
 
-<details>
-<summary><b>20 more tasks</b>, single-arm and bimanual</summary>
-<br>
-<p align="center">
-  <img src="docs/readme/tasks-more.webp" alt="Eight more single-arm tasks and twelve bimanual tasks" width="100%">
-</p>
-</details>
+`python -m fourarms play connect5 --help` lists them all. The ones that make an experiment:
 
-Every [task page](https://dexsuite.readthedocs.io/en/latest/tasks/index.html) lists the scene, the randomization, the
-observations, the success check and the horizon.
-
-<br>
-
-## One call to make. Gymnasium to run.
-
-```python
-import dexsuite as ds
-
-env = ds.make(
-    "lift",                     # the task
-    manipulator="franka",       # the arm
-    gripper="allegro",          # the end-effector
-    render_mode="human",        # the Genesis viewer, leave it out on a headless machine
-)
-obs, info = env.reset(seed=0)
-
-for _ in range(300):
-    action = env.action_space.sample()       # 6 values move the hand, 16 set the Allegro joints
-    obs, reward, terminated, truncated, info = env.step(action)
-
-env.close()
-```
-
-- **Batched.** `n_envs=64` builds 64 copies in one simulator. Every tensor gets a leading batch dimension, and a
-  finished copy resets inside `step` while the others keep going.
-- **Observations.** Proprioception, task state and cameras in one dict. A front and a wrist camera by default, with
-  RGB, depth and segmentation.
-- **Controllers.** Delta end-effector pose through inverse kinematics by default (`osc_pose`), or absolute poses, joint
-  positions, velocities and torques.
-- **Tactile.** The UMI gripper carries FlexiTac-sized pads, a 12 by 32 grid of taxels per finger with normal and
-  friction forces.
-- **Options.** The short form above, or typed options for every part: `RobotOptions`, `SimOptions`, `CamerasOptions`,
-  `LayoutOptions`.
-
-<br>
-
-## Install
-
-```bash
-pip install dexsuite
-```
-
-Python 3.10 to 3.13 (Genesis does not support 3.14 yet) and a CUDA GPU; the CPU works for a quick look. On Linux, pip
-builds `evdev` for the keyboard backend, so install a C compiler and the Python headers first
-(`sudo apt install build-essential python3-dev`). This brings Genesis 0.4.3, PyTorch, Mink with its
-QP solver and Gymnasium, with every robot and the assets of every task but one: Close Window and Spray runs from a clone,
-its window model is over PyPI's file-size limit. To change the code, or for the full object
-library, install from source:
-
-```bash
-git clone https://github.com/anashoussaini/Dexsuite.git
-cd Dexsuite
-pip install -e .            # or: uv pip install -e .
-```
-
-The first `ds.make` on a machine compiles the Genesis kernels, which takes about a minute. On a machine without a
-display, render the cameras through EGL:
-
-```bash
-export PYOPENGL_PLATFORM=egl
-```
-
-| Extra | Adds |
+| | |
 |---|---|
-| `pip install "dexsuite[datasets]"` | LeRobot 0.4.4 and h5py, to record demonstrations and load the datasets |
-| `pip install "dexsuite[spacemouse]"` | a 3Dconnexion SpaceMouse |
-| `pip install "dexsuite[vive]"` | HTC Vive trackers and controllers, through SteamVR or streamed over ZMQ |
-| `pip install "dexsuite[manus]"` | a Manus glove, retargeted to the hand with [GeoRT](https://github.com/facebookresearch/GeoRT) |
-| `pip install "dexsuite[all]"` | everything above |
+| `--table` | `text`: no picture, thousands of games. `pictures`: each gets its arm's picture. `arms`: the arms really move, in physics |
+| `--view` | Connect 5: `whole`, `nearest` (its two nearest rows), `random` (12 cells), `blind`. Meeting point: `whole`, `blind` |
+| `--see` | `picture`, or `words`: the same view, written |
+| `--names` | `hidden`, or `told`: each LLM knows which model sits where |
+| `--cells` | `own`: rows and columns count from its own side. `shared`: A1 to E5 for everybody |
+| `--plates` | `signs`: a circle, a triangle, a star and a heart, the same for all. `sides`: "near left" from its own side |
+| `--arm1` | `plays`, or `helped`: arm 1 stands still and its neighbours move its cubes. The LLMs aren't told |
+| `--seed` | the same seed gives the same games |
 
-From a clone, the same extras install with `pip install -e ".[datasets]"` and so on. Imitation learning runs from a
-clone too: `pip install -e ".[il]"`, then `python -m scripts.imitation_learning.robomimic.install` for robomimic 0.5.0
-(see [its README](scripts/imitation_learning/robomimic/README.md)).
+What an LLM is told is in `fourarms/prompts/`, one file a game. `--prompts my_folder` uses yours.
 
-<br>
+## The numbers
 
-## Teleoperation, built in.
+| | |
+|---|---|
+| Success | games won, of those that ended |
+| Attempts | Connect 5: tries a game, everybody's, the lost ones too. It stops at 25 |
+| Rejects | Connect 5: tries a game on a cell that had a cube already |
+| Optimal | Connect 5: games won with the first five tries |
+| Rounds, At once | Meeting point: rounds a game; games won in the first. By pure luck that's 1 in 64 |
+| Group | Meeting point: the most cubes on one plate after the last round |
+| No answer | turns a game lost because no answer could be read, even when asked once more |
 
-Plug in a device and drive any robot. The arm follows a keyboard, a SpaceMouse or an HTC Vive tracker or controller,
-and a Manus glove moves the fingers of whichever hand is mounted.
+A game that was stopped (a server down, a cube that fell) is listed apart, in no number. `results runs/a runs/b --csv all.csv` takes many runs, and writes one line a game.
 
-<p align="center">
-  <img src="docs/readme/teleop.webp" alt="A Manus glove driving the Allegro hand, and a Vive controller driving a UR arm" width="100%">
-</p>
+Everything is in `runs/<name>/games/`, one file a game: each text, each picture, each answer, the tokens, the time and the cost. `python -m fourarms replay runs/first` plays them again from those files and checks that they end the same.
 
-The interactive builder asks for a task and a robot, then hands you the controls:
-
-```bash
-python -m scripts.interactive_builder                       # keyboard by default
-python -m scripts.interactive_builder --input spacemouse    # or vive_controller, vive_tracker
-```
-
-The browser builder writes the `ds.make` call for you:
-
-```bash
-python -m http.server 8000 --bind 127.0.0.1 -d scripts/web_builder
-# open http://localhost:8000/env_builder.html
-```
-
-The [recording scripts](https://dexsuite.readthedocs.io/en/latest/teleop/recording.html) keep the successful
-episodes and write them as a LeRobot dataset, ready to train on or to push to the Hub.
-
-<br>
-
-## 4,700 episodes.
-
-Every one of the 16 benchmark task-embodiment pairs, recorded at 20 Hz with front and wrist cameras, proprioception
-and object states. Human teleoperation, a scripted expert and machine-generated demonstrations, in LeRobot format with
-an HDF5 export for robomimic.
-
-```python
-from lerobot.datasets.lerobot_dataset import LeRobotDataset
-
-data = LeRobotDataset("dexsuite/lift_franka_allegro")
-```
-
-<details>
-<summary><b>Every dataset</b>, by task and embodiment</summary>
-<br>
-
-| Task | Embodiment | Datasets on Hugging Face |
-|---|---|---|
-| [Reach](https://dexsuite.readthedocs.io/en/latest/tasks/reach.html) | Robotiq gripper | [human](https://huggingface.co/datasets/dexsuite/reach_franka_robotiq) · [generated](https://huggingface.co/datasets/dexsuite/reach_franka_robotiq_mg) |
-| [Reach](https://dexsuite.readthedocs.io/en/latest/tasks/reach.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/reach_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/reach_franka_allegro_mg) |
-| [Lift](https://dexsuite.readthedocs.io/en/latest/tasks/lift.html) | UMI gripper | [human](https://huggingface.co/datasets/dexsuite/lift_franka_franka_umi_tacticle) · [scripted](https://huggingface.co/datasets/dexsuite/lift_franka_franka_umi_tacticle_scripted) · [generated](https://huggingface.co/datasets/dexsuite/lift_franka_franka_umi_tacticle_mg) |
-| [Lift](https://dexsuite.readthedocs.io/en/latest/tasks/lift.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/lift_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/lift_franka_allegro_mg) |
-| [Push](https://dexsuite.readthedocs.io/en/latest/tasks/push.html) | UMI gripper | [human](https://huggingface.co/datasets/dexsuite/push_franka_franka_umi_tacticle) · [scripted](https://huggingface.co/datasets/dexsuite/push_franka_franka_umi_tacticle_scripted) · [generated](https://huggingface.co/datasets/dexsuite/push_franka_franka_umi_tacticle_mg) |
-| [Push](https://dexsuite.readthedocs.io/en/latest/tasks/push.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/push_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/push_franka_allegro_mg) |
-| [Pick & Place](https://dexsuite.readthedocs.io/en/latest/tasks/pick_place.html) | UMI gripper | [human](https://huggingface.co/datasets/dexsuite/pick_place_franka_franka_umi_tacticle) · [scripted](https://huggingface.co/datasets/dexsuite/pick_place_franka_franka_umi_tacticle_scripted) · [generated](https://huggingface.co/datasets/dexsuite/pick_place_franka_franka_umi_tacticle_mg) |
-| [Pick & Place](https://dexsuite.readthedocs.io/en/latest/tasks/pick_place.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/pick_place_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/pick_place_franka_allegro_mg) |
-| [Stack](https://dexsuite.readthedocs.io/en/latest/tasks/stack.html) | UMI gripper | [human](https://huggingface.co/datasets/dexsuite/stack_franka_franka_umi_tacticle) · [scripted](https://huggingface.co/datasets/dexsuite/stack_franka_franka_umi_tacticle_scripted) · [generated](https://huggingface.co/datasets/dexsuite/stack_franka_franka_umi_tacticle_mg) |
-| [Stack](https://dexsuite.readthedocs.io/en/latest/tasks/stack.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/stack_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/stack_franka_allegro_mg) |
-| [Rack Mug](https://dexsuite.readthedocs.io/en/latest/tasks/pick_place_mug.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/pick_place_mug_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/pick_place_mug_franka_allegro_mg) |
-| [Move Pan](https://dexsuite.readthedocs.io/en/latest/tasks/pick_place_pan.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/pick_place_pan_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/pick_place_pan_franka_allegro_mg) |
-| [Drill to Point](https://dexsuite.readthedocs.io/en/latest/tasks/drill_to_point.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/drill_to_point_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/drill_to_point_franka_allegro_mg) |
-| [Place Fruits](https://dexsuite.readthedocs.io/en/latest/tasks/pick_place_fruit.html) | Allegro hand | [human](https://huggingface.co/datasets/dexsuite/pick_place_fruit_franka_allegro) · [generated](https://huggingface.co/datasets/dexsuite/pick_place_fruit_franka_allegro_mg) |
-| [Spray Graffiti](https://dexsuite.readthedocs.io/en/latest/tasks/spray_graffiti.html) | Sharpa hand | scripted, coming soon |
-| [Toast Bread](https://dexsuite.readthedocs.io/en/latest/tasks/put_bread_toaster.html) | Sharpa hand | scripted, coming soon |
-
-</details>
-
-<br>
-
-## Documentation
-
-- [**Get started**](https://dexsuite.readthedocs.io/en/latest/get-started/index.html): installation, a first environment, the builders
-- [**Concepts**](https://dexsuite.readthedocs.io/en/latest/concepts/index.html): `ds.make`, the environment loop, actions, observations, workspaces, parallel environments
-- [**Tasks**](https://dexsuite.readthedocs.io/en/latest/tasks/index.html): every task with its scene, observations, success check and horizon
-- [**Robots**](https://dexsuite.readthedocs.io/en/latest/robots/index.html): arms, end-effectors and which mounts on which
-- [**Teleoperation**](https://dexsuite.readthedocs.io/en/latest/teleop/index.html): devices and recording
-- [**Data**](https://dexsuite.readthedocs.io/en/latest/data/index.html): the benchmark datasets, training and evaluation, scripted experts
-- [**How-to**](https://dexsuite.readthedocs.io/en/latest/how-to/index.html): add a task, an arm, an end-effector, a camera or tactile pads
-
-## Repository
+## For people who watch
 
 ```
-dexsuite/
-  environments/     the tasks, single-arm and bimanual, on one BaseEnv
-  models/           arms, end-effectors, objects and the arena, with each arm's adapter file
-  controllers/      pose and joint controllers
-  devices/          keyboard, SpaceMouse, Vive and Manus
-  options/          the typed options behind ds.make
-  config/           workspaces, layouts, cameras and controllers
-  utils/            the LeRobot logger, tactile pads, cameras
-scripts/
-  interactive_builder/          pick a task and a robot, then teleoperate it
-  web_builder/                  the same in a browser, writes the ds.make call
-  data_collection/              record demonstrations with each device
-  automated_data_collection/    scripted experts for Track 1
-  imitation_learning/           robomimic training and evaluation on the datasets
-tests/
+python -m fourarms screen runs/first
+python -m fourarms film runs/first
 ```
 
-## Contributing
+The first is a page to put beside the table: the board, what each arm sees, the tries, "messages between them: 0", and the models' names hidden until you ask. It follows a game while it's played. The second films a game with arms that move. With `ffmpeg` installed it's an mp4.
 
-New tasks, robots and fixes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks and how to
-add a task or a robot. Found a bug? Open an [issue](../../issues).
+## Your own player, your own table
 
-## Citation
+A player is a class with one function, `choose(turn)`; `fourarms/players.py` has four to copy, and says what it gets. `--team my_file:Mine` uses it. A table is the same: `--table my_file:Mine`, with the functions of `Table` in `fourarms/tables.py`. Real arms plug in the same way.
 
-```bibtex
-@article{houssaini2026dexsuite,
-  title   = {DexSuite: An All-in-One Framework for Dexterous Manipulation Across Arms, Hands, and Tasks},
-  author  = {Houssaini, Anas and He, Hugo and Shi, Junming and Abyaneh, Amin and Chahine, Ricardo and Wen, Shuo and Danesh, Mohamad H. and Fr{\'e}chette, Charles-{\'E}tienne and Sosa Guzman, Mariana and Desrochers, Mathias and Houssaini, Rayan and Landa, Adam and Soulie, Theophile and Morissette, Charlotte and Tims, Annie and Russi, Martino and Lussier, Jonathan and Dudek, Gregory and Precup, Doina and Urain, Julen and Lin, Hsiu-Chin and Meger, David},
-  journal = {arXiv preprint arXiv:2610.37799},
-  year    = {2026}
-}
-```
+## Good to know
 
-## License
-
-The DexSuite code is released under the [MIT License](LICENSE). The robot, hand and object models in
-`dexsuite/models` keep their own licences, listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Some objects
-(the PartNet-Mobility models) are for non-commercial research and education only. The ACT policy in
-`scripts/imitation_learning/robomimic` adapts code from ACT (MIT) and DETR (Apache-2.0), also listed there.
-
-## Acknowledgements
-
-DexSuite runs on [Genesis](https://github.com/Genesis-Embodied-AI/Genesis). Most robot and hand models come from
-[MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie).
-
-<p align="center">
-  <br>
-  <img src="docs/readme/logos.webp" alt="McGill University, Mila, Amazon, Hugging Face, Kinova, Manus" width="720">
-</p>
+- **The arms hold a cube by a trick:** it's fixed to the closed fingers until they open. The fall into the pocket, and the push on its top, are physics. So this says nothing about gripping.
+- **Moving arms take time:** about 5 seconds of computer for a move, a few minutes for a film. The LLMs' choices don't depend on it: use `pictures` for the numbers, `arms` for the films.
+- **A model that refuses** counts as no answer. No other model is ever asked in its place.
+- **Never tried:** a model with a price, a Mac, hundreds of games with pictures on a server with many models. The server calls were tried on the stand-in, and with one small model on llama.cpp.
+- The arm's model comes from Kinova and DexSuite: their licences are in `fourarms/arm/`.
+- The tests: `pip install pytest`, then `python -m pytest fourarms`.

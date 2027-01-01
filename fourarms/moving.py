@@ -29,8 +29,6 @@ TOUCHED = 0.3                                                # mm: another cube 
 def own_cut():
     """The planner asks SciPy for the outline of the two fingertips, and nothing else. MuJoCo has it already: the same numbers without SciPy, which
     is bigger than all the rest together."""
-    import mujoco
-
     from fourarms.plan import Fingers
 
     def outlines():
@@ -337,6 +335,11 @@ class MovingTable(TextTable):
     def clear(self) -> None:
         super().clear()
         self.do(self.world.home, self.at)
+
+    def close(self) -> None:
+        if self.world is not None:
+            world, self.world = self.world, None
+            self.do(world.renderer.close)
 
 
 __all__ = ["MovingTable", "World"]

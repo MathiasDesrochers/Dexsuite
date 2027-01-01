@@ -177,13 +177,9 @@ def lid_shape() -> Shape:
 # ---------------------------------------------------------------------- where the arms wait and look
 @functools.lru_cache(maxsize=None)
 def poses(what: str) -> dict[int, np.ndarray]:
-    """{arm: its joint angles, radians} for "wait", "still" or "look": from ``poses.json``, or for a look that isn't there, from ``looks.json``."""
+    """{arm: its joint angles, radians} for "wait", "still" or "look", from ``poses.json``."""
     with open(os.path.join(B.HERE, "poses.json"), encoding="utf-8") as f:
-        got = json.load(f)
-    if what not in got:
-        with open(os.path.join(B.HERE, "looks.json"), encoding="utf-8") as f:
-            got = json.load(f)
-    return {int(k): np.radians(np.array(v, float)) for k, v in got[what].items()}
+        return {int(k): np.radians(np.array(v, float)) for k, v in json.load(f)[what].items()}
 
 
 def base(seat: int, up: float = B.BASE_UP) -> tuple[list, list]:

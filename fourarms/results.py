@@ -9,7 +9,7 @@ Meeting point    Success    games where the four cubes met
                  At once    games where they met in the first round
                  Group      the biggest group after the last round, on average
 
-A game that was stopped (a server down, no money left, a cube that fell) is in no number: it's listed under the table with its reason.
+The games of a dry run are in no number either: nobody was asked. A game that was stopped (a server down, no money left, a cube that fell) is in no number: it's listed under the table with its reason.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def row(path: str) -> dict | None:
     n = Counter(who.values())
     team = " + ".join(f"{k} {m}" for m, k in sorted(n.items(), key=lambda x: (-x[1], x[0])))
     calls = [c for t in turns for c in t["calls"]]
-    out = {"file": path, "game": head["game"], "index": head["index"], "seed": head["seed"], "team": team, "view": s["view"], "names": s["names"],
+    out = {"file": path, "game": head["game"], "index": head["index"], "seed": head["seed"], "team": team, "dry": head.get("dry", False), "view": s["view"], "names": s["names"],
            **{k: s.get(k, head.get(k)) for k in MAY_DIFFER}, **{f"seat{k}": who[k] for k in SEATS},
            **{k: end.get(k) for k in ("status", "error", "reason", "success", "seconds", "usd", "tokens_in", "tokens_out")},
            "calls": len(calls), "asked_again": sum(len(t["calls"]) > 1 for t in turns), "no_answer": end.get("invalid", 0)}
@@ -82,6 +82,7 @@ def results(folders: list[str], csv_path: str = "", say=print) -> dict[str, list
     paths = sorted({p for f in folders for p in games(f)})
     all_ = [row(p) for p in paths]
     rows, running = [r for r in all_ if r], sum(r is None for r in all_)
+    dry, rows = [r for r in rows if r["dry"]], [r for r in rows if not r["dry"]]
     done = {g: [r for r in rows if r["game"] == g and r["status"] == "finished"] for g in ("connect5", "meeting")}
     for g, title in (("connect5", "Connect 5"), ("meeting", "Meeting point")):
         if not (some := done[g]):
@@ -103,7 +104,9 @@ def results(folders: list[str], csv_path: str = "", say=print) -> dict[str, list
             say(f"  {k} x {why[0]}: {why[1]}")
     if running:
         say(f"\n{running} game{'s' * (running != 1)} without an end: still running, or the run was killed.")
-    if not rows:
+    if dry:
+        say(f"\n{len(dry)} game{'s' * (len(dry) != 1)} of a dry run: no LLM was asked, a free player answered. They count for nothing.")
+    elif not rows:
         say("No finished game there.")
     usd = sum(r["usd"] or 0 for r in rows)
     if usd:
