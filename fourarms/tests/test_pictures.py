@@ -91,7 +91,7 @@ def test_colours_read_every_visible_cell(paint):
 
 
 def test_the_four_seats_see_alike(paint):
-    """The same board in front of each of them: the board's part of the picture is the same but for a little light from one side."""
+    """The same board in front of each of them: the same picture, all of it, but for a pixel here and there along an edge."""
     game, kind, p = paint
     if kind != "connect5":
         pytest.skip("one game is enough")
@@ -100,9 +100,10 @@ def test_the_four_seats_see_alike(paint):
     for seat in B.SEATS:
         at = scatter(random.Random(1), (), {B.cell(seat, *k): v for k, v in mine.items()})
         s = Settings(table="pictures")
-        got.append(tell.turn(s, seat, 0, [], at, MODELS, p.look(seat, at)).image[40:560, 430:860].astype(int))
+        got.append(tell.turn(s, seat, 0, [], at, MODELS, p.look(seat, at)).image.astype(int))
     for g in got[1:]:
-        assert np.abs(g - got[0]).mean() < 6
+        d = np.abs(g - got[0])
+        assert g.shape == got[0].shape and d.mean() < 2 and (d.max(-1) > 25).mean() < 0.03
 
 
 def test_a_game_by_colours_alone(tmp_path, paint):

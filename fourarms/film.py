@@ -102,7 +102,10 @@ class Scene:
     def shows(self, seat: int, image) -> None:
         from PIL import Image
 
-        self.sees, self.corner = seat, None if image is None else Image.fromarray(image).resize((400, 225), Image.LANCZOS)
+        self.sees, self.corner = seat, None
+        if image is not None:
+            self.corner = Image.fromarray(image)
+            self.corner.thumbnail((400, 300), Image.LANCZOS)
 
 
 def film(path: str, out: str, speed: float = 8.0, turns: int = 0, say=print) -> tuple[str, dict]:

@@ -57,9 +57,9 @@ def test_moves():
         assert t.picture(seat).image.std() > 20
         m = t.put(seat, pocket)
         assert (m.arm, m.end, t.where()[m.cube]) == (seat, pocket, pocket) and sits(t, m) and m.seconds > 5
-    # a cube somebody knocked over isn't called placed: the table stops
+    # a cube somebody knocked over isn't called placed: the table stops. Off both ways: the fingers bring one back that's only off the way they close
     q = t.world.cq["orange2"]
-    t.world.d.qpos[q] += 0.02
+    t.world.d.qpos[q:q + 2] += 0.02
     with pytest.raises(TableStopped):
         t.put(2, "B1")
     t.close()

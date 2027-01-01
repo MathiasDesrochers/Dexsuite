@@ -69,7 +69,7 @@ def hand_over(arm, p: Place, xy, height: float, speed: float, what: str, lean: t
         short = max(0.0, ROOM - o.spare(q, 1.0)) if o else 0.0
         return round(short, 3), np.abs(q - s.q).max()
 
-    why, near = "no way there found from where the arm is; bring it behind its base first (aside)", []
+    why, near = "no way there found from where the arm is; bring it to where it waits first (home)", []
     with move.near_the_table(arm, p, height):
         for q in sorted(qs, key=order):
             if no := pl.hits(q, plan.A.GRIP_CLOSED):                   # not even standing there: then what's too near is said, not the way
@@ -90,8 +90,18 @@ def hand_over(arm, p: Place, xy, height: float, speed: float, what: str, lean: t
     if near and len(near) == len(qs):
         no = min(near, key=len)
         arms = sorted({x.split(" - ")[1] for x in no if x.split(" - ")[-1].startswith("arm ")})
-        why = f"too near there: {'; '.join(no)}" + (f". Bring {' and '.join(arms)} behind its base first (aside)" if arms else "")
+        why = f"too near there: {'; '.join(no)}" + "".join(f". {make_room(o, int(x[4:]))}" for x in arms)
     raise Refused(why if why.startswith(what) else f"{what}: {why}")
+
+
+def make_room(o, arm: int) -> str:
+    """What to do about that arm, which is in the way: folded it hangs over the sheet, where it waits it's far enough from the others' marks."""
+    from edwin_real import move
+
+    if o.arms[arm].off:
+        return f"Arm {arm} doesn't answer: if it isn't there, say so in table.json"
+    waits = np.abs(o.arms[arm].q - move.table_home(arm)).max() < 2.0 * DEG
+    return f"Bring arm {arm} " + ("behind its base first (aside)" if waits else "to where it waits first (home)")
 
 
 class Touch:

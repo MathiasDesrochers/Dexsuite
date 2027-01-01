@@ -74,7 +74,7 @@ class Turn:
     past: list = field(default_factory=list)         # [(its answer or None, what came of it)]
     naming: str = "own"
     rng: random.Random = field(default_factory=random.Random)
-    raw: np.ndarray | None = None          # the camera's own picture, for the log alone (keep=all)
+    raw: np.ndarray | None = None          # the camera's own photo, for the log alone (``keep``)
     png: bytes | None = None               # the picture as it was sent
     kept: dict = field(default_factory=dict)        # where the log keeps it
 

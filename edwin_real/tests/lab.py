@@ -77,22 +77,23 @@ def weight(s, seed=0):
     return f
 
 
-def true_place(arm: int) -> P.Place:
+def true_place(arm: int, off: dict = OFF) -> P.Place:
     """Where that pretend arm truly stands."""
-    d, turn = OFF[arm]
+    d, turn = off[arm]
     n = P.nominal(arm)
     return P.Place(arm, n.pos + d, n.yaw + turn * DEG)
 
 
 class Lab:
-    def __init__(self, home, monkeypatch, game: str = "connect5", at: dict | None = None, rate: float = RATE, drawn: bool = True):
-        """``at``: {cube: pocket}, where the cubes lie (default: home). ``drawn`` False: no pictures, for a PC that can't draw."""
+    def __init__(self, home, monkeypatch, game: str = "connect5", at: dict | None = None, rate: float = RATE, drawn: bool = True, off: dict = OFF):
+        """``at``: {cube: pocket}, where the cubes lie (default: home). ``drawn`` False: no pictures, for a PC that can't draw. ``off``: how far each arm
+        stands from where the board has it."""
         import edwin_real.__main__ as main
 
         self.home, self.main, self.st, self.rate = home, main, contextlib.ExitStack(), rate
         monkeypatch.setenv("EDWIN_REAL_HOME", str(home))
         monkeypatch.setenv("EDWIN_ARM_LOGIN", "a:b")
-        self.true = {n: true_place(n) for n in HANDS}
+        self.true = {n: true_place(n, off) for n in HANDS}
         for n in B.SEATS:
             seats.give("gen3_lite", f"N{n}", n)
             seats.give("camera", f"CAM{n}", n)

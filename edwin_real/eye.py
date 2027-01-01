@@ -35,6 +35,7 @@ from edwin_real.guards import Refused
 from edwin_real.webcam import CameraError
 from fourarms import arm as A
 from fourarms import board as B
+from fourarms import camera
 from fourarms import plan as plan_
 
 SEAT = 1                                       # the arm that looks: its seat, and its camera's
@@ -356,8 +357,12 @@ class Placing:
         now = time.monotonic()
         if self.first is None or boardfind.moved(self.first[0], f, self.grid.corners) > STILL_PX:
             self.first = f, now
-        rest = [] if self.stand else turns(q, self.q_plan)
-        return Says(True, ["it fits: let go of it, slowly" + (f" (it could still be nearer the plan: {rest[0]})" if rest else "")], f, q)
+        rest, far = [] if self.stand else turns(q, self.q_plan), camera.off(1000 * f.T[:3, 3], SEAT)
+        more = f" (it could still be nearer the plan: {rest[0]})" if rest else ""
+        if self.stand and far > camera.NEAR:
+            more = (f". Its lens is {far / 10:.0f} cm from where the other three have theirs: its player's picture gets the same size and the same light, but shows "
+                    "another side of each cube")
+        return Says(True, ["it fits: let go of it, slowly" + more], f, q)
 
     def still(self) -> bool:
         return self.first is not None and time.monotonic() - self.first[1] >= STILL_S

@@ -55,6 +55,12 @@ class Camera:
 class Picture:
     image: np.ndarray              # (high, wide, 3), RGB
     camera: Camera
+    raw: np.ndarray | None = None  # the photo it was made from (``camera.py``), upright. None: the picture is the photo
+    real: bool = False             # that photo can't be taken again: the log keeps it beside the picture
+
+    def __post_init__(self):
+        if self.raw is None:
+            self.raw = self.image
 
 
 class Table:
