@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 CHOICES = {"game": ("connect5", "meeting"), "view": ("whole", "nearest", "random", "blind"), "see": ("picture", "words"),
            "cells": ("own", "shared"), "plates": ("signs", "sides"), "names": ("hidden", "told"), "labels": ("on", "off"),
-           "arm1": ("plays", "helped"), "invalid": ("turn", "free"), "rotate": ("yes", "no"), "ask_line": ("no", "yes"), "keep": ("sent", "all")}
+           "arm1": ("plays", "helped"), "invalid": ("turn", "free"), "rotate": ("yes", "no"), "ask_line": ("no", "yes"), "keep": ("sent", "all", "none")}
 
 
 def _s(default, help):
@@ -38,7 +38,7 @@ class Settings:
     jobs: int = _s(1, "games played at the same time (text and pictures)")
     wait: float = _s(180.0, "seconds: how long one call may take")
     patience: int = _s(5, "how many times a call is tried when the server is busy or doesn't answer. Then the game is stopped, not lost")
-    keep: str = _s("sent", "which pictures are kept. sent: what the LLM got. all: the camera's own too")
+    keep: str = _s("sent", "which pictures are kept. sent: what the LLM got. all: the camera's own too. none: only a mark of each, for very many games")
     models: str = _s("models.ini", "the file that says what each model is")
     prompts: str = _s("", "a folder with your own connect5.txt and meeting.txt")
 

@@ -1,4 +1,4 @@
-"""python -m fourarms <command>: play, results, show, replay, screen, models, stand-in. ``<command> --help`` says more."""
+"""python -m fourarms <command>: play, results, show, screen, film, replay, models, stand-in. ``<command> --help`` says more."""
 
 from __future__ import annotations
 
@@ -44,6 +44,45 @@ def replay(args) -> int:
             print(f"{p}: " + "; ".join(bad[:3]))
     print(f"{len(paths) - wrong} of {len(paths)} games play again to the same end")
     return 1 if wrong else 0
+
+
+def results(args) -> int:
+    from fourarms.results import results as tables
+
+    return 0 if any(tables(args.runs, args.csv).values()) else 1
+
+
+def show(args) -> int:
+    import pathlib
+    import webbrowser
+
+    from fourarms.screen import show as page
+
+    path = page(args.run, f"{args.game:04d}", args.turn)
+    print(f"Turn by turn, all that each LLM got: {path}")
+    if args.open:
+        webbrowser.open(pathlib.Path(path).absolute().as_uri())
+    return 0
+
+
+def screen(args) -> int:
+    from fourarms.screen import serve
+
+    try:
+        serve(args.run, args.port).serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def film(args) -> int:
+    import os
+
+    from fourarms.film import film as make
+
+    path, _ = make(os.path.join(args.run, "games", f"{args.game:04d}.jsonl"), args.out or os.path.join(args.run, f"film-{args.game:04d}"), args.speed, args.turns)
+    print(f"The film: {path}")
+    return 0
 
 
 def models(args) -> int:
@@ -98,9 +137,30 @@ def main(argv=None) -> int:
     p.add_argument("--out", default="runs/latest", help="the folder for the games (default: runs/latest)")
     p.add_argument("--dry-run", action="store_true", help="call nobody: say what the run would send and cost")
     p.set_defaults(do=play)
+    p = sub.add_parser("results", help="the table of numbers of one run or of many")
+    p.add_argument("runs", nargs="+", help="folders with runs in them")
+    p.add_argument("--csv", default="", metavar="FILE", help="write one line a game there too")
+    p.set_defaults(do=results)
+    p = sub.add_parser("show", help="a page with exactly what each LLM got and answered, turn by turn")
+    p.add_argument("run", help="a run's folder")
+    p.add_argument("--game", type=int, default=0)
+    p.add_argument("--turn", type=int, default=1)
+    p.add_argument("--open", action="store_true", help="open it in the browser")
+    p.set_defaults(do=show)
+    p = sub.add_parser("screen", help="the page people watch beside the table, for the sim and the real arms")
+    p.add_argument("run", help="the run's folder, also while it plays")
+    p.add_argument("--port", type=int, default=8060)
+    p.set_defaults(do=screen)
     p = sub.add_parser("replay", help="play logged games again from their files, and say if they end the same")
     p.add_argument("runs", help="a run's folder, or one game's file")
     p.set_defaults(do=replay)
+    p = sub.add_parser("film", help="a film of a logged game with arms that move, and in a corner what the deciding LLM gets")
+    p.add_argument("run", help="a run's folder")
+    p.add_argument("--game", type=int, default=0)
+    p.add_argument("--out", default="", metavar="FILE", help="default: beside the game's log")
+    p.add_argument("--speed", type=float, default=8.0, help="times faster than the arms (default: 8)")
+    p.add_argument("--turns", type=int, default=0, help="only the first ones (default: all)")
+    p.set_defaults(do=film)
     p = sub.add_parser("models", help="list the models file, start one, try a model")
     p.add_argument("--file", default="models.ini")
     p.add_argument("--new", action="store_true", help="write the file, with examples")

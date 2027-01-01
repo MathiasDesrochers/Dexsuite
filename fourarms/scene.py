@@ -208,15 +208,21 @@ def build(game: str, signs: bool, free: bool = False, arms: bool = True):
     s.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_FLAT, rgb1=[0.72, 0.73, 0.74], rgb2=[0.72, 0.73, 0.74], width=8, height=48)
     w = s.worldbody
     w.add_light(type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL, pos=[0, 0, 2.5], dir=[0.25, 0.15, -1], diffuse=[0.34] * 3, specular=[0.03] * 3, castshadow=False)
+    for name, (x, y, z), (tx, ty, tz), fov in (("film", (1.05, -1.30, 1.20), (0.09, 0.07, 0.17), 38), ("film top", (0.0, -0.001, 2.1), (0.0, 0.0, 0.0), 13.5)):
+        z_, up = np.array([x - tx, y - ty, z - tz]), np.array([0.0, 0.0, 1.0])              # a camera looks along its own -z
+        z_ = z_ / np.linalg.norm(z_)
+        x_ = np.cross(up, z_) / np.linalg.norm(np.cross(up, z_))
+        w.add_camera(name=name, pos=[x, y, z], quat=A.quat(np.column_stack([x_, np.cross(z_, x_), z_])), fovy=fov)
     flat = mujoco.mjtGeom.mjGEOM_BOX
     plain = dict(contype=0, conaffinity=0)
+    files: dict = {}
 
     def picture(name, image):
         from PIL import Image
 
         png = io.BytesIO()
         Image.fromarray(image).save(png, "PNG", compress_level=1)
-        s.assets = {**dict(s.assets), name + ".png": png.getvalue()}
+        files[name + ".png"] = png.getvalue()
         s.add_texture(name=name, type=mujoco.mjtTexture.mjTEXTURE_2D, file=name + ".png")
         m = s.add_material(name=name, specular=0.0, shininess=0.0)
         m.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
@@ -262,24 +268,72 @@ def build(game: str, signs: bool, free: bool = False, arms: bool = True):
         for x in one.geoms:                                  # the fingers' pads are navy, darker than the model has them
             if x.group == A.DRAWN and "finger" in (x.meshname or ""):
                 x.rgba = [0.07, 0.12, 0.24, 1] if x.rgba[2] > 2 * x.rgba[0] + 0.1 else x.rgba
+        for k in ("tolerance", "noslip_iterations", "impratio", "integrator", "cone"):       # its own solver settings aren't used here
+            setattr(one.option, k, getattr(s.option, k))
+        one.njmax, one.nconmax = s.njmax, s.nconmax
         s.attach(one, prefix=f"{seat} ", frame=w.add_frame(pos=pos, quat=q))
         hand = next(b for b in s.bodies if b.name == f"{seat} {A.HAND}")
         hand.add_camera(name=f"look {seat}", pos=list(A.LENS[:3, 3]), quat=A.quat(A.LENS[:3, :3]), fovy=A.FOV_V)
+        if free:
+            for cube in B.CUBES:                             # what holds a cube in a closed hand: off until then
+                e = s.add_equality(name=f"{seat} holds {cube}", type=mujoco.mjtEq.mjEQ_WELD, objtype=mujoco.mjtObj.mjOBJ_BODY, name1=f"{seat} {A.HAND}", name2=cube, active=False)
+                e.solref, e.solimp = [0.004, 1], [0.98, 0.995, 0.0005, 0.5, 2]
+    s.assets = {**dict(s.assets), **files}                   # last: an arm attached after them would be told off for having none
+    if free:
+        arm_bits(s)
+        o = s.option
+        o.timestep, o.integrator, o.cone, o.impratio = 0.002, mujoco.mjtIntegrator.mjINT_IMPLICITFAST, mujoco.mjtCone.mjCONE_ELLIPTIC, 10
     return s
 
 
-def compiled(s):
-    """The model, without MuJoCo's note that an arm's own solver settings aren't used."""
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return s.compile()
+# ---------------------------------------------------------------------- what collides, for physics
+TABLE_BIT, CUBE_BIT, ARM_BITS = 1, 2, {s: 4 << i for i, s in enumerate(B.SEATS)}
 
 
 def solid_grid(s, game: str) -> None:
-    raise NotImplementedError
+    """Every pocket as four wedges, one a side: a wall up to where the slope starts, the slope, the top. Lids are solid."""
+    import mujoco
+
+    low, mouth, wall, high, far = B.POCKET_LOW / 2, B.POCKET_MOUTH / 2, B.GRID["pocket"]["wall"], B.GRID_HIGH, B.PITCH / 2
+    for k in range(4):
+        c, n = [(1, 0), (0, 1), (-1, 0), (0, -1)][k]
+        m = s.add_mesh(name=f"wedge {k}")
+        m.uservert = [v * MM for x, z in ((low, 0), (low, wall), (mouth, high), (far, high), (far, 0)) for y in (-far, far) for v in (x * c - y * n, x * n + y * c, z)]
+    touch = dict(contype=TABLE_BIT, conaffinity=0, group=A.SOLID, friction=[FRICTION, 0.0005, 0.00001], condim=4, solref=[0.003, 1], solimp=[0.95, 0.99, 0.0002, 0.5, 2])
+    for p, (x, y) in B.POCKETS.items():
+        for k in range(4):
+            s.worldbody.add_geom(name=f"{p} wedge {k}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"wedge {k}", pos=[x * MM, y * MM, 0], **touch)
+    strip = (B.WAITING_ROW - 2 * B.PITCH) / 2 - far                       # between the board and the waiting rows
+    for x, y in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        at, wide = 2.5 * B.PITCH + strip, 2.5 * B.PITCH
+        s.worldbody.add_geom(name=f"strip {x} {y}", type=mujoco.mjtGeom.mjGEOM_BOX, pos=[x * at * MM, y * at * MM, high / 2 * MM],
+                             size=[(strip if x else wide) * MM, (strip if y else wide) * MM, high / 2 * MM], **touch)
+    if game == "meeting":
+        for p in B.LIDS:
+            x, y = B.CELLS[p]
+            s.worldbody.add_geom(name=f"lid {p} solid", type=mujoco.mjtGeom.mjGEOM_MESH, meshname="lid", pos=[x * MM, y * MM, 0.0], **touch)
 
 
 def solid_cube(body, name: str) -> None:
-    raise NotImplementedError
+    """15 grams of plastic. Two things that touch rub as the rougher one does, so the cube carries the smaller number."""
+    import mujoco
+
+    body.add_freejoint(name=name)
+    body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_MESH, meshname="cube", mass=0.015, friction=[0.05, 0.0005, 0.00001], condim=4, group=A.SOLID, rgba=[0, 0, 0, 0],
+                  contype=CUBE_BIT, conaffinity=CUBE_BIT | TABLE_BIT, solref=[0.003, 1], solimp=[0.95, 0.99, 0.0002, 0.5, 2])
+
+
+def arm_bits(s) -> None:
+    """An arm can touch the table, the cubes and the other arms. Itself it can't: its plan has checked that."""
+    joints = {j.name: j for j in s.joints}
+    for m in s.actuators:                                    # the public model's motors stop short of what the joints can do: joint 2 at -1.13 rad
+        if m.target in joints and "gripper" not in m.name:
+            m.ctrlrange = joints[m.target].range
+    for seat in B.SEATS:
+        for b in s.bodies:
+            if b.name.startswith(f"{seat} "):
+                b.gravcomp = 1.0                             # the arm carries its own weight, as the real one's controller does
+                for g in b.geoms:
+                    if g.contype or g.conaffinity:
+                        g.contype, g.conaffinity = ARM_BITS[seat], TABLE_BIT | CUBE_BIT | (sum(ARM_BITS.values()) - ARM_BITS[seat])
+                        g.friction = [0.8, 0.005, 0.0001]
