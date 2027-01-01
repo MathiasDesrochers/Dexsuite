@@ -99,8 +99,8 @@ turn which way. Once it fits and holds still it's kept: where the camera is, fro
 2 cm (its base is only known to a centimetre). If that isn't known to 5 cm, it isn't kept. With or without Meeting point's lids. The others keep 10 cm away.
 - **Then it's watched:** before every move of another arm, in a game or by a command. If the board isn't where it was in its picture, by 2 or 3 mm,
   nobody moves until it's placed again. `./edwin arm1 off` stops that.
-- It won't hold: the same camera on any stand on that side does the same job, `./edwin arm1 place --stand`. Put arm 1 back as it was left, then say so:
-  `./edwin arm1 left`.
+- It won't hold: the same camera on any stand on that side, `./edwin arm1 place --stand`. The last thing to try: from another place than the other three's it
+  shows another side of each cube, and the page says how far off it is. Put arm 1 back as it was left, then say so: `./edwin arm1 left`.
 - Its zoom is read from the camera itself once, if Intel's `rs-enumerate-devices` is there. Without it the book's number is used: a few mm less sure.
 
 ## A game: `play`
@@ -110,7 +110,9 @@ pretend arms and cameras, the same code.
   wrong.
 - **A move:** arm 1's picture is checked, the way is worked out whole, checked by the guards, then played. The fingers say whether the cube is there. If it
   slips and falls back into its pocket it's tried once more; anything else stops the game and says which cube is where.
-- **A player's picture** is its own arm's, from where it waits. If it shows a cube elsewhere than the game has it, the game stops (`--trust`: says so and goes on).
+- **A player's picture** is its own arm's, from where it waits, made into the one the same camera would take for each of the four, from its own side
+  (`fourarms/camera.py`): the same pocket at the same pixels, as white in the same light, 648 x 580, no finger and no wood in it. The camera's own photo stays
+  beside it in the log, and P on the screen shows it. If it shows a cube elsewhere than the game has it, the game stops (`--trust`: says so and goes on).
 - **After a game** every cube is put back, they look again, and the next game starts by itself, up to `--games`.
 - `--no-pictures`: nobody looks, arm 1's camera isn't needed, and somebody vouches that the 20 cubes are home.
 

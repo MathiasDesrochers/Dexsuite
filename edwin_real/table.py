@@ -343,6 +343,7 @@ class RealTable(Table):
             self.watch.look()
 
     def picture(self, seat):
+        from fourarms import camera
         from fourarms.drawn import seen_from
 
         if not self.s.pictures:
@@ -360,7 +361,17 @@ class RealTable(Table):
             self.say(said)
         k = boardfind.focal(f.fov, rgb.shape[0])
         K = np.array([[k, 0, rgb.shape[1] / 2 + f.lens[0] - 0.5], [0, k, rgb.shape[0] / 2 + f.lens[1] - 0.5], [0, 0, 1.0]])
-        return seen_from(seat, rgb, K, f.T[:3, 3], f.T[:3, :3])
+        if seat != eye.SEAT:
+            hand = fingers.area(look.OPEN)
+        else:                                                    # its camera may be on a stand, with no hand in front of it
+            hand = None if self.watch.kept.q is None else fingers.area(eye.CLOSED, tilt=plan.A.STRAIGHT)
+        photo, hand = (None if x is None else seen_from(seat, x, K, f.T[:3, 3], f.T[:3, :3]) for x in (rgb, hand))
+        try:
+            p = camera.same(photo, seat, None if hand is None else hand.image)
+        except camera.NotWhole as e:
+            raise self._stop(f"arm {seat}'s picture: {e}") from None
+        p.real = True
+        return p
 
     def clear(self):
         """Every cube back in its own pocket, the farthest from arm 1 first; then they look."""

@@ -60,6 +60,11 @@ def covered(uv, size, grip: float, room: float = 0.0, tilt: float = A.LEANING) -
     return ok & m[np.clip(r, 0, HIGH - 1), np.clip(c, 0, WIDE - 1)]
 
 
+def area(grip: float, room: float = 0.02, tilt: float = A.LEANING) -> np.ndarray:
+    """A map of the whole picture, True where its own hand is, ``room`` wider (``fourarms.camera.same``)."""
+    return _wider(round(float(grip), 2), round(float(room), 4), tilt)
+
+
 def hidden(grip: float, room: float = 0.02, tilt: float = A.LEANING):
     """For ``boardfind``: which points of its picture its own hand covers."""
     return lambda uv, size: covered(uv, size, grip, room, tilt)

@@ -31,6 +31,7 @@ ZOOM_OFF = 0.012                  # how far from the book the zoom usually is (o
 LENS_OFF = 6.0                    # px at 1080 rows: how far from the picture's middle the lens's is, each way (one sigma)
 ALONG = (-0.011, -0.0055, 0.0, 0.0055, 0.011)             # m from the middle of an edge: where it's looked at
 ONE_EDGE = 0.0006                 # m: two edges nearer to each other than that are seen as one
+TOGETHER = 2.5                    # px: nearer than that they run into each other in the picture, and are looked for together
 EDGE = 0.10                       # from grey to white, in shares of the white: less is no edge
 COLOUR = 0.30                     # a colour stronger than that is a cube, not plastic or paper
 AGAIN = 8                         # so many more places it's begun from when the first two don't fit
@@ -288,18 +289,23 @@ def _fit(g, strong, T, f, size, grid, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0,
         two = gap < 1.0
         if not fine:                                                     # looked for together
             pts, out, pocket, gap, first, two = (v[first] for v in (pts, out, pocket, gap, first, two))
-        trust = np.where(two & first, 0.05, 1.0) if fine else np.ones(len(pts))         # a far wall's foot: in its own shade
         uv, z = project(T, f, pts, size, lens)
         n = project(T, f, pts + 0.002 * out, size, lens)[0] - uv
         long = np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
         n /= long
         wide = gap * long[:, 0] / 0.002                                  # px to the next edge
+        if fine:
+            close = two & (wide < TOGETHER)                              # from straight over it a wall shows two pixels of itself: its foot says it for both
+            pts, out, pocket, first, uv, z, n, long, wide, two, close = (v[first | ~close] for v in (pts, out, pocket, first, uv, z, n, long, wide, two, close))
+            trust = np.where(two & first & ~close, 0.05, 1.0)            # a far wall's foot: in its own shade
+        else:
+            close, trust = two, np.ones(len(pts))
         inside = (z > 0.05) & (uv[:, 0] > 4) & (uv[:, 0] < size[0] - 4) & (uv[:, 1] > 4) & (uv[:, 1] < size[1] - 4)
         if inside.sum() < 40:
             return None
         d, e, hue, plain, white, level = (np.full(len(pts), v) for v in (np.nan, -1.0, True, False, 0.0, 0.0))
         d[inside], e[inside], hue[inside], plain[inside], white[inside], level[inside] = _across(
-            g, strong, uv[inside], n[inside], reach, one, **{"near": 0.5 * wide[inside]} if fine else {"pair": np.where(two, wide, 0.0)[inside]})
+            g, strong, uv[inside], n[inside], reach, one, np.where(close, np.inf, 0.5 * wide)[inside] if fine else None, np.where(close, wide, 0.0)[inside])
         ok = inside & (e > np.where(first, EDGE, EDGE / 3)) & ~hue & np.isfinite(d)
         if ok.sum() < 40:
             return None

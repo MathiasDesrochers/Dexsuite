@@ -15,6 +15,7 @@ import numpy as np
 from fourarms import arm as A
 from fourarms import board as B
 from fourarms import scene
+from fourarms.camera import same
 from fourarms.drawn import CV, Painter, lens, renderer, seen_from
 from fourarms.tables import Moved, Picture, TableStopped, TextTable
 
@@ -244,12 +245,12 @@ class World:
         return R, -R @ (self.d.cam_xpos[k] / MM), np.array([[f, 0, self.K[0, 2]], [0, f, self.K[1, 2]], [0, 0, 1.0]])
 
     def photo(self, camera: str, seat: int | None = None):
-        """What a camera of the model sees now. ``seat``: upright for it, as a Picture."""
+        """What a camera of the model sees now. ``seat``: what that one gets, as a Picture."""
         k = self.m.camera(camera).id
         self.mj.mj_camlight(self.m, self.d)
         self.renderer.update_scene(self.d, k, self.options)
         image = self.renderer.render().copy()
-        return image if seat is None else seen_from(seat, image, self.K, self.d.cam_xpos[k], self.d.cam_xmat[k])
+        return image if seat is None else same(seen_from(seat, image, self.K, self.d.cam_xpos[k], self.d.cam_xmat[k]), seat)
 
 
     def as_if(self, seat: int):

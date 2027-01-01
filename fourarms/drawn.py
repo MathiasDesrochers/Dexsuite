@@ -13,6 +13,7 @@ import numpy as np
 from fourarms import arm as A
 from fourarms import board as B
 from fourarms import scene
+from fourarms.camera import same
 from fourarms.tables import Camera, Picture, TextTable
 
 MM = scene.MM
@@ -95,7 +96,7 @@ class Painter:
         self.mj.mj_forward(self.m, self.d)
         k = self.m.camera(f"look {seat}").id
         self.renderer.update_scene(self.d, k, self.options)
-        return seen_from(seat, self.renderer.render().copy(), self.K, self.d.cam_xpos[k], self.d.cam_xmat[k])
+        return same(seen_from(seat, self.renderer.render().copy(), self.K, self.d.cam_xpos[k], self.d.cam_xmat[k]), seat)
 
     def look(self, seat: int, where: dict[str, str]) -> Picture:
         return self._thread.submit(self._look, seat, dict(where)).result()
