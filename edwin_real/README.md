@@ -166,7 +166,7 @@ their path and end within 0.23 deg; four by USB get along on one PC, and so does
   cable comes out.
 - What the camera's cable does over the board, and on the way of another arm: the cable isn't in any check. Tied along the arm, it stays off.
 - Whether arm 1 stays as it's put, its power off, for a whole game. Its elbow carries the most there, 1.6 N m by the model.
-- Whether the shadows of three arms over the board trouble the pictures.
+- Whether the shadows of three arms over the board trouble the pictures. On drawn ones they don't, under one hard lamp.
 - Whether the real pictures of the grid read as well as the drawn ones.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
 - Where its fingertips really are: the model's arm is perfect, a real one isn't.

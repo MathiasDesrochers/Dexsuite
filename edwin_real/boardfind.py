@@ -33,6 +33,7 @@ ALONG = (-0.011, -0.0055, 0.0, 0.0055, 0.011)             # m from the middle of
 ONE_EDGE = 0.0006                 # m: two edges nearer to each other than that are seen as one
 TOGETHER = 2.5                    # px: nearer than that they run into each other in the picture, and are looked for together
 EDGE = 0.10                       # from grey to white, in shares of the white: less is no edge
+DARK = 0.6, 0.3                   # its white, in shares of the usual: darker is the rim of something dark, an arm's. While it's looked for, and once it's there: a hard shadow's is half as bright
 COLOUR = 0.30                     # a colour stronger than that is a cube, not plastic or paper
 AGAIN = 8                         # so many more places it's begun from when the first two don't fit
 MET = 0.60                        # the share of the points that can be seen, and have no cube, that must be met
@@ -310,7 +311,7 @@ def _fit(g, strong, T, f, size, grid, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0,
         if ok.sum() < 40:
             return None
         light = float(np.median(white[ok]))
-        ok &= white > 0.6 * light                                        # the rim of something dark, an arm's, isn't the grid
+        ok &= white > DARK[int(fine)] * light                            # the rim of something dark, an arm's, isn't the grid
         J = np.empty((len(pts), 9))                                      # how each point moves across its edge, per turn, move, zoom and lens
         for i in range(6):
             v = np.zeros(6)
