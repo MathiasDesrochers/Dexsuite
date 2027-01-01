@@ -1,14 +1,12 @@
 """Pretend cameras: the same face as ``webcam.Webcam``, for tests and dry games.
 
 Each one draws its seat and the time in its picture, for people and as a row of black and white squares that ``read_code``
-reads back: a picture from another camera, or an old one, shows. In a dry game it also draws the cubes where they stand,
-seen from where the pretend arm's hand really is at that moment (``Eyes``): a picture taken too early, or by the wrong arm,
-shows another board.
+reads back: a picture from another camera, or an old one, shows. ``Drawn`` draws the table for them as it truly is, with the
+pretend arms and the cubes where they are.
 """
 
 from __future__ import annotations
 
-import threading
 import time
 
 import numpy as np
@@ -45,7 +43,7 @@ class PretendCam:
         from PIL import Image, ImageDraw
 
         self.seat, self.size, self.fps, self.n = seat, tuple(size), fps, 0
-        self.fault, self.paper, self.light = "", None, {"exposure": 0, "gain": 0, "white_balance": 0}
+        self.fault, self.light = "", {"exposure": 0, "gain": 0, "white_balance": 0}
         w, h = self.size
         im = Image.new("RGB", self.size, (GREY,) * 3)
         words = f"PRETEND CAMERA OF {'THE TABLE' if seat == 'table' else f'ARM {seat}'}"
@@ -64,11 +62,12 @@ class PretendCam:
             d.polygon([tuple(p) for p in pts], fill=tuple(rgb))
         self.base = np.asarray(im)
 
-    def photo(self, paper: "Paper", T, fov: float, shapes: list, hides):
-        """What the camera of the arm that only looks sees: the printed board too. ``paper``: drawn once."""
-        if self.paper is None or not np.array_equal(self.paper.what[0], paper.what[0]):
-            self.paper = paper
-        self.base = self.paper.photo(T, fov, self.size, shapes, hides)
+    def photo(self, rgb: np.ndarray):
+        """What it sees from now on: a picture ``Drawn`` made."""
+        from PIL import Image
+
+        a = np.asarray(rgb, np.uint8)
+        self.base = a if a.shape[:2] == self.size[::-1] else np.asarray(Image.fromarray(a).resize(self.size))
 
     def frame(self, wait: float = 1.0) -> Frame | None:
         while self.fault == "hang":                      # it doesn't even answer: only killing its program helps
@@ -94,159 +93,136 @@ class PretendCam:
 
 
 # ---- what the pretend cameras see ------------------------------------------------------------------------------------
-def cubes(blocks: dict, spots: dict, colours: dict, T, size, fov_v: float) -> list:
-    """The cubes as shapes for ``PretendCam.show``, seen by a camera at ``T`` (x right, y up, looking along -z)."""
-    from edwin_sim.armview import to_pixels
+class Drawn:
+    """The table as ``fourarms/scene.py`` draws it, with the pretend arms where they truly are and the cubes where they truly lie, seen by any arm's
+    camera. All of it is drawn on one thread (MuJoCo wants that)."""
 
-    out = []
-    for pid, b in blocks.items():
-        if b.at is None:
-            continue
-        x, y = spots[b.at]
-        s = b.side
-        top = np.array([[x + i * s / 2, y + j * s / 2, s] for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-        low = top - [0, 0, s]
-        uv, z = to_pixels(T, np.vstack([low, top]), size, fov_v)
-        if (z < 0.05).any():
-            continue
-        c = np.array(colours[pid]) * 255
-        for k in range(4):                                       # the sides, darker, then the top over them
-            out.append((-z.mean(), uv[[k, (k + 1) % 4, 4 + (k + 1) % 4, 4 + k]].tolist(), (0.75 * c).astype(int).tolist()))
-        out.append((-z.mean() + 1e-6, uv[4:].tolist(), c.astype(int).tolist()))
-    return [x[1:] for x in sorted(out, key=lambda x: x[0])]
+    def __init__(self, game: str = "connect5"):
+        from fourarms.drawn import Painter
 
+        self._run = lambda f, *a: Painter.thread().submit(f, *a).result()
+        self._run(self._make, game)
 
-class Eyes(threading.Thread):
-    """Keeps the pretend cameras' pictures true to the pretend arms: 20 times a second, each one is told what it sees from
-    where its hand is now."""
+    def _make(self, game):
+        import mujoco
 
-    def __init__(self, mirror, cams):
-        super().__init__(daemon=True)
-        self.m, self.cams, self.end, self.last, self.one = mirror, cams, threading.Event(), {}, threading.Lock()
-        self.eye_q = self.paper = None                            # the arm that only looks: how it stands, if there's one
-        if getattr(mirror, "looks_only", None):
-            from edwin_real import eye
+        from fourarms import arm as A
+        from fourarms import board as B
+        from fourarms import scene
 
-            self.eye_q, self.paper = eye.plan(), Paper(mirror.game.board0.t)
-        self.colours = {p: mirror.game.board0.t.L.COLORS[x.color] for p, x in mirror.game.board0.t.pieces.items() if x.movable}
+        scene.gl()
+        spec = scene.build(game, False)
+        spec.visual.global_.offwidth, spec.visual.global_.offheight = 2000, 1160
+        self.mj, self.A, self.m = mujoco, A, spec.compile()
+        self.d = mujoco.MjData(self.m)
+        self.cube = {c: int(self.m.body_mocapid[self.m.body(c).id]) for c in B.CUBES}
+        self.joints = {s: [int(self.m.joint(f"{s} {n}").qposadr[0]) for n in A.JOINTS + A.FINGERS] for s in B.SEATS}
+        self.base = {s: int(self.m.body_rootid[self.m.body(f"{s} {A.HAND}").id]) for s in B.SEATS}
+        self.was = {s: (self.m.cam_pos[self.m.camera(f"look {s}").id].copy(), self.m.cam_quat[self.m.camera(f"look {s}").id].copy()) for s in B.SEATS}
+        self.options = mujoco.MjvOption()
+        self.options.geomgroup[:] = [k in (0, 2) for k in range(len(self.options.geomgroup))]
+        self.options.sitegroup[:] = 0
+        self.renderers: dict = {}
 
-    def run(self):
-        while not self.end.wait(0.05):
-            self.once()
+    def photo(self, seat: int, arms: dict, cubes: dict, size: tuple = (1280, 720), fov: float = 42.0, lens=(0, 0), held=None) -> np.ndarray:
+        """``arms``: {arm: (joints (rad), Kinova's finger ratio, its base's place (m), its turn (rad))}. ``cubes``: {cube: its middle (mm)}, those not
+        named are off the table. ``lens``: whole px from the picture's middle to the lens's. ``held``: (4, 4), how the camera sits in its holder."""
+        return self._run(self._photo, seat, arms, cubes, tuple(size), fov, lens, held)
 
-    def once(self):
-        with self.one:
-            self._once()
-
-    def _once(self):
-        from edwin_game.picread import camera
-        from edwin_real import look, model
-
-        t = self.m.table
-        at = tuple((k, b.at) for k, b in t.blocks.items())
-        for seat in CODES:
-            if self.eye_q is not None and seat == self.m.looks_only:
-                self._eye(seat, at)
-                continue
-            if seat not in getattr(self.cams, "keepers", CODES):
-                continue
-            if seat == "table":
-                if not getattr(self.m, "has_wide", True):
-                    continue
-                key = at
-            elif seat in self.m.pretend:
-                q = np.round(self.m.pretend[seat].q, 1)
-                key = (at, tuple(q))
-            else:
-                continue
-            if self.last.get(seat) == key:
-                continue
-            size = self.cams.size(seat)
-            if seat == "table":
-                T, fov = camera(self.m.game.board0.t, self.m.game.scene, 1, "world_picture")
-            else:
-                T, fov = look.camera_on_table(q * model.DEG, t.places[seat]), look.FOV_V
-            self.cams.tell(seat, ("show", cubes(t.blocks, t.spots, self.colours, T, size, fov)))
-            self.last[seat] = key
-
-    def _eye(self, seat, at):
-        """The arm that only looks sees the printed board too: its camera is how anybody knows where it is."""
-        from edwin_real import eye
-
-        key = (at, tuple(np.round(self.eye_q, 5)))
-        if self.last.get(seat) != key:
-            t = self.m.table
-            self.cams.tell(seat, eye.eye_photo(self.paper, self.eye_q, self.cams.size(seat), eye.fingers_now(), t.blocks, t.spots, self.colours))
-            self.last[seat] = key
-
-    def stop(self):
-        self.end.set()
-        if self.is_alive():
-            self.join(2)
-
-
-# ---- the printed board, for the camera that has to find it -----------------------------------------------------------
-class Paper:
-    """The sheets ``mat.py`` prints, lying on the table, as a camera sees them: the board's lines, the waiting squares, white paper on
-    a darker table. ``photo`` takes a picture of them."""
-
-    DOT = 0.0004                                                 # m per pixel of the drawing
-
-    def __init__(self, t):
-        from edwin_real.boardfind import grid_lines
-
-        side = next(p.size[0] for p in t.pieces.values() if p.movable)
-        self.what = grid_lines(t), [(np.asarray(p.xy, float), p.owner) for p in t.places.values() if p.kind == "slot"], side
-        self.im = None
-
-    def __getstate__(self):                                      # small to send: it's drawn again where it's needed
-        return {"what": self.what, "im": None}
-
-    def _draw(self):
-        from PIL import Image, ImageDraw
-
-        lines, slots, side = self.what
-        xy = np.concatenate([lines.reshape(-1, 2), *[x + side * np.array([[-1, -1], [1, 1]]) for x, _ in slots]])
-        self.lo, hi = xy.min(0) - 0.012, xy.max(0) + 0.012
-        w, h = np.ceil((hi - self.lo) / self.DOT).astype(int)
-        im = Image.new("RGB", (int(w), int(h)), (236, 236, 232))
-        d, at = ImageDraw.Draw(im), lambda p: tuple(((np.asarray(p) - self.lo) / self.DOT * [1, -1] + [0, h]).tolist())       # noqa: E731
-        for a, b in lines:
-            d.line([at(a), at(b)], fill=(25, 25, 25), width=3)
-        for x, owner in slots:
-            c = [at(x + side / 2 * np.array(s)) for s in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]
-            d.line(c, fill=(70, 70, 70), width=1)
-            d.text(at(x + [-0.012, 0.002]), f"player {owner}", fill=(128, 128, 128))
-        c = np.zeros(2)
-        for v in ([0.005, 0], [0, 0.005]):
-            d.line([at(c - v), at(c + v)], fill=(60, 60, 60), width=1)
-        self.im, self.h = im, int(h)
-
-    def photo(self, T, fov: float, size: tuple, shapes: list = (), hides: np.ndarray | None = None, centre=(0.0, 0.0), table=(120, 112, 104), fine: int = 2):
-        """(rows, columns, 3): seen by a camera at ``T`` (x right, y up, looking along -z). ``shapes``: over it, as ``PretendCam.show``'s;
-        ``hides``: what the camera's own fingers cover; ``centre``: (px) how far the lens's middle is from the picture's."""
+    def _photo(self, seat, arms, cubes, size, fov, lens, held):
         import math
 
-        from PIL import Image, ImageDraw
+        from fourarms import plan
+        from fourarms.drawn import renderer
 
-        if self.im is None:
-            self._draw()
-        W, H = fine * size[0], fine * size[1]
-        f, T = H / 2 / math.tan(math.radians(fov / 2)), np.asarray(T, float)
-        R, c = T[:3, :3], T[:3, 3]
-        # picture (column, row) -> a ray -> the table -> the drawing
-        ray = R @ np.array([[1 / f, 0, -(W / 2 + fine * centre[0]) / f], [0, -1 / f, (H / 2 + fine * centre[1]) / f], [0, 0, -1.0]])
-        floor = np.array([-c[2] * ray[0] + c[0] * ray[2], -c[2] * ray[1] + c[1] * ray[2], ray[2]])                           # x, y on the table, over w
-        k = 1 / self.DOT
-        M = np.array([k * (floor[0] - self.lo[0] * floor[2]), -k * (floor[1] - self.lo[1] * floor[2]) + self.h * floor[2], floor[2]])
-        M = M / M[2, 2]
-        im = self.im.transform((W, H), Image.Transform.PERSPECTIVE, M.ravel()[:8].tolist(), Image.Resampling.BILINEAR, fillcolor=tuple(table))
-        if shapes:
-            d = ImageDraw.Draw(im)
-            for pts, rgb in shapes:
-                d.polygon([(fine * (u + centre[0]), fine * (v + centre[1])) for u, v in pts], fill=tuple(rgb))
-        a = np.asarray(im.reduce(fine) if fine > 1 else im)
-        if hides is not None:
-            m = np.asarray(Image.fromarray((hides * 255).astype(np.uint8)).resize(size, Image.Resampling.BILINEAR)) > 127
-            a = np.where(m[..., None], np.uint8(28), a)
-        return a
+        for s, (q, grip, pos, yaw) in arms.items():
+            self.d.qpos[self.joints[s]] = [*q, *self.A.finger_angles(self.A.GRIP_OPEN + grip * (self.A.GRIP_CLOSED - self.A.GRIP_OPEN))]
+            self.m.body_pos[self.base[s]], self.m.body_quat[self.base[s]] = pos, (math.cos(yaw / 2), 0, 0, math.sin(yaw / 2))
+        for c, k in self.cube.items():
+            self.d.mocap_pos[k] = np.asarray(cubes[c], float) / 1000 if c in cubes else (0, 0, -1)
+        k, edge = self.m.camera(f"look {seat}").id, int(max(abs(v) for v in lens))
+        pos, quat = self.was[seat]
+        if held is not None:
+            R = np.zeros(9)
+            self.mj.mju_quat2Mat(R, quat)
+            pos, quat = pos + R.reshape(3, 3) @ held[:3, 3], np.array(self.A.quat(R.reshape(3, 3) @ held[:3, :3]))
+        self.m.cam_pos[k], self.m.cam_quat[k] = pos, quat
+        wide, high = size[0] + 2 * edge, size[1] + 2 * edge
+        self.m.cam_fovy[k] = 2 * math.degrees(math.atan(math.tan(math.radians(fov / 2)) * high / size[1]))
+        self.mj.mj_forward(self.m, self.d)
+        if (wide, high) not in self.renderers:
+            self.renderers[wide, high] = renderer(self.m, high, wide)
+        r = self.renderers[wide, high]
+        r.update_scene(self.d, k, self.options)
+        a = r.render()
+        x, y = edge - int(lens[0]), edge - int(lens[1])
+        return np.ascontiguousarray(a[y:y + size[1], x:x + size[0]])
+
+    def camera(self, seat: int) -> np.ndarray:
+        """(4, 4): where that arm's camera was in the last picture."""
+        k, T = self.m.camera(f"look {seat}").id, np.eye(4)
+        T[:3, :3], T[:3, 3] = self.d.cam_xmat[k].reshape(3, 3), self.d.cam_xpos[k]
+        return T
+
+
+class Eyes:
+    """The cameras of a pretend table, for the code that asks ``cameras.Cameras``: each picture is drawn when it's asked for, from where the pretend arm's
+    hand truly is at that moment, with the cubes where they truly lie."""
+
+    def __init__(self, game: str, standins: dict, places: dict, cubes, arm1_q, seed: int = 0):
+        self.standins, self.places, self.cubes, self.arm1_q = standins, places, cubes, np.asarray(arm1_q, float)
+        self.drawn, self.rng, self.n = Drawn(game), np.random.default_rng(seed), 0
+        self.hands = {a: _slightly(self.rng) for a in (1, *standins)}               # how each camera sits in its holder
+        self.blind: set = set()                                                     # cameras that give nothing
+
+    def size(self, seat) -> tuple:
+        return (1920, 1080) if seat == 1 else (1280, 720)
+
+    def take(self, seat, wait: float = 0.0):
+        from edwin_real import model
+        from edwin_real.cameras import Shot
+        from edwin_real.place import told
+        from edwin_real.webcam import CameraError
+
+        if seat in self.blind:
+            raise CameraError(f"camera {seat} gives no picture")
+        asked = time.time()
+        arms = {a: (s.q * model.DEG, s.grip, self.places[a].pos, self.places[a].yaw) for a, s in self.standins.items()} | {1: (self.arm1_q, 1.0, *told(1))}
+        rgb = self.drawn.photo(seat, arms, self.cubes.at, self.size(seat), held=self.hands[seat])
+        self.n += 1
+        return Shot(rough(rgb, self.rng), seat, asked, time.time(), {"n": self.n})
+
+    def state(self) -> dict:
+        return {str(a): {"state": "on"} for a in self.hands}
+
+    def close(self):
+        pass
+
+
+def _slightly(rng, turn: float = 0.5, by: float = 0.001) -> np.ndarray:
+    """(4, 4): a camera in its holder, up to half a degree and a millimetre off."""
+    from edwin_real.boardfind import turned
+
+    return turned(np.eye(4), np.r_[rng.uniform(-turn, turn, 3) * np.pi / 180, rng.uniform(-by, by, 3)])
+
+
+def standing(arms: dict | None = None) -> dict:
+    """For ``Drawn.photo``: every arm where the board has it, waiting; ``arms``: {arm: (joints (rad), finger ratio)} of those that don't, or with
+    (base's place (m), its turn (rad)) too. Arm 1 stands as its plan has it."""
+    from edwin_real.place import told
+    from fourarms import plan
+    from fourarms.board import SEATS
+
+    return {a: ((*x, *told(a)) if len(x) == 2 else tuple(x)) for a in SEATS for x in [(arms or {}).get(a, (plan.pose("still" if a == 1 else "wait", a), 1.0))]}
+
+
+def rough(rgb: np.ndarray, rng, noise: float = 3.0, soft: float = 0.7) -> np.ndarray:
+    """A picture as a real camera gives it: not quite sharp, not quite the right light and colour, noisy."""
+    from PIL import Image, ImageFilter
+
+    a = np.asarray(Image.fromarray(rgb).filter(ImageFilter.GaussianBlur(soft)), np.float32)
+    h, w = a.shape[:2]
+    slope = rng.uniform(-0.12, 0.12, 2)
+    light = rng.uniform(0.75, 1.08) * (1 + slope[0] * np.linspace(-1, 1, w)[None, :, None] + slope[1] * np.linspace(-1, 1, h)[:, None, None])
+    a = a * light * rng.uniform(0.94, 1.06, 3) + rng.normal(0, noise, a.shape)
+    return np.clip(a, 0, 255).astype(np.uint8)

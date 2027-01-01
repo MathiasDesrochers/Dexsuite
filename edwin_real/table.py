@@ -1,0 +1,399 @@
+"""The printed grid with the real arms: one more table for the games of ``fourarms``, behind the same four calls as its text and its drawn ones.
+
+    ./edwin play connect5 --team scripted --games 2                 # pretend arms and cameras: nothing real
+    ./edwin play connect5 --team scripted --games 2 --go            # the real ones
+
+Arms 2, 3 and 4 move, one at a time; arm 1 stands still with its power off, arms 2 and 3 move its cubes, and its camera (``eye.py``) watches the board.
+
+**Before a game** arms 2, 3 and 4 each look at the board and at their own row, and arm 1's camera does too: the 20 cubes have to be in their own pockets
+and the cells empty, or the game doesn't start and says which pocket is wrong. After it every cube is put back, and they look again.
+
+**A move**: the board has to be where it was in arm 1's picture; the way is worked out whole, then checked by the guards, then played
+(``move.play``). The fingers say whether the cube is there. If it slips and falls back into its pocket, or they close on nothing, it's tried once more;
+anything else stops the game and says which cube is where (``TableStopped``). **A picture** for a player is checked too: a cube that isn't where the game
+has it stops the game.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import time
+from dataclasses import dataclass
+
+import numpy as np
+
+from edwin_real import boardfind, eye, fingers, guards, home_folder, look, move
+from edwin_real.driver import Arm, ArmError
+from edwin_real.guards import Refused
+from edwin_real.paths import Caps
+from edwin_real.place import Place, kept, nominal, told
+from edwin_real.webcam import CameraError
+from fourarms import board as B
+from fourarms import plan
+from fourarms.tables import Camera, Moved, Picture, Table, TableStopped
+
+HANDS = (2, 3, 4)
+NEAR_MARKS = 0.030, 3.0 * move.DEG          # m, rad: a hand's camera farther than that from where its marks have it: something is wrong with one of them
+LOOSE = 0.080, 4.0                          # m, deg: straight down, a picture can't tell height from zoom. The joints say the height
+GRID_MOVED = 4.0                            # mm: the grid has gone that far since an arm first looked at it: its pockets aren't where the arm goes
+RATE = float(os.environ.get("EDWIN_PRETEND_RATE", 10))       # how much faster than real time the pretend arms live
+
+
+@dataclass
+class Setup:
+    """What ``./edwin play`` asks for."""
+
+    go: bool = False             # the real arms. Without it: pretend arms and cameras, the same code
+    speed: float = 3.0           # 1, slow, to 4
+    pictures: bool = True        # False: nobody looks, arm 1's camera doesn't have to be placed, a person vouches for the 20 cubes
+    strict: bool = True          # False: a cube that a picture shows elsewhere is said, and the game goes on
+    logs: str = ""               # the folder of the arms' own logs
+    say: object = print
+    seed: int = 0                # pretend: where things truly are
+
+
+def colour_of(cube: str) -> str:
+    return B.colour(cube)
+
+
+def put_together(views: list) -> dict:
+    """{pocket: "orange", "blue", "" or None} from several pictures: what any of them says, None if none says or two disagree."""
+    out = {}
+    for p in B.POCKETS:
+        said = {v[p] for v in views if v.get(p) is not None}
+        out[p] = said.pop() if len(said) == 1 else None
+    return out
+
+
+def differences(seen: dict, at: dict, lids=()) -> list:
+    """[(pocket, what should be in it, what's seen)] where a picture surely shows something else. ``at``: {cube: pocket}."""
+    should = {p: "" for p in B.POCKETS if p not in lids} | {p: colour_of(c) for c, p in at.items()}
+    return [(p, should[p], seen[p]) for p in should if seen.get(p) is not None and seen[p] != should[p]]
+
+
+def in_words(wrong: list, unseen=()) -> str:
+    w = {"orange": "an orange cube", "blue": "a blue cube", "": "nothing"}
+    out = [f"{p} should have {w[a]} and has {w[b]}" for p, a, b in wrong]
+    if unseen:
+        out.append(f"nobody can tell what's in {', '.join(unseen)}")
+    return "; ".join(out)
+
+
+def sort_cubes(seen: dict) -> dict | None:
+    """{cube: pocket} from the colours seen: who's who of one colour doesn't matter. None: they aren't ten and ten, each in a pocket."""
+    if any(v is None for v in seen.values()):
+        return None
+    at = {}
+    for colour in ("orange", "blue"):
+        where = {p for p, v in seen.items() if v == colour}
+        mine = [c for c in B.CUBES if colour_of(c) == colour]
+        if len(where) != len(mine):
+            return None
+        at |= {c: B.HOME[c] for c in mine if B.HOME[c] in where}                     # those at home are themselves
+        rest = sorted(where - set(at.values()))
+        at |= dict(zip([c for c in mine if c not in at], rest))
+    return at
+
+
+class RealTable(Table):
+    def __init__(self, game: str = "connect5", plates: str = "signs", helped: bool = True, setup: Setup | None = None, **_):
+        self.s = s = setup or Setup()
+        Caps.slow(s.speed)                                       # refuses a speed out of its range
+        if not helped:
+            raise SystemExit("the real arm 1 never moves: --arm1 helped")
+        self.game, self.grid, self.lids = game, boardfind.Grid(game), B.LIDS if game == "meeting" else ()
+        self.at, self.broken, self.seconds, self._ways = dict(B.HOME), "", {}, {}
+        self.say, self._st, self.rows = s.say, contextlib.ExitStack(), []
+        self.watch, self.first, self.hand_glass = None, {}, {}
+        if s.logs:
+            os.makedirs(s.logs, exist_ok=True)
+        try:
+            (self._real if s.go else self._pretend)()
+            away = [w for w in (move.away(a, self.links[a]) for a in HANDS) if w]
+            if away:
+                raise SystemExit("not started: " + "; ".join(away) + ". Each arm first: ./edwin --seat N --camera --go home, then the same with grip close")
+            self.mover = plan.Mover(helped=True, bases={a: (self.places[a].pos, self.places[a].yaw) for a in HANDS} | {1: told(1)}, still=self._arm1())
+            self.mover.planners = {a: move.planner(self.links[a], self.places[a]) for a in HANDS}
+            if s.pictures:
+                self._watch()
+                self.check_home("before the first game")
+            else:
+                self.say("nobody looks: that the 20 cubes are in their own pockets, and the cells empty, is somebody's word")
+        except BaseException as e:
+            self.close()
+            if isinstance(e, (Refused, ArmError, CameraError, TableStopped)):
+                raise SystemExit(f"not started: {e}") from None
+            raise
+
+    # ---- who is there ------------------------------------------------------------------------------------------------
+    def _real(self):
+        from edwin_real import cameras as C
+        from edwin_real import doctor, others, seats
+        from edwin_real.__main__ import login
+
+        word, self.places, serials = login(), {}, {}
+        plug = doctor.gen3_serials(word)
+        for a in HANDS:                                          # all of it known before the first one is connected
+            serials[a], self.places[a] = seats.serial_at("gen3_lite", a), kept(a)
+            if serials[a] not in plug:
+                raise SystemExit(f"not started: arm {a} doesn't answer. Run ./edwin doctor")
+            if self.places[a] is None:
+                raise SystemExit(f"not started: where arm {a} stands isn't known. Touch its marks first: ./edwin --seat {a} --go touch")
+            if self.s.pictures and look.cable_seen(serials[a]) != "free":
+                raise SystemExit(f"not started: nobody has seen what arm {a}'s camera cable does where it looks from. First: ./edwin --seat {a} --camera --go pose")
+        self.links = {a: x for a, x in self._st.enter_context(others.together(word, go=True, logs=self.s.logs or None, name="game", plug=plug, say=lambda *_: None)).items()
+                      if a in HANDS}
+        if self.s.pictures:
+            there = C.Remote()
+            self.cams = there.start() if there.alive() else C.Cameras((1, *HANDS), modes=eye.modes((1,))).start()
+            self._st.callback(self.cams.close)
+            state = self.cams.state()
+            off = [f"camera {k}: {state.get(str(k), {'state': 'not there'})['state']}" for k in (1, *HANDS) if state.get(str(k), {}).get("state") != "on"]
+            if off:
+                raise SystemExit(f"not started: {'; '.join(off)}. Run ./edwin doctor")
+            from edwin_real import camfind
+
+            self.hand_glass = {a: camfind.glass(seats.serial_at("camera", a), self.cams.size(a) if hasattr(self.cams, "size") else (1280, 720))[0] for a in HANDS}
+
+    def _pretend(self):
+        from edwin_real import others, pretend
+        from edwin_real.standin import StandIn
+
+        rng = np.random.default_rng(self.s.seed)
+        true, self.places = {}, {}
+        for a in HANDS:                                          # an arm truly stands a little off where the board has it, and its marks say where to a millimetre
+            n = nominal(a)
+            true[a] = Place(a, n.pos + rng.uniform(-.006, .006, 3), n.yaw + rng.uniform(-.015, .015))
+            self.places[a] = Place(a, true[a].pos + rng.uniform(-.0006, .0006, 3), true[a].yaw + rng.uniform(-.001, .001), 0.0, 0.0, "pretend", {1: [0.0, 0.0, 0.0]})
+        self.cubes = pretend.Cubes(dict(B.HOME), true)
+        body, pair = guards.make(camera=True).body, others.Pair(True)
+        self.standins = {a: self._st.enter_context(StandIn(q=move.table_home(a), rate=RATE, serial=f"PRETEND-{a}")) for a in HANDS}
+        for a, x in self.standins.items():
+            x.grip = x._grip_to = 1.0
+            self.cubes.join(a, x)
+        self.arm1_q = eye.plan() + rng.uniform(-1, 1, 6) * move.DEG
+        self.links = {}
+        for a, x in self.standins.items():
+            self.links[a] = self._st.enter_context(Arm(x.ip, ("a", "b"), guards.Guards(camera=True, body=body), go=True, port=x.port, say=lambda *_: None,
+                                                       log=os.path.join(self.s.logs, f"arm{a}.jsonl") if self.s.logs else None))
+        for a, x in self.links.items():
+            rest = {k: others.Seen(move.table_home(k), 1.0, ("marks", self.places[k].pos, self.places[k].yaw), others.KEEP_MARKS) for k in HANDS if k != a}
+            rest[1] = others.Seen(self.arm1_q, 1.0, ("told", *told(1)), others.KEEP_TOLD, True, "pretend")
+            x.guards.others = others.Others(rest, (self.places[a].pos, self.places[a].yaw), pair, {k: y for k, y in self.links.items() if k != a})
+        if self.s.pictures:
+            from edwin_real.pretendcam import Eyes
+
+            self.cams = Eyes(self.game, self.standins, true, self.cubes, self.arm1_q, self.s.seed)
+
+    def _arm1(self) -> np.ndarray:
+        """How arm 1 stands, as the guards have it."""
+        seen = [x.guards.others.arms.get(1) for x in self.links.values() if x.guards.others is not None]
+        return next((s.q for s in seen if s is not None), plan.pose("left", 1))
+
+    def _watch(self):
+        """Arm 1's camera, from where somebody placed it. A pretend one is placed here, from its first picture."""
+        take = lambda: self.cams.take(eye.SEAT)                                                             # noqa: E731
+        if self.s.go:
+            k = eye.kept()
+            if k is None:
+                raise SystemExit("not started: arm 1's camera isn't placed yet, and it takes a player's picture. Its power stays off, somebody stands it up: "
+                                 "./edwin arm1. Or the same camera on a stand: ./edwin arm1 place --stand")
+        else:
+            p = eye.Placing()
+            p.grid = self.grid
+            k = p.keep(p.see(take().rgb), write=False)
+        self.watch = eye.Watch(k, take, self.grid)
+        self.watch.look()
+
+    # ---- looking -----------------------------------------------------------------------------------------------------
+    def _look(self, arm: int) -> tuple:
+        """(the picture, ``Found``: where its camera was, what's in each pocket) by this arm's own camera, or by arm 1's."""
+        if arm == eye.SEAT:
+            shot = self.watch.look()
+            return shot.rgb, self.watch.kept.found, self.watch.inside(shot.rgb)
+        link, place = self.links[arm], self.places[arm]
+        q = look.pose(arm)
+        shot, info = look.look(link, self.mover.planners[arm], place, q, lambda: self.cams.take(arm), dict(self.at), self.s.speed)
+        if shot.began < info["stopped"]:
+            raise Refused(f"arm {arm}'s picture began before the arm stood still")
+        T, hide, glass = np.array(info["camera_at"]), fingers.hidden(look.OPEN), self.hand_glass.get(arm, boardfind.BOOK)
+        try:
+            f = boardfind.find(shot.rgb, self.grid, T, (2.0 * move.DEG, 0.015), hidden=hide, glass=glass, most=LOOSE)
+        except boardfind.NotFound as e:
+            raise Refused(f"arm {arm}'s camera doesn't see the grid where it should be: {e}") from None
+        away = eye._apart(T, f.T)
+        if np.linalg.norm(away[:3]) > NEAR_MARKS[0] or np.linalg.norm(away[3:]) > NEAR_MARKS[1]:
+            raise Refused(f"in arm {arm}'s picture the grid is {1000 * np.linalg.norm(away[:3]):.0f} mm and {np.linalg.norm(away[3:]) / move.DEG:.1f} degrees from where its "
+                          "marks have it: was the sheet, the grid or the arm moved? Touch its marks again")
+        self._grid_moved(arm, T, f.T)
+        one = 1080 / f.size[1]
+        self.hand_glass[arm] = boardfind.Glass(f.fov, (one * f.lens[0], one * f.lens[1]), 0.0005, 0.5)          # its zoom doesn't change
+        return shot.rgb, f, boardfind.inside(shot.rgb, self.grid, f, hide)
+
+    def _grid_moved(self, arm, T, seen):
+        """An arm's camera sits in its holder a little off, always the same: what changes from one look to the next is the grid."""
+        off = np.linalg.inv(T) @ seen
+        if arm not in self.first:
+            self.first[arm] = off
+            return
+        pts = np.c_[self.grid.corners, np.ones(8)]
+        was = (T @ self.first[arm]) @ np.linalg.inv(seen)                                                   # the board's axes now -> as they were
+        far = 1000 * float(np.linalg.norm(((pts @ was.T) - pts)[:, :2], axis=1).max())
+        self.rows.append({"grid_mm": round(far, 1), "arm": arm})
+        if far > GRID_MOVED:
+            raise Refused(f"the grid has moved since arm {arm} first looked at it, by about {far:.0f} mm. Put it back on its outline, and start again")
+
+    def _stop(self, why) -> TableStopped:
+        self.broken = str(why)
+        return TableStopped(self.broken)
+
+    def _alive(self):
+        if self.broken:
+            raise TableStopped(f"the table is stopped: {self.broken}")
+
+    def look_around(self) -> dict:
+        """What's in each pocket, by arm 1's camera and the three arms' own."""
+        return put_together([self._look(a)[2] for a in (eye.SEAT, *HANDS)])
+
+    def check_home(self, when: str):
+        """The 20 cubes in their own pockets, and every cell empty: else it stops, and says what isn't."""
+        t0 = time.time()
+        try:
+            seen = self.look_around()
+        except (Refused, ArmError, CameraError) as e:
+            raise self._stop(f"{when}, the look at the table: {e}") from None
+        self.seen = {p: v for p, v in seen.items() if p not in self.lids}
+        wrong = differences(self.seen, B.HOME, self.lids)
+        unseen = [p for p, v in self.seen.items() if v is None]
+        if wrong or unseen:
+            raise self._stop(f"{when} the cubes aren't all home: {in_words(wrong, unseen)}. Put each cube in its pocket, orange in arms 2 and 3's rows, blue in arms 4 and "
+                             "1's, and start again")
+        self.at = dict(B.HOME)
+        self.say(f"{when}: the 20 cubes are home and the cells are empty ({time.time() - t0:.0f} s to look)")
+
+    # ---- what the games ask ------------------------------------------------------------------------------------------
+    def where(self):
+        return dict(self.at)
+
+    def put(self, seat, pocket):
+        self._free(pocket)
+        return self._move(self.mover.choices(seat, pocket, self.at), pocket)
+
+    def move(self, cube, pocket):
+        self._free(pocket)
+        mine = self.mover.hands(int(B.HOME[cube][0]))
+        arms = [a for a in (*sorted(mine, key=lambda a: plan.far(a, self.at[cube]) + plan.far(a, pocket)), *(a for a in HANDS if a not in mine))
+                if plan.known(a, self.at[cube], pocket)]
+        return self._move([(cube, a) for a in arms], pocket)
+
+    def _free(self, pocket):
+        self._alive()
+        if pocket not in B.POCKETS or pocket in self.lids:
+            raise ValueError(f"no such pocket: {pocket}")
+        if pocket in self.at.values():
+            raise ValueError(f"{pocket} is taken")
+
+    def _move(self, choices: list, pocket: str) -> Moved:
+        t0, why = time.time(), "no arm reaches it"
+        for cube, arm in choices:
+            start, link, pl = self.at[cube], self.links[arm], self.mover.planners[arm]
+            try:
+                self._quiet(arm)
+                way = pl.way(cube, pocket, dict(self.at), link.read().q)
+            except plan.NoWay as e:                              # another cube, or another arm
+                why = str(e)
+                continue
+            except (Refused, ArmError) as e:
+                raise self._stop(f"{cube} is still in {start}: {e}") from None
+            rest, r = {c: p for c, p in self.at.items() if c != cube}, None
+            for again in (False, True):
+                try:
+                    if again:
+                        self.say(f"{r['reason']}. Once more")
+                        self._quiet(arm)
+                        way = pl.way(cube, pocket, dict(self.at), link.read().q)
+                    r = move.play(link, way, self.places[arm], self.s.speed, True, pl, rest, self.say)
+                except plan.NoWay as e:
+                    raise self._stop(f"{cube} is back in {start}, and there's no way now: {e}") from None
+                except Refused as e:                             # before anything moved, or on the way home
+                    raise self._stop(f"{cube} didn't get to {pocket}: {e}. Nobody knows where it is: look for it near {start} and {pocket}") from None
+                except ArmError as e:
+                    raise self._stop(f"arm {arm} stopped with {cube}, between {start} and {pocket}: {e}") from None
+                self.rows.append({k: r.get(k) for k in ("cube", "ok", "reason", "at", "near", "planned_s", "s", "lowest_mm")} | {"arm": arm, "start": start, "end": pocket})
+                if r["ok"]:
+                    self.at[cube] = pocket
+                    return Moved(cube, arm, start, pocket, round(time.time() - t0, 1))
+                if r["at"] != start:
+                    raise self._stop(f"{r['reason']}. {cube} isn't in a pocket for sure: it's near {r.get('near') or start}. Put it back in {B.HOME[cube]}, the others too, and start again")
+            raise self._stop(f"twice: {r['reason']}. {cube} is in {start}, where it was. Look at the cube and at arm {arm}'s fingers, put the cubes back and start again")
+        raise self._stop(f"no way for a cube to {pocket}: {why}")
+
+    def _quiet(self, arm: int):
+        """Every other arm waits, this one too, and the board hasn't moved."""
+        away = [w for w in (move.away(a, self.links[a]) for a in HANDS) if w]
+        if away:
+            raise Refused("; ".join(away))
+        if self.watch is not None:
+            self.watch.look()
+
+    def picture(self, seat):
+        from fourarms.drawn import seen_from
+
+        if not self.s.pictures:
+            return None
+        self._alive()
+        try:
+            rgb, f, seen = self._look(seat)
+        except (Refused, ArmError, CameraError) as e:
+            raise self._stop(f"arm {seat}'s picture: {e}") from None
+        wrong = differences(seen, self.at, self.lids)
+        if wrong:
+            said = f"arm {seat}'s picture shows something else than the game has: {in_words(wrong)}"
+            if self.s.strict:
+                raise self._stop(said + ". Put the cubes back and start again")
+            self.say(said)
+        k = boardfind.focal(f.fov, rgb.shape[0])
+        K = np.array([[k, 0, rgb.shape[1] / 2 + f.lens[0] - 0.5], [0, k, rgb.shape[0] / 2 + f.lens[1] - 0.5], [0, 0, 1.0]])
+        return seen_from(seat, rgb, K, f.T[:3, 3], f.T[:3, :3])
+
+    def clear(self):
+        """Every cube back in its own pocket, the farthest from arm 1 first; then they look."""
+        self._alive()
+        n = 0
+        for cube in sorted((c for c, p in self.at.items() if p != B.HOME[c]), key=lambda c: (B.POCKETS[self.at[c]], c)):
+            self.move(cube, B.HOME[cube])
+            n += 1
+        if n:
+            self.say(f"{n} cubes put back")
+            if self.s.pictures:
+                self.check_home("after putting them back")
+
+    def close(self):
+        self._st.close()
+
+
+def play(a) -> int:
+    """``./edwin play``: the games of ``fourarms``, on this table."""
+    from dataclasses import fields
+
+    from fourarms import play as games
+    from fourarms.settings import Settings
+
+    kw = {f.name: getattr(a, f.name) for f in fields(Settings)}
+    if not a.pictures:
+        kw["see"] = "words"
+    s = Settings(**{**kw, "table": "edwin_real.table:RealTable", "arm1": "helped", "jobs": 1})
+    out = a.out or os.path.join(home_folder(), "runs", time.strftime("%Y%m%d-%H%M%S-") + s.game)
+    games.makers(s)                                              # a wrong name, a missing key or price is said before any arm is connected
+    print("(pretend arms and cameras: nothing real. --go for the real ones)" if not a.go else "the real arms", flush=True)
+    t = RealTable(s.game, s.plates, True, Setup(a.go, a.speed, a.pictures, not a.trust, os.path.join(out, "arms"), lambda x: print(x, flush=True), a.pretend_seed))
+    try:
+        done = games.run(s, out, t, say=lambda x: print(x, flush=True))
+    finally:
+        t.close()
+    print(f"{len(done)} of {s.games} games. They are in {out}")
+    return 0 if len(done) == s.games else 1
+
+
+__all__ = ["Camera", "RealTable", "Setup", "play"]

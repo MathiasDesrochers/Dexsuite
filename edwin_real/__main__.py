@@ -115,8 +115,9 @@ def parser():
     c = cmd("pose", "go to the arm's look pose, slowly, and back: somebody watches the camera's cable")
     c.add_argument("--cable-ok", action="store_true", help="don't move: note that somebody saw this pose and the cable was fine")
     c = cmd("arm1", "the arm that only looks, its power off: its live picture, the outline the board must fill, which way to turn what; kept once it fits. "
-                    "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it. 'arm1 folded': somebody folded it back as it was")
-    c.add_argument("do", nargs="?", choices=("place", "off", "folded"), default="place")
+                    "Then no other arm moves if it isn't there any more. 'arm1 off': stop watching it. 'arm1 left': somebody put it back as it was left")
+    c.add_argument("do", nargs="?", choices=("place", "off", "left"), default="place")
+    c.add_argument("--stand", action="store_true", help="the camera is on a stand on arm 1's side, not on its hand: arm 1 stays where it was left")
     c.add_argument("--once", action="store_true", help="end as soon as it's kept")
     c.add_argument("--port", type=int, default=8792, help="of the page with its picture")
     c.add_argument("--pretend", action="store_true", help="on a pretend camera; nothing is kept")
@@ -156,7 +157,32 @@ def parser():
     c.add_argument("--times", type=int, default=1, help="how many times there and back (default 1)")
     c.add_argument("--empty", action="store_true", help="all of it without a cube")
     c.add_argument("--from", dest="at", default="B3", help="the pocket the cube is in (default B3)")
+    c = cmd("play", "play games: connect5 or meeting. On pretend arms and cameras, unless --go")
+    c.add_argument("game", choices=("connect5", "meeting"))
+    c.add_argument("--go", action="store_true", default=argparse.SUPPRESS, help="the real arms 2, 3 and 4, arm 1's camera placed first ('arm1')")
+    c.add_argument("--speed", type=float, default=argparse.SUPPRESS, help="1, slow, to 4 (default here: 3)")
+    c.add_argument("--no-pictures", dest="pictures", action="store_false", help="nobody looks and arm 1's camera isn't needed: the players read where the cubes "
+                   "are, and somebody vouches that the 20 are home")
+    c.add_argument("--trust", action="store_true", help="when a picture shows a cube elsewhere than the game has it: say so and go on, instead of stopping")
+    c.add_argument("--out", default="", help="the folder for the games (default: runs/ in the home folder)")
+    c.add_argument("--pretend-seed", type=int, default=0, help="without --go: where the pretend arms truly stand")
+    settings_parser(c, without=("game", "table", "arm1", "jobs"))
     return p
+
+
+def settings_parser(c, without=()):
+    """The games' own choices (``python -m fourarms play --help``), but for what this table decides itself."""
+    from dataclasses import fields
+
+    from fourarms.__main__ import settings_parser as theirs
+    from fourarms.settings import Settings
+
+    one = argparse.ArgumentParser(add_help=False)
+    theirs(one)
+    for x in one._actions:
+        if x.dest not in without:
+            c._add_action(x)
+    c.set_defaults(**{f.name: f.default for f in fields(Settings) if f.name in without and f.name != "game"})
 
 
 MOVES = {"joint", "joints", "home", "retract", "holder", "grip", "over", "touch", "hover", "cube", "pose"}      # these look at the other arms
@@ -415,13 +441,19 @@ def run(a) -> int:
         return cameras(a)
     if a.what == "match":
         return match(a)
+    if a.what == "play":
+        from edwin_real import table
+
+        if a.ip or a.seat:
+            raise SystemExit("play: the three arms find their seats by themselves. Without --seat and --ip")
+        return table.play(a)
     if a.what == "arm1":
         from edwin_real import eye
 
         if a.do != "place":
-            print(eye.off() if a.do == "off" else eye.folded())
+            print(eye.off() if a.do == "off" else eye.put_back())
             return 0
-        return eye.place(a.pretend, a.port, a.once)
+        return eye.place(a.pretend, a.port, a.once, a.stand)
     if a.what == "pages":
         from edwin_real import pages
 
@@ -498,6 +530,8 @@ def run(a) -> int:
 
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
+    if a.what == "play" and a.speed == 1.0 and "--speed" not in (sys.argv[1:] if argv is None else argv):
+        a.speed = 3.0
     if a.seat:
         a.arm = a.seat
         a.place = a.place or os.path.join(home_folder(), f"place_{a.seat}.json")

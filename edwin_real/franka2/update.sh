@@ -1,13 +1,17 @@
 #!/bin/bash
-# franka2 follows our branch: the code, its two environments, then a look at what's plugged in. "edwin update" runs it.
+# franka2 follows our branch: the code, its two environments, then a look at what's plugged in. "edwin update [branch]" runs it.
 # Kinova's two API files aren't in the repo (it's public): they're in ~/edwin-coord/private/, readable by us only.
 {
 set -eu
 E=$HOME/edwin-coord
 UV="$HOME/.local/bin/uv"
 export UV_CACHE_DIR="$E/.uvcache"
-git -C "$E/repo" sparse-checkout set dexsuite/models/manipulators/gen3_lite dexsuite/models/manipulators/so_101 edwin_game edwin_real edwin_sim
-git -C "$E/repo" pull -q --ff-only && git -C "$E/repo" log -1 --format='code: %h %s'
+git -C "$E/repo" sparse-checkout set dexsuite/models/manipulators/gen3_lite edwin_real fourarms
+if [ -n "${1:-}" ]; then                # another branch: from now on this one
+    git -C "$E/repo" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"
+    git -C "$E/repo" show-ref -q --verify "refs/heads/$1" && git -C "$E/repo" checkout -q "$1" || git -C "$E/repo" checkout -q -b "$1" --track "origin/$1"
+fi
+git -C "$E/repo" pull -q --ff-only && git -C "$E/repo" log -1 --format="code: %h %s ($(git -C "$E/repo" branch --show-current))"
 
 have() {    # have <venv> <Kinova's file> <its fingerprint> <protobuf>
     echo "$3  $E/private/$2" | sha256sum -c --quiet || { echo "Kinova's API isn't the right file: $2"; exit 1; }

@@ -1,8 +1,8 @@
 """The first real cube: from one pocket of the small test piece to the other, let go 5 mm over the table, touched with closed fingers, and back, as
 many times as asked. After each drop the arm's own camera takes a picture from close by, so that the pictures say whether the cube sits flat.
 
-    ./edwin --arm 4 --camera --go cube --times 1 --empty        # all of it without a cube, and without pictures of one
-    ./edwin --arm 4 --camera --go cube --times 5                # five times there and back
+    ./edwin --seat 4 --camera --go cube --times 1 --empty        # all of it without a cube, and without pictures of one
+    ./edwin --seat 4 --camera --go cube --times 5                # five times there and back
 
 The test piece lies where the sheet has its outline: its pockets are then B3 and C3. Nothing else is on the table.
 """

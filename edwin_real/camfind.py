@@ -11,6 +11,8 @@ its USB socket, and must stay in it.
 from __future__ import annotations
 
 import glob
+import json
+import math
 import os
 import re
 import subprocess
@@ -119,6 +121,62 @@ def parse(text: str) -> dict:
             m = re.findall(r"/(\d+-[\d.]+)(?=/)", v)
             if m:
                 out[m[-1]] = serial
+    return out
+
+
+def glass(serial: str, size: tuple = (1920, 1080), ask=None):
+    """(``boardfind.Glass``, where it's from): the zoom and the lens's middle the factory wrote in this camera, by RealSense's tool, asked once and
+    kept in ``lens.json`` in the home folder. Without the tool: the book's numbers, known less well."""
+    from edwin_real import home_folder
+    from edwin_real.boardfind import BOOK, Glass
+
+    path, kept = os.path.join(home_folder(), "lens.json"), {}
+    try:
+        with open(path) as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if serial not in kept:
+        got = parse_lens((ask or _ask_lens)(), size).get(serial)
+        if got is None:
+            return BOOK, "the book's"
+        kept[serial] = got
+        os.makedirs(home_folder(), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(kept, f, indent=1)
+    k = kept[serial]
+    return Glass(k["fov_deg"], tuple(k["lens_px"]), 0.002, 1.0), "its own"
+
+
+def _ask_lens() -> str:
+    try:
+        return subprocess.run(["rs-enumerate-devices", "-c"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def parse_lens(text: str, size: tuple = (1920, 1080)) -> dict:
+    """{serial: {"fov_deg", "lens_px": from the picture's middle, at 1080 rows}} of each camera's colour pictures of that size."""
+    out, serial, here, now = {}, "", False, {}
+    for x in text.splitlines():
+        m = re.search(r'Intrinsic of "([^"]+)"\s*/\s*(\d+)x(\d+)', x)
+        if m:
+            here, now = m[1] == "Color" and (int(m[2]), int(m[3])) == tuple(size), {}
+            continue
+        k, _, v = x.partition(":")
+        k, v = k.strip(), v.strip()
+        if k == "Serial Number":
+            serial, here = v, False
+        elif here and k in ("PPX", "PPY", "Fx", "Fy"):
+            try:
+                now[k] = float(v)
+            except ValueError:
+                here = False
+            if len(now) == 4 and serial and 0.9 < now["Fy"] / (size[1] / 2 / math.tan(math.radians(21))) < 1.1:
+                one = 1080 / size[1]
+                out[serial] = {"fov_deg": round(2 * math.degrees(math.atan(size[1] / 2 / now["Fy"])), 4),
+                               "lens_px": [round(one * (now["PPX"] - size[0] / 2), 2), round(one * (now["PPY"] - size[1] / 2), 2)]}
+                here = False
     return out
 
 
