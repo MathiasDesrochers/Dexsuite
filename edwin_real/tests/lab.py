@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import gc
 import itertools
 import os
 import shlex
@@ -187,7 +188,10 @@ class Lab:
     def edwin(self, line: str) -> int:
         """``./edwin <line>``, as typed."""
         print(f"\n$ ./edwin {line}")
-        return self.main.main(shlex.split(line))
+        try:
+            return self.main.main(shlex.split(line))
+        finally:
+            gc.collect()                                                          # typed, each line is a program of its own, and its memory goes with it
 
 
 def in_a_thread(f):

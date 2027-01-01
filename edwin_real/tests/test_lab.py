@@ -14,6 +14,7 @@ from lab import Lab, can_draw  # noqa: E402
 from edwin_real import eye, move  # noqa: E402
 from edwin_real import model as M  # noqa: E402
 from edwin_real import place as P  # noqa: E402
+from edwin_real.pretendcam import Drawn  # noqa: E402
 from fourarms import board as B  # noqa: E402
 
 DEG = M.DEG
@@ -77,7 +78,7 @@ def test_play_says_what_is_missing(tmp_path, monkeypatch):
 @long
 @draws
 def test_the_whole_list_in_its_order(tmp_path, monkeypatch, capsys):
-    """README's list from the first line to the first game: three arms folded, no marks, no cable seen, arm 1's camera not placed."""
+    """README's list from the first line to the last: three arms folded, no marks, no cable seen, arm 1's camera not placed."""
     with Lab(tmp_path, monkeypatch, at={"blue1": "B3"}) as lab:
         arms = (4, 2, 3)
         for n in arms:
@@ -95,8 +96,13 @@ def test_the_whole_list_in_its_order(tmp_path, monkeypatch, capsys):
         assert lab.edwin("arm1 --once") == 0
         assert lab.edwin(f"play connect5 --team colours --go --out {(tmp_path / 'out').as_posix()}") == 0
         assert lab.cubes.where() == B.HOME and "NO:" not in capsys.readouterr().out
+        lab.eyes.drawn.close()
+        lab.eyes.drawn = Drawn("meeting")                                                                     # the signs and the nine lids in; arm 1 stays as it was placed
+        assert lab.edwin(f"play meeting --team follower --games 2 --go --out {(tmp_path / 'out2').as_posix()}") == 0
+        said = capsys.readouterr().out
+        assert "2 of 2 games" in said and lab.cubes.where() == B.HOME and "NO:" not in said
         for n in arms:
-            assert lab.edwin(f"--seat {n} --camera --go retract") == 0
+            assert lab.edwin(f"--seat {n} --camera --go --speed 3 retract") == 0
 
 
 @long
