@@ -1,64 +1,27 @@
 {
  "what": "Where each arm waits and looks from, and how its hand may lean: joint angles in degrees. Read it through fourarms/plan.py.",
- "leans_deg": [
-  0,
-  5,
-  10,
-  15,
-  20
- ],
+ "leans_deg": [0, 5, 10, 15, 20],
  "tilt_deg": 20,
  "tilt_note": "how far a cube may be tilted when it's let go, that is how much the hand's lean may differ between taking it and putting it down. Simulated drops, 5 mm off in 8 directions, turned 0, 3, 6 and 9 degrees, friction 0.4, one touch: all 32 sit at every pair of leans but those of not_deg.",
  "not_deg": [
-  [
-   20,
-   15
-  ]
+  [20, 15]
  ],
  "wait": {
-  "1": [
-   0.0,
-   52.43,
-   128.92,
-   82.51,
-   137.45,
-   84.11
-  ],
-  "2": [
-   0.0,
-   52.43,
-   128.92,
-   82.51,
-   137.45,
-   84.11
-  ],
-  "3": [
-   0.0,
-   52.43,
-   128.92,
-   82.51,
-   137.45,
-   84.11
-  ],
-  "4": [
-   0.0,
-   52.43,
-   128.92,
-   82.51,
-   137.45,
-   84.11
-  ]
+  "1": [0.0, 52.43, 128.92, 82.51, 137.45, 84.11],
+  "2": [0.0, 52.43, 128.92, 82.51, 137.45, 84.11],
+  "3": [0.0, 52.43, 128.92, 82.51, 137.45, 84.11],
+  "4": [0.0, 52.43, 128.92, 82.51, 137.45, 84.11]
  },
  "wait_note": "folded back behind its base, out of the others' way, the fingers closed",
  "still": {
-  "1": [
-   105,
-   -5,
-   114,
-   -61,
-   32,
-   -115
-  ]
+  "1": [105, -5, 114, -61, 32, -115]
  },
- "still_note": "arm 1 as it was left by hand, from pictures: not measured"
+ "still_note": "arm 1 as it was left by hand, from pictures: not measured",
+ "look": {
+  "1": [-57.8, -8.1, 36.0, 96.1, 109.6, 80.6],
+  "2": [32.2, -8.1, 36.0, 96.1, 109.6, 80.6],
+  "3": [32.2, -8.1, 36.0, 96.1, 109.6, 80.6],
+  "4": [-57.8, -8.1, 36.0, 96.1, 109.6, 80.6]
+ },
+ "look_note": "The camera 635 mm from the board's near half, straight on the arm's own side, 81 degrees down, the fingers open: the board is seen between them. The whole board and the arm's own row are in the picture, every cell 78 pixels across or more, for bases 30 to 60 mm up that stand up to 1 cm and 1.5 degrees off. Arm 1's is for a table where it plays; where it stands still it looks from there (still)."
 }
