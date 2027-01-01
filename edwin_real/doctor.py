@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from edwin_real import boards, camfind, guards, model, seats, usb
+from edwin_real import camfind, guards, model, seats, usb
 from edwin_real.driver import Arm, ArmError, LinkLost
 
 GB = 1e9
@@ -271,8 +271,7 @@ def _login_file() -> str:
 
 def _seat_line(kind) -> str:
     f = seats.free(kind)
-    flag = "" if kind == "gen3_lite" else " --so101"
-    return f"give it its seat: ./edwin seat {f[0] if f else 'N --replace'}{flag}" + (
+    return f"give it its seat: ./edwin seat {f[0] if f else 'N --replace'}" + (
         "   (or another free one: " + ", ".join(map(str, f[1:])) + ")" if len(f) > 1 else "")
 
 
@@ -286,46 +285,6 @@ def _absent(kind, seen, any_) -> list[Line]:
     if not any_ and not out:
         out = [Line("--", name, "none plugged in")]
     return out
-
-
-# ---- the SO-101 ------------------------------------------------------------------------------------------------------
-def so101_all(found: list | None = None) -> list[Line]:
-    if os.name != "posix":
-        return []
-    found = boards.find() if found is None else found
-    lines = [so101(b) for b in found]
-    return _by_seat(lines) + _absent("so101", {b.serial for b in found}, bool(found))
-
-
-def so101(b) -> Line:
-    seat = seats.seat_of("so101", b.serial)
-    what = f"SO-101 {seat or '?'}"
-    text = f"board {b.serial} ({b.dev})"
-    try:
-        ms = boards.look(b.dev)
-    except PermissionError:
-        return Line("NO", what, f"{text}: no permission to read it", f"{ROOT_LINE}, then pull its USB cable and plug it back")
-    except OSError as e:
-        return Line("NO", what, f"{text}: can't be opened ({e.strerror or e})", "pull its USB cable and plug it back")
-    if not ms:
-        return Line("NO", what, f"{text}: no motor answers", "is its own power supply plugged in and on?")
-    v = min(m.volts for m in ms)
-    kind = next((n for lo, hi, n in boards.VOLTS if lo <= v <= hi), None)
-    text += f", {len(ms)} motors of 6, {v:.1f} V{f' ({kind} arm)' if kind else ''}, hottest {max(m.celsius for m in ms)} C"
-    gone = [i for i in boards.MOTORS if i not in {m.id for m in ms}]
-    if gone:
-        return Line("NO", what, text, f"motor {', '.join(map(str, gone))} (1 is the base, 6 the gripper) doesn't answer: push in "
-                    f"the small cable that goes to it. All the ones after it too? The cable just before the first of them")
-    if kind is None:
-        return Line("NO", what, text, "that voltage is for neither kind of arm (7.4 or 12 V): check its power supply before going on")
-    if max(m.celsius for m in ms) > boards.HOT:
-        return Line("NO", what, text, "too hot: switch it off, holding it, and let it cool")
-    err = [m.id for m in ms if m.error]
-    if err:
-        return Line("NO", what, text, f"motor {', '.join(map(str, err))} says it has an error: tell the agent")
-    if seat is None:
-        return Line("NEW", what, text, _seat_line("so101"))
-    return Line("OK", what, text + (". No serial number: it's known by its USB socket, keep it in the same one" if b.by_socket else ""))
 
 
 # ---- the cameras -----------------------------------------------------------------------------------------------------
@@ -414,27 +373,26 @@ def camera_serials(seat, which: str = "", found=None) -> list[str]:
 # ---- all of it -------------------------------------------------------------------------------------------------------
 @contextlib.contextmanager
 def pretend(n: int = 4):
-    """(links, boards): ``n`` pretend arms of each kind, all well."""
+    """``n`` pretend arms, all well: how to reach each."""
     from edwin_real.standin import StandIn
 
     with contextlib.ExitStack() as st:
         arms = [st.enter_context(StandIn(serial=f"PRETEND-{k + 1}")) for k in range(n)]
-        bs = [st.enter_context(boards.PretendBoard(f"PRETEND-B{k + 1}")) for k in range(n)] if os.name == "posix" else []
-        yield [Link(a.ip, a.port, login=("a", "b")) for a in arms], bs
+        yield [Link(a.ip, a.port, login=("a", "b")) for a in arms]
 
 
-def look(login=None, links=None, found=None) -> list[Line]:
-    return pc() + gen3_all(links, login) + so101_all(found) + cameras()
+def look(login=None, links=None) -> list[Line]:
+    return pc() + gen3_all(links, login) + cameras()
 
 
 def show(lines: list[Line], say=print) -> int:
     for x in lines:
         say(str(x))
     bad, new = sum(x.mark == "NO" for x in lines), sum(x.mark == "NEW" for x in lines)
-    there = sum(x.mark in ("OK", "NEW") and x.what.startswith(("Gen3", "SO-101")) for x in lines)
+    there = sum(x.mark in ("OK", "NEW") and x.what.startswith("Gen3") for x in lines)
     say("")
     cams = sum(x.what.startswith("camera") and x.text != "none plugged in" and "not plugged in" not in x.text for x in lines)
-    say(f"{there} robot{'s' * (there != 1)} answering"
+    say(f"{there} arm{'s' * (there != 1)} answering"
         + (f", {cams} camera{'s' * (cams != 1)}" if cams else "")
         + (f", {new} without a seat yet" if new else "")
         + (f". {bad} thing{'s' * (bad != 1)} to fix: the lines with NO." if bad else ". Nothing to fix.") + " Nothing moved.")

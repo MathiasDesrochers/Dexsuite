@@ -21,9 +21,14 @@ def pair():
     return others.Pair(True)
 
 
-def seen(q, *sides, grip=1.0, **kw):
-    n = {"on its left": 2, "opposite": 3, "on its right": 4}
-    return others.Seen(np.asarray(q, float), grip, [(s, *others._sim_place(n[s])) for s in sides], **kw)
+# the arm this file moves stands at the near end of a square of 64 cm, facing its middle
+ME = (np.array([0.0, -0.32, 0.0]), 90 * DEG)
+AT = {"on its left": (np.array([-0.32, 0.0, 0.0]), 0.0), "opposite": (np.array([0.0, 0.32, 0.0]), -90 * DEG), "on its right": (np.array([0.32, 0.0, 0.0]), 180 * DEG)}
+KEEP = 0.060
+
+
+def seen(q, side, grip=1.0, keep=KEEP, **kw):
+    return others.Seen(np.asarray(q, float), grip, ("told", *AT[side]), keep, **kw)
 
 
 def real(m, g):
@@ -39,11 +44,11 @@ def test_the_distance_is_right(pair):
     where the library says 0 by mistake too."""
     rng = np.random.default_rng(0)
     top = model.LIMIT - 0.1
-    pair.put("me ", *others._sim_place(1), grip=1.0)
+    pair.put("me ", *ME, grip=1.0)
     checked = 0
     for _ in range(12):
         pair.put("me ", q=rng.uniform(-top, top))
-        pair.put("it ", *others._sim_place(int(rng.integers(2, 5))), q=rng.uniform(-top, top), grip=float(rng.random()))
+        pair.put("it ", *list(AT.values())[int(rng.integers(3))], q=rng.uniform(-top, top), grip=float(rng.random()))
         x, _, _ = pair.gap()
         if not 0.001 < x < others.FAR:
             continue
@@ -57,36 +62,37 @@ def test_the_distance_is_right(pair):
 
 
 def test_a_false_zero_is_seen_through(pair, monkeypatch):
-    pair.put("me ", *others._sim_place(1), q=TUCK, grip=1.0)
-    pair.put("it ", *others._sim_place(4), q=TUCK, grip=1.0)
+    pair.put("me ", *ME, q=TUCK, grip=1.0)
+    pair.put("it ", *AT["on its right"], q=TUCK, grip=1.0)
     x = pair.gap()[0]
     monkeypatch.setattr(pair.mj, "mj_geomDistance", lambda *a: 0.0)
     assert x > 0.1 and x - 0.03 < pair.gap()[0] <= x + 0.001
 
 
 def test_the_four_at_their_waiting_pose_are_far_apart(pair):
-    o = others.Others({3: seen(move.table_home(), "on its left", "opposite", "on its right")}, pair=pair)
-    assert o.nearest(move.table_home(), 1.0)[3][0] > 0.2
-    assert o.check(line(TUCK, move.table_home()), 1.0) == []
+    at = {a: P.nominal(a) for a in (2, 3, 4)}
+    for me in at:
+        o = others.Others({a: others.Seen(move.table_home(a), 1.0, ("told", p.pos, p.yaw)) for a, p in at.items() if a != me}, (at[me].pos, at[me].yaw), pair)
+        assert min(o.nearest(move.table_home(me), 1.0).values()) > 0.2 and o.check(line(TUCK, move.table_home(me)), 1.0) == []
 
 
 def test_two_that_reach_for_the_middle(pair):
     """Kinova's Home holds the hand out over the middle: two arms there meet."""
-    o = others.Others({3: seen(model.HOME, "opposite")}, pair=pair)
-    no = o.check(line(move.table_home(), model.HOME), 0.0)
+    o = others.Others({3: seen(model.HOME, "opposite")}, ME, pair)
+    no = o.check(line(TUCK, model.HOME), 0.0)
     assert len(no) == 1 and "arm 3" in no[0] and "it keeps 60" in no[0]
 
 
 def test_away_is_fine_and_nearer_is_not(pair):
     """As on 29 Dec: the four switched on with their hands 2 to 7 cm apart over the middle."""
-    o = others.Others({3: seen(OVER, "on its left", "opposite", "on its right", grip=0.0)}, pair=pair)
-    now = o.nearest(OVER, 1.0)[3][0]
+    o = others.Others({k: seen(OVER, s, grip=0.0) for k, s in zip((2, 3, 4), AT)}, ME, pair)
+    now = min(o.nearest(OVER, 1.0).values())
     assert now < 0.03
     assert o.check(line(TUCK, OVER), 1.0) and "comes" in o.check(line(TUCK, OVER), 1.0)[0]
     away = OVER.copy()
     away[1] += 30 * DEG                                                      # leaning back takes the hand up and home
     way = [x for x in np.linspace(0, 1, 40)]
-    g = [o.nearest(OVER + s * (away - OVER), 1.0)[3][0] for s in way]
+    g = [min(o.nearest(OVER + s * (away - OVER), 1.0).values()) for s in way]
     assert (o.check(line(OVER, away), 1.0) == []) == (min(g) >= g[0] - others.SLACK)
 
 
@@ -95,12 +101,12 @@ def test_what_isnt_worked_out_is_far(pair):
     rng, skipped = np.random.default_rng(5), 0
     for _ in range(12):
         it = seen(rng.uniform(-1, 1, 6) * model.LIMIT, ["on its left", "opposite", "on its right"][int(rng.integers(3))])
-        o = others.Others({2: it}, pair=pair)
+        o = others.Others({2: it}, ME, pair)
         p = line(rng.uniform(-1, 1, 6) * model.LIMIT, rng.uniform(-1, 1, 6) * model.LIMIT)
         gone = np.r_[0.0, np.cumsum(np.abs(np.diff(p.q, axis=0)) @ others.LEVER)]
         rows = np.unique(np.linspace(0, len(p.q) - 1, 60).astype(int))
         poses = [(p.q[i], 1.0, "") for i in rows]
-        every, some = (np.array([x[0] for x in o._gaps(it, it.where[0], poses, g, others.KEEP_OFF)]) for g in (None, gone[rows]))
+        every, some = (np.array([x[0] for x in o._gaps(it, poses, g, others.KEEP_OFF)]) for g in (None, gone[rows]))
         far = np.isinf(some)
         assert np.allclose(every[~far], some[~far], atol=1e-4)
         assert (every[far] >= min(every[0] - others.SLACK, others.KEEP_OFF)).all()
@@ -112,8 +118,8 @@ def test_one_that_is_off_is_given_more_room(pair):
     back = TUCK + np.array([0, 25, 0, 0, 0, 0]) * DEG                       # leaning back: farther from the table's middle
     for d in np.linspace(0, 90, 60):                                       # an arm across the table that leans over more and more
         it = np.r_[0.0, 52.4 - d, 128.9 - 0.6 * d, 0, -60, 0] * DEG
-        o = others.Others({1: seen(it, "opposite")}, pair=pair)
-        if others.KEEP + 0.005 < o.nearest(TUCK, 1.0)[1][0] < others.KEEP_OFF - 0.005:
+        o = others.Others({1: seen(it, "opposite")}, ME, pair)
+        if KEEP + 0.005 < o.nearest(TUCK, 1.0)[1] < others.KEEP_OFF - 0.005:
             break
     else:
         pytest.fail("no such pose")
@@ -127,86 +133,65 @@ def test_the_guards_ask(pair):
     g = guards.make()
     p = pace(line(TUCK, OVER), Caps.slow(1.0))
     assert g.check(p) == []
-    g.others = others.Others({3: seen(OVER, "opposite")}, pair=pair)
+    g.others = others.Others({3: seen(OVER, "opposite")}, ME, pair)
     assert len(g.check(p)) == 1 and "arm 3" in g.check(p)[0]
 
 
 def test_fingers_that_open_beside_another_arm(pair):
-    o = others.Others({3: seen(TUCK, "opposite")}, pair=pair)
+    o = others.Others({3: seen(TUCK, "opposite")}, ME, pair)
     assert o.gripper(TUCK, 1.0, 0.0) == []
-    near = others.Others({3: seen(OVER, "on its right", grip=1.0)}, pair=pair)
+    near = others.Others({3: seen(OVER, "on its right", grip=1.0)}, ME, pair)
     assert near.gripper(OVER, 0.0, 0.0) == []                               # nothing opens or closes: as near as it was
 
 
 def test_the_planner_sees_every_arm_that_is_near(pair):
-    """What the check would refuse, the planner must not propose. MuJoCo alone misses one in seven: see ``move._planner_class``."""
+    """What the check would refuse, the planner must not propose: no pose it lets through is nearer to another arm than the guards want."""
+    from fourarms import plan
+
     at = {a: P.nominal(a) for a in (1, 2, 3, 4)}
-    pl, G = move.planner(at[1], {a: p for a, p in at.items() if a != 1}, TUCK, others.KEEP_MARKS), move._sim()[0]
-    pl.air = min(pl.airs)
-    o = others.Others({a: others.Seen(TUCK, 1.0, [("", at[a].pos, at[a].yaw)], others.KEEP_MARKS) for a in (2, 3, 4)}, (at[1].pos, at[1].yaw), pair)
-    rng, near = np.random.default_rng(3), 0
+    q = {a: move.table_home(a) if a > 1 else plan.pose("left", 1) for a in at}
+    keep = {1: others.KEEP_OFF, 3: others.KEEP_MARKS, 4: others.KEEP_MARKS}
+    o = others.Others({a: others.Seen(q[a], 1.0, ("marks", at[a].pos, at[a].yaw), k, a == 1) for a, k in keep.items()}, (at[2].pos, at[2].yaw), pair)
+    pl = plan.Planner(2, {a: (p.pos, p.yaw) for a, p in at.items()}, {a: plan.Standing(q[a], k) for a, k in keep.items()})
+    pl.hold(None)
+    rng, near, free = np.random.default_rng(3), 0, 0
     while near < 60:
-        q = rng.uniform([-1.7, -0.5, 0.3, -2.4, -2.0, -2.5], [1.7, 1.6, 2.4, 2.4, 2.4, 2.5])
-        if 0.001 < min(x for x, _ in o.nearest(q, 1.0).values()) < others.KEEP_MARKS:
-            near += 1
-            assert any("arm " in h for h in pl.hits(q, G.GRIP_CLOSED)), np.round(q, 3).tolist()
+        x = rng.uniform(pl.lo, pl.hi)
+        short = any(v < keep[a] for a, v in o.nearest(x, 1.0).items())
+        said = bool(pl.hits(x, plan.A.GRIP_CLOSED))
+        near, free = near + short, free + (not said)
+        assert said or not short, np.round(x, 3).tolist()
+    assert free > 20
 
 
 # ---- where they stand ------------------------------------------------------------------------------------------------
-def test_where_somebody_said_they_stand(tmp_path, monkeypatch):
-    """As on 30 Dec: at the corners of a square of 64 cm, two on each side of the table, facing each other."""
+def test_where_they_stand(tmp_path, monkeypatch):
+    """Each one's own marks count, until table.json says that arm was moved since; without them, where the board has it."""
     monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
-    said = {"4": [-320, 320, 0], "3": [320, 320, 180], "2": [-320, -320, 0], "1": [320, -320, 180]}
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
-    me, them = others.standing(4, [1, 2, 3])
-    assert np.allclose(me[0], [-0.32, 0.32, 0]) and me[1] == 0.0
-    assert all(len(v) == 1 for v in them.values()) and np.allclose(them[3][0][1], [0.32, 0.32, 0]) and np.isclose(them[3][0][2], np.pi)
-    assert np.allclose(P.nominal(3).to_table([0.32, 0, 0]), [0, 0.32, 0]) and np.allclose(P.nominal(3, 0.03).pos, [0.32, 0.32, 0.03])
-    del said["1"]                                                              # one nobody spoke of: at any place, seen from this arm
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
-    me, them = others.standing(4, [1, 2, 3])
-    assert np.allclose(me[0], [-0.32, 0.32, 0]) and len(them[3]) == len(them[2]) == 1 and len(them[1]) == 3
-    assert sorted(np.round(p[:2], 6).tolist() for _, p, _ in them[1]) == [[0.0, 0.0], [0.0, 0.64], [0.32, 0.32]]
-    assert np.allclose(P.nominal(1).pos, others._sim_place(1)[0])
-
-
-def test_marks_and_what_somebody_said(tmp_path, monkeypatch):
-    """Three arms by one sheet, the fourth broken and never touched. The marks count, until table.json says that arm was moved."""
-    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
-    said = {"4": [0, -320, 90], "2": [-320, 0, 0], "3": [0, 320, -90], "1": [640, 320, -90]}
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    assert others.stands(4)[0] == "told" and np.allclose(others.stands(4)[1], P.nominal(4).pos)
     p = P.nominal(4)
-    p.pos, p.marks, p.check, p.lean = p.pos + [0.02, -0.01, 0.03], {1: np.zeros(3)}, 0.0, 0.0
+    p.pos, p.marks, p.check, p.lean = p.pos + [0.02, -0.01, 0.003], {1: np.zeros(3)}, 0.0, 0.0
     p.save(str(tmp_path / "place_4.json"))
-    me, them = others.standing(4, [1, 2, 3])
-    assert np.allclose(me[0], [0.02, -0.33, 0.03]) and all(len(v) == 1 for v in them.values()) and np.allclose(them[1][0][1], [0.64, 0.32, 0])
-    assert np.allclose(others.standing(2, [1, 3, 4])[1][4][0][1], [0.02, -0.33, 0.03])                  # arm 2 has no marks yet, arm 4 has
-    said["4"] = [0, -640, 90]
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
-    assert P.kept(4) is None and np.allclose(others.standing(4, [1, 2, 3])[0][0], [0, -0.64, 0])
-    said["4"] = [0, -320, 130]
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    how, pos, yaw = others.stands(4)
+    assert how == "marks" and np.allclose(pos, p.pos, atol=1e-4) and yaw == pytest.approx(p.yaw, abs=1e-4)
+    said = {"1": [452, 0, -135], "2": [0, -452, 45], "3": [0, 452, -135], "4": [-800, 0, 45]}
+    (tmp_path / "table.json").write_text(json.dumps({"table": "grid", "arms": said}))
+    assert P.kept(4) is None and others.stands(4)[0] == "told" and np.allclose(others.stands(4)[1][:2], [-0.8, 0])
+    said["4"] = [-452, 0, 90]
+    (tmp_path / "table.json").write_text(json.dumps({"table": "grid", "arms": said}))
     assert P.kept(4) is None
 
 
-def test_where_they_stand(tmp_path, monkeypatch):
+def test_how_far_from_which(tmp_path, monkeypatch, pair):
+    """25 mm once both have done their marks; 100 as long as one hasn't, and from one that doesn't answer."""
     monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
-    me, them = others.standing(2, [1, 3])
-    assert np.allclose(me[0], others._sim_place(1)[0]) and [len(them[k]) for k in (1, 3)] == [3, 3]
-
-    def marks(n):
+    for n in (2, 3):
         p = P.nominal(n)
         p.marks, p.check, p.lean = {1: np.zeros(3)}, 0.0, 0.0
         p.save(str(tmp_path / f"place_{n}.json"))
-
-    marks(2)
-    me, them = others.standing(2, [1, 3])                                     # mine is known, theirs not
-    assert np.allclose(me[0], P.nominal(2).pos)
-    got = sorted(np.round(p, 6).tolist() for _, p, _ in them[1])
-    assert np.allclose(got, sorted(P.nominal(n).pos.tolist() for n in (1, 3, 4)), atol=1e-4)
-    marks(3)
-    me, them = others.standing(2, [1, 3])
-    assert len(them[1]) == 3 and len(them[3]) == 1 and np.allclose(them[3][0][1], P.nominal(3).pos, atol=1e-4)
+    others.saw("A", State(TUCK), "2026-12-31 15:00")
+    o = others._as_they_are(2, {1: "A", 3: "C", 4: "D"}, {3: State(TUCK), 4: State(TUCK)}, pair)
+    assert {k: o.keep(k) for k in (1, 3, 4)} == {1: 0.100, 3: 0.025, 4: 0.100} and o.arms[1].off
 
 
 class State:
@@ -250,45 +235,18 @@ def test_one_taken_off_the_table_doesnt_count(tmp_path, monkeypatch):
     others.saw("A", State(TUCK), "2026-12-29 23:48")
     there = {"B": State(TUCK), "C": State(TUCK), "D": State(TUCK)}
     monkeypatch.setattr(others, "_read", lambda login, s: there.get(s))
-    said = {"4": [0, -320, 90], "2": [-320, 0, 0], "3": [0, 320, -90], "1": [640, 320, -90]}
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    said = {"1": [452.5, 0, -135], "2": [0, -452.5, 45], "3": [0, 452.5, -135], "4": [-452.5, 0, 45]}
+    (tmp_path / "table.json").write_text(json.dumps({"table": "grid", "arms": said}))
     o = others.around(("u", "p"), 3)
-    assert set(o.arms) == {1, 2, 4} and o.arms[1].off and len(o.arms[1].where) == 1
+    assert set(o.arms) == {1, 2, 4} and o.arms[1].off
     del said["1"]
-    (tmp_path / "table.json").write_text(json.dumps({"arms": said}))
+    (tmp_path / "table.json").write_text(json.dumps({"table": "grid", "arms": said}))
     assert set(others.around(("u", "p"), 3).arms) == {2, 4}
     there["A"] = State(TUCK)                                                   # it answers: it's there, whatever the file says
-    o = others.around(("u", "p"), 3)
-    assert set(o.arms) == {1, 2, 4} and len(o.arms[1].where) == 3
+    assert set(others.around(("u", "p"), 3).arms) == {1, 2, 4}
     del there["A"]
     os.remove(tmp_path / "table.json")                                         # nobody said anything: it counts
     assert set(others.around(("u", "p"), 3).arms) == {1, 2, 4}
-
-
-def test_the_planner_goes_around_an_arm_that_isnt_in_the_game(pair):
-    """Broken arm 1 beside arm 3, as boxes: whatever the planner lets through is as far from it as the guards want, in the game's axes
-    too, which may be turned from the sheet's."""
-    from dataclasses import replace
-
-    from edwin_real import tables
-    from edwin_sim import gen3lite as G
-
-    three, one = P.Place(3, np.array([0, 0.32, 0.03]), -90 * DEG), (np.array([0.45, 0.32, 0.0]), -90 * DEG)
-    o = others.Others({1: others.Seen(OVER, 0.3, [("", *one)], off=True), 2: others.Seen(TUCK, 1.0, [("", *others._sim_place(2))], others.KEEP_MARKS)},
-                      (three.pos, three.yaw), pair)
-    assert o.keeps() == others.KEEP_OFF and o.keeps([2, 3, 4]) == others.KEEP_MARKS
-    for here in (three, replace(tables.turn(three, 1), pos=tables.turn(three, 1).pos + [0.01, 0, 0])):
-        beside = boxes, apart = o.boxes(here, [2, 3, 4])
-        assert boxes and apart == others.KEEP_OFF and all(k.startswith("arm 1 ") for k in boxes)
-        pl = move.planner(here, {}, move.table_home(), others.KEEP_MARKS, beside)
-        rng, free, near = np.random.default_rng(0), 0, 0
-        for _ in range(400):
-            q = rng.uniform(pl.lo, pl.hi)
-            gap = o.nearest(q, 1.0)[1][0]
-            seen = any("arm 1" in h for h in pl.hits(q, G.GRIP_CLOSED))
-            free, near = free + (not seen), near + (gap < others.KEEP_OFF)
-            assert seen or gap >= others.KEEP_OFF, (gap, np.round(q, 3).tolist())
-        assert free > 80 and near > 25, (free, near)
 
 
 def test_all_connected_together(tmp_path, monkeypatch):

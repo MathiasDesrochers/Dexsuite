@@ -293,12 +293,13 @@ class Placing:
         self.T_plan = cameras_at(self.q_plan)
         self.hidden = None if stand else fingers.hidden(CLOSED)
         self.k, self.first = 0, None
+        self.most = boardfind.LOOSE if stand else boardfind.BEST             # on a stand nothing is worked out from where it is but the picture itself
 
     def find(self, rgb) -> boardfind.Found:
         """Where the camera is: near where it just was, else anywhere around the plan. Raises ``NotFound``."""
         if self.last is not None:
             try:
-                return boardfind.follow(rgb, self.grid, self.last, 60, self.hidden, self.glass)
+                return boardfind.follow(rgb, self.grid, self.last, 60, self.hidden, self.glass, self.most)
             except boardfind.NotFound:
                 self.last = None
         self.k += 1
@@ -308,7 +309,7 @@ class Placing:
         else:
             wide = (6.0, 12.0)[(self.k - 1) % 2]                # the joints this far off the plan, a try each
             Ts = cameras_at(np.vstack([self.q_plan, self.q_plan + rng.uniform(-wide, wide, (5000 if wide < 10 else 12000, 6)) * DEG]))
-        return boardfind.find(rgb, self.grid, self.T_plan, places=Ts, hidden=self.hidden, seed=self.k, glass=self.glass)
+        return boardfind.find(rgb, self.grid, self.T_plan, places=Ts, hidden=self.hidden, seed=self.k, glass=self.glass, most=self.most)
 
     def see(self, rgb) -> Says:
         try:

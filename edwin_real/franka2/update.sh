@@ -6,7 +6,7 @@ set -eu
 E=$HOME/edwin-coord
 UV="$HOME/.local/bin/uv"
 export UV_CACHE_DIR="$E/.uvcache"
-git -C "$E/repo" sparse-checkout set dexsuite/models/manipulators/gen3_lite edwin_real fourarms
+git -C "$E/repo" sparse-checkout set edwin_real fourarms
 if [ -n "${1:-}" ]; then                # another branch: from now on this one
     git -C "$E/repo" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"
     git -C "$E/repo" show-ref -q --verify "refs/heads/$1" && git -C "$E/repo" checkout -q "$1" || git -C "$E/repo" checkout -q -b "$1" --track "origin/$1"

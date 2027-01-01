@@ -151,12 +151,22 @@ class Drawn:
         self.m.cam_fovy[k] = 2 * math.degrees(math.atan(math.tan(math.radians(fov / 2)) * high / size[1]))
         self.mj.mj_forward(self.m, self.d)
         if (wide, high) not in self.renderers:
+            while len(self.renderers) > 1:                                          # each holds some 250 MB where the processor draws
+                self.renderers.pop(next(iter(self.renderers))).close()
             self.renderers[wide, high] = renderer(self.m, high, wide)
         r = self.renderers[wide, high]
         r.update_scene(self.d, k, self.options)
         a = r.render()
         x, y = edge - int(lens[0]), edge - int(lens[1])
         return np.ascontiguousarray(a[y:y + size[1], x:x + size[0]])
+
+    def close(self):
+        """Nothing more is drawn: its memory goes back."""
+        def end():
+            while self.renderers:
+                self.renderers.popitem()[1].close()
+
+        self._run(end)
 
     def camera(self, seat: int) -> np.ndarray:
         """(4, 4): where that arm's camera was in the last picture."""
@@ -196,7 +206,7 @@ class Eyes:
         return {str(a): {"state": "on"} for a in self.hands}
 
     def close(self):
-        pass
+        self.drawn.close()
 
 
 def _slightly(rng, turn: float = 0.5, by: float = 0.001) -> np.ndarray:

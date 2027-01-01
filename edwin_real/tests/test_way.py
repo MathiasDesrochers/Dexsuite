@@ -49,7 +49,7 @@ def test_another_arm_in_the_way(pair, with_camera):
     """Three arms around one board, all folded, their hands beside each other. One goes to the holder's pose: straight, its
     camera would pass 9 cm from the arm at the table's end; turning first while it's folded, it doesn't."""
     at = {k: (np.array([x, y, 0.0]), a * DEG) for k, (x, y, a) in {4: (-0.32, 0.32, 0), 3: (0.32, 0.32, 180), 2: (0, 0.64, -90)}.items()}
-    with_camera.others = others.Others({k: others.Seen(FOLD, 1.0, [("", *at[k])], others.KEEP_TOLD) for k in (4, 2)}, at[3], pair)
+    with_camera.others = others.Others({k: others.Seen(FOLD, 1.0, ("told", *at[k]), others.KEEP_TOLD) for k in (4, 2)}, at[3], pair)
     b = look.COLLAR + np.array([-110, 0, 0, 0, 0, 0]) * DEG
     assert "arm 2" in way.blocked(FOLD, b, with_camera, 1.0)
     ways = way.find(FOLD, b, with_camera, 1.0, 2.0)
@@ -99,7 +99,7 @@ def test_the_holders_side(pair, with_camera, make_guards):
     """As on 30 Dec: arm 4 at the table's top left, arm 2 on its right, arm 3 across. It turns to its left, where nobody is."""
     place = {4: (-0.32, 0.32, 0), 3: (0.32, 0.32, 180), 2: (-0.32, -0.32, 0)}
     at = {k: (np.array([x, y, 0.0]), a * DEG) for k, (x, y, a) in place.items()}
-    with_camera.others = others.Others({k: others.Seen(FOLD, 1.0, [("", *at[k])], others.KEEP_TOLD) for k in (3, 2)}, at[4], pair)
+    with_camera.others = others.Others({k: others.Seen(FOLD, 1.0, ("told", *at[k]), others.KEEP_TOLD) for k in (3, 2)}, at[4], pair)
     ways = look.collar_way(FOLD, with_camera, 1.0, 2.0)
     assert ways[-1][0] / DEG == pytest.approx(105) and passes(ways, FOLD, with_camera, 2.0)
     assert passes([*ways[-2::-1], FOLD], ways[-1], with_camera, 2.0), "it can't come back with the camera on"

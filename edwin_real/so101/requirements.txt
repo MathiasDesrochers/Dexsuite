@@ -1,3 +1,0 @@
-# On top of edwin_real/requirements.txt. Both pure Python.
-pyserial==3.5
-feetech-servo-sdk==1.0.0

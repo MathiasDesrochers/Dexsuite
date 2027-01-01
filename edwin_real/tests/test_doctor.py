@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from edwin_real import boards, doctor, seats
+from edwin_real import doctor, seats
 from edwin_real.__main__ import main
 from edwin_real.standin import StandIn
 
@@ -128,39 +128,12 @@ def test_seats():
     doctor.take_seat("gen3_lite", ["C"], 1, replace=True)
     assert seats.seat_of("gen3_lite", "A") is None and seats.serial_at("gen3_lite", 1) == "C"
     doctor.take_seat("gen3_lite", ["C"], 4)
-    assert seats.serial_at("gen3_lite", 1) is None and seats.serial_at("so101", 4) is None
+    assert seats.serial_at("gen3_lite", 1) is None and seats.serial_at("gen3_lite", 4) == "C"
 
 
 def test_a_seat_nobody_has(capsys, home):
     (home / "login.txt").write_text("a\nb\n")
     assert main(["--seat", "3", "read"]) == 1 and "no arm has seat 3 yet" in capsys.readouterr().out
-
-
-# ---- the SO-101 ------------------------------------------------------------------------------------------------------
-@linux
-@pytest.mark.parametrize("kw, mark, says", [
-    ({}, "OK", "6 motors of 6, 7.4 V"), (dict(volts=12.1), "OK", "(12 V arm)"), (dict(volts=5.0), "OK", "(7.4 V arm)"),
-    (dict(motors=()), "NO", "no motor answers"), (dict(motors=(1, 2, 3)), "NO", "motor 4, 5, 6"),
-    (dict(volts=3.9), "NO", "power supply"), (dict(celsius=71), "NO", "too hot")])
-def test_an_so101(kw, mark, says):
-    seats.give("so101", "B7", 3)
-    p = boards.PretendBoard("B7", **kw)
-    with p as b:
-        x = doctor.so101(b)
-    assert x.mark == mark and x.what == "SO-101 3" and says in str(x) and p.other == 0
-
-
-@linux
-def test_an_so101_that_cannot_be_opened(tmp_path):
-    x = doctor.so101(boards.Board(str(tmp_path / "gone"), "1a86:55d3", "B7"))
-    assert x.mark == "NO" and x.do
-
-
-def test_a_garbled_answer_is_no_answer():
-    good = b"\xff\xff\x01\x0a\x00" + bytes([0, 8, 0, 0, 0, 0, 74, 30])
-    good += bytes([~sum(good[2:]) & 0xFF])
-    assert boards.answer(b"\x00\xff" + good, 1, 8)[1][6] == 74
-    assert boards.answer(good[:-1] + b"\x00", 1, 8) is None and boards.answer(good, 2, 8) is None
 
 
 def usb_device(root, name, where, **files):
@@ -175,14 +148,7 @@ def usb_device(root, name, where, **files):
 
 
 @linux
-def test_boards_and_cameras_are_recognised(tmp_path, monkeypatch):
-    usb_device(tmp_path, "ttyACM0", "1-4.1", idVendor="1a86", idProduct="55d3", serial="5A68")
-    usb_device(tmp_path, "ttyUSB0", "1-4.2", idVendor="1a86", idProduct="7523")
-    usb_device(tmp_path, "ttyUSB1", "1-4.3", idVendor="0403", idProduct="6014", serial="LEAP")
-    a, b = boards.find(str(tmp_path / "class"))
-    assert (a.dev, a.serial, a.by_socket) == ("/dev/ttyACM0", "5A68", False)
-    assert (b.dev, b.serial, b.by_socket) == ("/dev/ttyUSB0", "socket 1-4.2", True)
-
+def test_cameras_are_recognised(tmp_path, monkeypatch):
     for i, (where, speed) in enumerate((("2-1", "5000"), ("1-7", "480"))):
         c = usb_device(tmp_path / "v", f"video{i}", where, idVendor="8086", idProduct="0b3a", serial=f"C{i}", speed=speed)
         (c / "name").write_text("Intel\n")
@@ -199,13 +165,12 @@ def test_the_command_on_pretend_robots(capsys, monkeypatch):
     monkeypatch.setattr(doctor, "cameras", list)
     assert main(["doctor", "--pretend"]) == 0
     t = capsys.readouterr().out
-    assert t.count("NEW Gen3 lite") == 4 and t.count("NEW SO-101") == 4 and "8 robots answering, 8 without a seat yet. Nothing to fix" in t
+    assert t.count("NEW Gen3 lite") == 4 and "4 arms answering, 4 without a seat yet. Nothing to fix" in t
     for k in range(4):
         seats.give("gen3_lite", f"PRETEND-{k + 1}", k + 1)
-        seats.give("so101", f"PRETEND-B{k + 1}", 4 - k)
     assert main(["doctor", "--pretend"]) == 0
     t = capsys.readouterr().out
-    assert t.count("OK  Gen3 lite") == 4 and t.count("OK  SO-101") == 4 and "without a seat" not in t
+    assert t.count("OK  Gen3 lite") == 4 and "without a seat" not in t
 
 
 @linux

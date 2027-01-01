@@ -14,9 +14,9 @@
  },
  "wait_note": "folded back behind its base, out of the others' way, the fingers closed",
  "still": {
-  "1": [-55, 18, 27, -103, -132, -102]
+  "1": [-20, 16, 17, -117, -133, 5]
  },
- "still_note": "arm 1 stood up by hand, its power off, its fingers closed: its camera has the whole board and its own row in the picture with every joint up to 2 degrees off, past its own fingers, every cell 57 pixels across or more of 720 rows. It pulls less on joints 2 and 3 (1.6 and 0.6 N m) than folded (1.4 and 2.1) or than it was left (3.5 and 2.5)",
+ "still_note": "arm 1 stood up by hand, its power off, its fingers closed: its camera has the whole board and its own row in the picture with every joint up to 2 degrees off, past its own fingers, in 95 of 100 tries; every cell 76 pixels across or more of 1080 rows. It pulls 1.9 N m on joint 2 and nothing on joint 3: folded it's 1.4 and 2.1, as it was left 3.5 and 2.5",
  "left": {
   "1": [105, -5, 114, -61, 32, -115]
  },

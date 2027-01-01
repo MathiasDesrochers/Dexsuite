@@ -2,7 +2,7 @@
 plugging. Kept in one file in the home folder (``seats.json``), never in the repo. The cameras too: one per arm, and
 ``table``, the wide one.
 
-    {"gen3_lite": {"1": {"serial": "...", "name": "arm 1"}}, "so101": {...}, "camera": {"1": {...}, "table": {...}}}
+    {"gen3_lite": {"1": {"serial": "...", "name": "arm 1"}}, "camera": {"1": {...}, "table": {...}}}
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import os
 
 from edwin_real import home_folder
 
-KINDS = {"gen3_lite": "Gen3 lite", "so101": "SO-101", "camera": "camera"}
+KINDS = {"gen3_lite": "Gen3 lite", "camera": "camera"}
 SEATS = (1, 2, 3, 4)
 TABLE = "table"                  # the camera that sees the whole table
 

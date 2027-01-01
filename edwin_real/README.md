@@ -1,38 +1,45 @@
-# edwin_real: real Kinova Gen3 lite, one or four
+# edwin_real: the real Kinova Gen3 lite around the printed grid
 
-The LLM asks for one thing, `do_move(arm, piece, place)`. This package does it on real arms, with the sim's own planner
-and the sim's names. Everything also runs on stand-in arms, local servers that speak Kinova's protocol. It also runs the
-table's five cameras: one on each arm's hand, a wide one over the table.
+The games of [`fourarms`](../fourarms) ask for four things: put a cube in a pocket, move one, take a picture, put everything back. This package does
+them on the real arms. Arms 2, 3 and 4 move, one at a time; arm 1 has a broken wrist: its power stays off, no code ever moves it, arms 2 and 3 move
+its cubes, and the camera on its hand watches the board. `fourarms/plan.py` works each move out, and `guards.py`, which shares no code with it,
+checks it before the arm gets it.
 
-**On real arms since 29 Dec 2026.** Three of them, around one table, play the game's whole moves in the air: 15 cm over the
-table, without a block, 35 to 41 s each at `--speed 4`. Not yet on real arms: the marks, a block, a game, a look with the camera
-on. What only a real arm can tell is listed at the end.
+Everything also runs without any arm: on stand-ins, local servers that speak Kinova's protocol, with pretend cubes and drawn pictures.
+
+**On real arms so far:** three of them, in the air, 15 cm over an older table (29 and 30 Dec 2026). Not yet: a cube, this grid, a game. What only a real
+arm can tell is listed at the end.
 
 ## On franka2, the robots' PC
-Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`:
+Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`. In the order it's used at the arms. Folded, they hang over the
+sheet: all three go to where they wait before one of them touches it. Then arm 4 first, then 2, then 3:
 ```
 cd ~/edwin-coord
-./edwin doctor             # what's plugged in, which one is which, is it well. Reads, never moves
-./edwin seat 1             # the arm just plugged in gets seat 1, by its serial number (--so101 for an SO-101)
-./edwin look all           # a picture of every camera plugged in, its serial number on it: which one is which?
-./edwin seat 1 --camera    # the camera on arm 1 (--which 1234, the end of its number, if several are in); 'seat table --camera'
-./edwin look 3             # arm 3's camera, one picture (or 'look table')
-./edwin cameras            # keeps on those that have a seat, and gives their pictures to games and other PCs
-./edwin --seat 1 read      # one real arm, reading only
-./edwin --seat 1 --go home --table     # to where the arms of a game wait. 'grip close' first: open fingers don't fit there
-./edwin --seat 1 --go retract          # folds it: the pose to switch it off from, it has no brakes
-./edwin --seat 1 --go holder           # turns its hand so that the side its camera goes on faces up
-./edwin --seat 1 --go touch            # where it stands: it goes over the sheet's four marks, the keyboard's arrows do the rest
-./edwin --go match         # which camera is on which arm? Each hand opens its fingers in turn, and the cameras get their seats
-./edwin play --config edwin_game/configs/three_tictactoe_scripted.yaml --conditions shared --games 1       # a game, on pretend arms
-./edwin play ... --real-arms --go      # the same on the real ones ("A whole game" below)
-./edwin pages              # each arm's own web page at its own address: they all have the same one by USB
-./edwin old <command>      # the same with Kinova's older API
-./edwin update             # our latest code, the two environments, then doctor
-./edwin test [old]         # the tests
+./edwin update edwin/real-grid                        # the code of that branch, then doctor. Without a name: the usual branch
+./edwin doctor                                        # what's plugged in, which one is which, is it well. Reads, never moves
+./edwin --seat 4 --camera --go grip close             # closed fingers first. The same for 2 and 3
+./edwin --seat 4 --camera --go home                   # from folded to where it waits, behind its base. The same for 2 and 3
+
+./edwin --seat 4 --camera --go --speed 3 touch        # the bare sheet, no grid yet: it goes over its four points, the arrow keys do the rest
+./edwin --seat 4 --camera --go hover B3               # is the place right? The fingertips 6 cm over B3
+./edwin --seat 4 --camera --go pose                   # to where its camera sees the board, slowly: look at the camera's cable
+./edwin --seat 4 pose --cable-ok                      # ... and it was fine: noted
+
+./edwin --seat 4 --camera --go --speed 3 cube --empty # the small test piece in its outline on the sheet: there and back without a cube
+./edwin --seat 4 --camera --go --speed 3 cube --times 5      # a cube in B3: five times there and back, a picture after each drop
+
+./edwin arm1                                          # the big grid on, arm 1 stood up by hand: http://localhost:8792 says what to turn
+./edwin play connect5 --team colours --go             # 20 cubes home: a game. The same line without --go: on pretend arms
+./edwin play meeting --team colours --games 2 --go    # four signs in the corners, nine lids in
+
+./edwin --seat 4 --camera --go retract                # folded: before its power goes off, it has no brakes
 ```
+Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `light`, `pages`, `read`, `stop` (from
+another terminal), `clear`, `holder`, `joint 6 5`, `joints x 20 90 x x x`, `mark`, `over` and `zone` (for the Xbox pad). `./edwin old <command>` is the same
+with Kinova's older API, `./edwin test [old]` runs the tests. `--help` after any of them.
+
 `franka2/root_setup.sh` is the one thing that needs root there: names and fixed addresses for the arms' USB plugs, so that
-four arms at the same address work and none becomes the PC's way to the internet; permissions for the SO-101s' boards.
+four arms at the same address work and none becomes the PC's way to the internet.
 `franka2/try_root.sh` and `try_rules.sh` try it without root and without touching the PC.
 
 ## Install elsewhere
@@ -46,81 +53,56 @@ work with firmware 2.3.x and 2.1.x: with another one the code reads the arm and 
   the end pose only, one joint at a time, and stopped if it goes too fast. `home`, `retract`, `joints` and `holder` do that first
   by themselves; by hand it's `joint 3 -22`.
 
-## Use
+## One arm
 ```
 python -m edwin_real read                         # without --seat or --ip: a stand-in arm
 python -m edwin_real --ip 192.168.1.10 read       # a PC with one arm (this is its address by USB)
-python -m edwin_real --seat 1 read                # Linux, several arms: the one of seat 1
-python -m edwin_real --seat 1 home                # checks, says what it would do, sends nothing
-python -m edwin_real --seat 1 --go home           # moves
+python -m edwin_real --seat 4 read                # Linux, several arms: the one of seat 4
+python -m edwin_real --seat 4 --camera home       # checks, says what it would do, sends nothing
+python -m edwin_real --seat 4 --camera --go home  # moves
 ```
-In the order they are used at an arm: `read`, `joint 6 5`, `home`, `grip open`, `grip close`, `touch`, `hover C2`,
-`move --height 150 --empty`, `move --empty`, `move`. With the Xbox pad instead of `touch`: `zone on`, `over`, `mark 1` to `mark 4`,
-`zone off`. Also `stop` (from another terminal), `clear`, `retract`, `home --table`, `joints x 20 90 x x x` (six angles, x stays),
-`holder`, `replay <file>`.
-`python -m edwin_real <command> --help` for each.
+**Several arms around one table:** before one moves, the others are read, and its path is refused if it comes within 2.5 cm of one of them once both have
+done their marks, 10 cm before that. An arm that doesn't answer is taken where it was last seen, and kept 10 cm away from: arm 1 is one of those. Where they
+stand: as their marks say, else where the board has them, else as `table.json` in the home folder says: `{"table": "grid", "arms": {"1": [x mm, y mm,
+facing deg], ...}}`, the sheet's middle at 0, 0. Marks more than 10 cm or 15 degrees from what it says are from before the arm was moved, and don't count
+any more. An arm that file leaves out, and that doesn't answer, was taken off the table. `--alone` leaves the check out.
 
-**Several arms around one table:** before one moves, the others are read, and its path is refused if it comes within
-2.5 cm of where one of them is once both have done their marks, 6 to 10 cm before that; an arm that doesn't answer is taken where
-it was last seen, and kept 10 cm away from. For that it must know where they stand: by
-their marks, or before those by `table.json` in the home folder, `{"arms": {"1": [x mm, y mm, facing deg], ...}}`, the
-sheet's middle at 0, 0 and its axes. Without either, an arm is tried at every place the sim has. **Whoever moves an arm changes that
-file:** marks more than 10 cm or 15 degrees from what it says are from before the arm was moved, and don't count any more. An arm that file leaves out, and that doesn't answer, was taken off
-the table: it doesn't count.
-**In this order, at a new table:** `table.json`; every arm `grip close`, then `home --table` (folded, an arm hangs over the sheet);
-the marks of each one, **before the cameras go on**: with a camera on the hand and 10 cm to keep, some marks can't be reached.
-`--alone` leaves the check out. The camera counts only as designed (`edwin_sim/gen3lite_camera.json`): one put on the other side
-of the hand isn't seen, and the wrist crushes it when it folds.
+The camera counts only as designed (`fourarms/arm/camera.json`): one put on the other side of the hand isn't seen, and the wrist crushes it when it folds.
 
 The arm's login is never in this repo: `EDWIN_ARM_LOGIN` (`user:password`), or `login.txt` in the home folder, or typed.
-The home folder (`EDWIN_REAL_HOME`, else `~/edwin-real`) also keeps the seats, each arm's place, the logs and the last move.
+The home folder (`EDWIN_REAL_HOME`, else `~/edwin-real`) also keeps the seats, each arm's place, arm 1's, the logs, the pictures and the games.
 
-## A whole game
-```
-python -m edwin_game.run --config edwin_game/configs/gen3_tictactoe_scripted.yaml --games 1 --backend real
-```
-plays it on four stand-in arms. `--real-arms --go` instead: on the four real ones, only with somebody next to them; without
-`--go` it refuses. `--arm-speed 4`: four times the slow speed they start with. One arm moves at a time. Before each move the three others are read: home, still, fingers closed, no
-fault, or nobody moves. No camera checks the board yet: where a cube is, is what the arm says it did. Cubes only, no discs.
+## Where an arm stands
+`python -m edwin_real.sheet <folder>` writes the paper that lies under the grid: nine letter pages to tape together, 1:1 (print at 100 %), and the four
+signs of Meeting point. A grey square under every pocket, the grid's outline, the test piece's, and eight points: each arm touches the four that are near
+it with its closed fingertips. Three give its base's place and turn, the last one checks them (4 mm).
+- **`touch`** goes over each point by itself; the arrow keys bring the fingertips onto it, `T` lets them down until they feel the paper, Enter says they're
+  there. From another PC: `ssh -t franka2 'cd edwin-coord && ./edwin --seat 4 --camera --go touch'`. The grid isn't on the sheet yet.
+- With the Xbox pad: `over`, then `mark` and a point's number.
+- `python -m edwin_real.place`: how good that is with 1 mm of noise on every reading. About 2 mm on the worst pocket; a pocket takes a cube 5 mm off.
 
-With `edwin_game/configs/play_tictactoe_seer.yaml --conditions own` instead, each agent decides from its own arm's picture:
-the arm goes to its look pose, stops, its camera takes a picture whose light came after the stop, it goes home. On stand-in
-arms the cameras are pretend ones, which draw the cubes as seen from where the arm's hand really is. On real arms, each one
-first does that board's look pose by itself with somebody watching the camera's cable: `--seat 1 --camera --go pose
-tictactoe`, then `pose tictactoe --cable-ok`. `--film` films the game; `--cameras` keeps the cameras on in a game played in words.
+## The first cube: `cube`
+On the small test piece, which has two pockets and goes where the sheet shows it, at B3 and C3. The cube goes from one to the other and back, let go 5 mm
+over the table, touched with closed fingers; after each drop the arm's own camera takes a picture from 25 cm. Nothing of it without the marks.
 
-### Three arms, four players
-```
-python -m edwin_game.run --config edwin_game/configs/three_tictactoe_seer.yaml --games 1 --backend real
-```
-Players 2 and 4 share the table's arm 2: it turns to its right for one's picture, to its left for the other's
-(`edwin_sim/three_arms.json`). The game needs these three arms and their cameras plus the wide one, no more. With no camera
-at the seat `table` it plays without the wide one, whose picture is only for people.
-- **Which real arm is which: `seats`,** in the config's `settings` or `--seats 4,2,3` (the default): the table's arm 1 is real arm 4, its
-  shared arm 2 real arm 2, its arm 3 real arm 3. The shared arm stands on the left of the table's arm 1. If it stands on its right, it's
-  `--seats 3,2,4`.
-- Messages, logs, cameras and places keep the real arms' own numbers; in the game's log `arm` is the player and `real_arm` the arm.
-- **The start checks the seats against the marks.** The sheet may lie turned by quarters. An arm more than 5 cm or 8 degrees from its place,
-  or seats that are the mirror image: refused, and it says which seats fit.
-- The shared arm's camera cable is watched at both its looks: `--seat 2 --camera --go pose tictactoe --turned right`, then
-  `--turned left`, each noted with `--cable-ok`.
+## Arm 1 only looks: `arm1`
+Somebody stands it up by hand, its power off, its fingers closed. The page shows its live picture, the green outline the grid must fill, and which joint to
+turn which way. Once it fits and holds still it's kept: where the camera is, from the printed grid itself, so how the arm stands. The others keep 10 cm away.
+- **Then it's watched:** before every move and look of another arm, in a game or by a command. If the board isn't where it was in its picture, by 2 or 3 mm,
+  nobody moves until it's placed again. `./edwin arm1 off` stops that.
+- It won't hold: the same camera on any stand on that side does the same job, `./edwin arm1 place --stand`. Put arm 1 back as it was left, then say so:
+  `./edwin arm1 left`.
+- Its zoom is read from the camera itself once, if Intel's `rs-enumerate-devices` is there. Without it the book's number is used: a few mm less sure.
 
-### The table as it was built: a square, and arm 1 only looks
-```
-python -m edwin_game.run --config edwin_game/configs/square_eye_tictactoe_seer.yaml --games 1 --backend real
-```
-Four arms at the corners of a square of 64 cm, the board at 45 degrees (`table: square`, `edwin_sim/three_arms_square.json`). Real arm 1 is broken: its
-power stays off, it is never moved by this code. With `table: square_eye` it stands up at its corner and **only looks**: player 4 decides from arm 1's
-camera, arm 4 moves its cube. The log, the film and `summary.md` say so; the players aren't told. With `table: square` arm 4 turns to look for both players
-instead, and arm 1 stays folded.
-- **Place arm 1 first, with the board and its lines on the table and nothing on its cells:** `./edwin arm1 tictactoe`, then http://localhost:8792: its live
-  picture, a green outline the board must fill, and which joint to turn which way. Once it fits and holds still it's kept: where the camera is, from the
-  board's printed lines, so the arm's six joints. The other arms keep 10 cm away from there. `--fingers open` if its fingers are.
-- **Then arm 1 is watched:** before every move and every look of another arm, in a game or by a command, its camera takes a picture. If the board isn't where
-  it was, by 2 or 3 mm, nobody moves until arm 1 is placed again. `./edwin arm1 off` stops that, for when the marks' sheet covers the board.
-- If it doesn't hold: fold it back as it was, `./edwin arm1 folded`, and play with `table: square`.
-- Another board, or arm 1 touched: `./edwin arm1 <board>` again. In `pose <board>`, arm 4 then has one look, without `--turned`.
-- Its camera gives 1920 x 1080 at 6 pictures a second, or the others' 1280 x 720 if it can't. What the player gets is cut around the board.
+## A game: `play`
+`./edwin play connect5` or `meeting`, with the choices of `python -m fourarms play --help` (who plays, how many games, what they see). Without `--go`:
+pretend arms and cameras, the same code.
+- **Before the first game** arms 2, 3 and 4 and arm 1's camera each look: the 20 cubes have to be home and the cells empty, or it says which pocket is wrong.
+- **A move:** arm 1's picture is checked, the way is worked out whole, checked by the guards, then played. The fingers say whether the cube is there. If it
+  slips and falls back into its pocket it's tried once more; anything else stops the game and says which cube is where.
+- **A player's picture** is its own arm's. If it shows a cube elsewhere than the game has it, the game stops (`--trust`: says so and goes on).
+- **After a game** every cube is put back, they look again, and the next game starts by itself, up to `--games`.
+- `--no-pictures`: nobody looks, arm 1's camera isn't needed, and somebody vouches that the 20 cubes are home.
 
 ## The cameras
 ```python
@@ -137,18 +119,6 @@ Remote().take("table")             # the same from another program, while `edwin
 - `edwin cameras --test 60`: they all film for an hour; it counts what's missing.
 - **At most one camera on a slow (480 Mb/s) link per hub:** two of them freeze each other. `doctor` says which part to change.
 - It answers this PC only. From another one: `ssh -L 8791:127.0.0.1:8791 <the cameras' PC>`.
-
-From code:
-```python
-from edwin_real import guards
-from edwin_real.driver import Arm
-from edwin_real.move import Block, RealTable
-from edwin_real.place import Place
-
-with Arm(ip, login=(user, word), guards=guards.make(), go=True) as arm:
-    table = RealTable({1: arm}, {1: Place.load("place.json")}, {"red1": Block("C2")})
-    table.do_move(1, "red1", "C4")
-```
 
 ## What it holds to
 - No `--go`, no command: nothing that moves the arm, its gripper or its settings.
@@ -167,22 +137,13 @@ with Arm(ip, login=(user, word), guards=guards.make(), go=True) as arm:
 Kinova's protection zones only work when the arm is driven in straight lines (the Xbox pad, the web page), not in the
 joint paths used here. `zone on` is for the pad; for our own paths `guards.py` checks the table.
 
-## Where the arm is
-`python -m edwin_real.sheet <folder>` writes the marks sheet (Letter and A4), to print at 100 %. It lies once, in the middle, for
-all the arms. The closed fingertips touch its four marks; three give the base's place and turn, the fourth checks them (4 mm).
-- **`touch`** goes over each mark by itself; the arrow keys bring the fingertips onto it, `T` lets them down until they feel the
-  paper, Enter says they're there. From another PC: `ssh -t franka2 'cd edwin-coord && ./edwin --seat 1 --go touch'`. Tried on
-  pretend arms only.
-- With the Xbox pad: `over`, then `mark 1` to `mark 4`.
-
-`python -m edwin_real.place` says how good that is with 1 mm of noise on every reading.
-
 ## Files
-`driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it · `way.py` a pose between · `paths.py`
-joint-path files and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `pages.py` the arms' web pages · `place.py`, `sheet.py`, `touch.py` the marks · `move.py` the move · `standin.py` the stand-in ·
-`draw.py` a move in pictures · `game.py` a game on four arms, or three · `tables.py` which real arm is which on a table of three · `usb.py` one plug per arm · `seats.py` who sits where ·
-`doctor.py`, `boards.py`, `camfind.py` what's plugged in · `cameras.py`, `webcam.py`, `pretendcam.py` the cameras · `look.py` an
-arm looks · `eye.py`, `boardfind.py` arm 1 that only looks: where it stands, from the printed board · `camlook.py`, `camtest.py` one picture, the hour's test · `whose.py` which camera is on which arm · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, about 8 minutes, no arm).
+`table.py` the table behind the games' calls · `move.py` one move, leg by leg · `cube.py` the first cube · `look.py` an arm looks · `eye.py` arm 1's camera · `boardfind.py`,
+`fingers.py` the grid in a picture, and what the hand covers of it · `driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it ·
+`way.py` a pose between · `paths.py` joint paths and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `sheet.py`, `grid.json` the paper under the
+grid · `place.py`, `touch.py` where an arm stands · `cameras.py`, `webcam.py`, `camfind.py`, `camlook.py`, `camtest.py` the cameras · `whose.py` which camera is on which
+arm · `doctor.py`, `usb.py`, `seats.py`, `pages.py` what's plugged in, who sits where · `standin.py`, `pretend.py`, `pretendcam.py` pretend arms, cubes and
+pictures · `franka2/` that PC's set-up · `tests/` (`python -m pytest edwin_real/tests`, no arm; `EDWIN_LONG=1` adds whole games).
 
 ## Not known until a real arm says
 Known since 30 Dec 2026, from three arms: a normal stop at 10 deg/s takes 0.15 s and half a degree; they stay within 0.8 deg of
@@ -191,6 +152,8 @@ their path and end within 0.23 deg; four by USB get along on one PC, and so does
   emergency stop.
 - That it holds its pose after an emergency stop from here or from the pad's RB, and that it stops by itself when the
   cable comes out.
-- What the camera's cable does at the look poses: they bend joint 5 to 117-135 degrees.
+- What the camera's cable does at the look poses.
+- Whether arm 1 stays as it's put, its power off, for a whole game.
+- Whether the real pictures of the grid read as well as the drawn ones.
 - The gripper: its widths come from the meshes, and Kinova gives no force.
 - Where its fingertips really are: the model's arm is perfect, a real one isn't.

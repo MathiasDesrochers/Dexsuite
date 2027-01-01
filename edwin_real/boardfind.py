@@ -33,11 +33,13 @@ ALONG = (-0.011, -0.0055, 0.0, 0.0055, 0.011)             # m from the middle of
 ONE_EDGE = 0.0006                 # m: two edges nearer to each other than that are seen as one
 EDGE = 0.10                       # from grey to white, in shares of the white: less is no edge
 COLOUR = 0.30                     # a colour stronger than that is a cube, not plastic or paper
+AGAIN = 8                         # so many more places it's begun from when the first two don't fit
 MET = 0.60                        # the share of the points that can be seen, and have no cube, that must be met
 LEAST = 90, 8                     # so many points, in so many pockets, must be met to say anything
 PLAIN = 0.12                      # more than this share of them on plain white or plain grey: the grid isn't where it's said to be
 PARTS = 0.0004, 0.05              # m, deg: how far off each quarter of the printed grid lies, put together by hand (one sigma, each way)
 BEST = 0.035, 1.5                 # m, deg: it says it can't rather than give a place that may be more wrong than that
+LOOSE = 0.080, 4.0                # the same where something else says how high the camera is: straight down, a picture can't tell height from zoom
 PIXEL = 0.35                      # px: an edge is never trusted better than that (lens, plastic that isn't quite flat)
 MM = 1e-3
 
@@ -235,13 +237,15 @@ def _at(a, x, y):
     return (a[i, j] * (1 - u) + a[i + 1, j] * u) * (1 - v) + (a[i, j + 1] * (1 - u) + a[i + 1, j + 1] * u) * v
 
 
-def _across(g, strong, uv, n, reach: float, one: float, near=None):
+def _across(g, strong, uv, n, reach: float, one: float, near=None, pair=None):
     """Along ``n`` (out of the grey), around ``uv`` (px): how far the edge from grey to white lies, how strong it is, whether there's colour on
     one side of it, and whether all of it is plain white or plain grey. ``one``: the size of a pixel of 1080 rows. Out of the picture: nan.
-    ``near``: (px, each) the edge is no farther than that: one that doesn't peak in there is none."""
+    ``near``: (px, each) the edge is no farther than that: one that doesn't peak in there is none. ``pair``: (px, each) a second edge lies that
+    much farther out: the two are looked for together, so that one isn't taken for the other."""
     step = 0.5
+    more = 0.0 if pair is None else float(np.ceil(pair.max(initial=0.0)))
     side = max(3, int(round((4.0 if near is None else 1.5) * one / step)))       # samples on each side of an edge that are compared
-    s = np.arange(-reach - side * step - 1, reach + side * step + 1 + 1e-6, step)
+    s = np.arange(-reach - side * step - 1, reach + more + side * step + 1 + 1e-6, step)
     x, y = uv[:, None, 0] + s * n[:, None, 0] - 0.5, uv[:, None, 1] + s * n[:, None, 1] - 0.5
     h, w = g.shape
     ok = ((x >= 1) & (x < w - 2) & (y >= 1) & (y < h - 2)).all(1)
@@ -250,7 +254,11 @@ def _across(g, strong, uv, n, reach: float, one: float, near=None):
     k = np.arange(side, len(s) - side)
     mean = lambda lo, hi: (c[:, hi] - c[:, lo]) / (hi - lo)[None]                                          # noqa: E731
     within, out = mean(k - side, k), mean(k + 1, k + 1 + side)
-    e = np.where(np.abs(s[k])[None] <= (reach if near is None else np.minimum(near, reach)[:, None]), (out - within) / (out + 8.0), -1)
+    e = (out - within) / (out + 8.0)
+    if more:
+        j = np.minimum(np.arange(len(k))[None] + np.round(pair / step).astype(int)[:, None], len(k) - 1)
+        e, out = (e + np.take_along_axis(e, j, 1)) / 2, np.take_along_axis(out, j, 1)
+    e = np.where(np.abs(s[k])[None] <= (reach if near is None else np.minimum(near, reach)[:, None]), e, -1)
     row, m = np.arange(len(p)), e.argmax(1)
     m1 = np.clip(m, 1, e.shape[1] - 2)
     y0, y1, y2 = e[row, m1 - 1], e[row, m1], e[row, m1 + 1]
@@ -278,18 +286,20 @@ def _fit(g, strong, T, f, size, grid, reaches=(14, 9, 6, 4, 3, 3, 3), lens=(0.0,
         pts, out, pocket, gap, first = grid.points(T[:3, 3])
         fine = reach <= 4                                                # near enough to tell a far wall's two edges apart
         two = gap < 1.0
-        if not fine:                                                     # seen as one, in the middle of the two
-            pts, out, pocket, gap, first, two = (v[first] for v in (pts + out * np.where(two, gap / 2, 0)[:, None], out, pocket, gap, first, two))
-        trust = np.where(two & first, 0.05 if fine else 0.5, 1.0)        # a far wall's foot: in its own shade
+        if not fine:                                                     # looked for together
+            pts, out, pocket, gap, first, two = (v[first] for v in (pts, out, pocket, gap, first, two))
+        trust = np.where(two & first, 0.05, 1.0) if fine else np.ones(len(pts))         # a far wall's foot: in its own shade
         uv, z = project(T, f, pts, size, lens)
         n = project(T, f, pts + 0.002 * out, size, lens)[0] - uv
         long = np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
         n /= long
+        wide = gap * long[:, 0] / 0.002                                  # px to the next edge
         inside = (z > 0.05) & (uv[:, 0] > 4) & (uv[:, 0] < size[0] - 4) & (uv[:, 1] > 4) & (uv[:, 1] < size[1] - 4)
         if inside.sum() < 40:
             return None
         d, e, hue, plain, white, level = (np.full(len(pts), v) for v in (np.nan, -1.0, True, False, 0.0, 0.0))
-        d[inside], e[inside], hue[inside], plain[inside], white[inside], level[inside] = _across(g, strong, uv[inside], n[inside], reach, one, 0.5 * (gap * long[:, 0] / 0.002)[inside] if fine else None)
+        d[inside], e[inside], hue[inside], plain[inside], white[inside], level[inside] = _across(
+            g, strong, uv[inside], n[inside], reach, one, **{"near": 0.5 * wide[inside]} if fine else {"pair": np.where(two, wide, 0.0)[inside]})
         ok = inside & (e > np.where(first, EDGE, EDGE / 3)) & ~hue & np.isfinite(d)
         if ok.sum() < 40:
             return None
@@ -333,7 +343,7 @@ def _judge(T, f, lens, seen, grid, size, hidden, glass: Glass = BOOK, most: tupl
         see &= met | ~hidden(seen["uv"], size)
     r = seen["r"][met]
     off = float(np.sqrt(np.mean(r ** 2))) if len(r) else math.inf
-    share, pockets = float((met & see).sum() / max(1, see.sum())), np.unique(seen["pocket"][met])
+    share, pockets = _share(seen, size, hidden), np.unique(seen["pocket"][met])
     if (met & see).sum() < LEAST[0] or len(pockets) < LEAST[1]:
         raise NotFound(f"too few of the grid's empty pockets can be seen ({len(pockets)})")
     if wrong[see].sum() > PLAIN * see.sum():
@@ -371,19 +381,38 @@ def find(rgb, grid: Grid, near, spread: tuple = (math.radians(7), 0.06), places=
     k = max(1, round(size[1] / 360))                                  # the same steps in a big picture and a small one
     maps = [(_box(_white_or_grey(g, strong, small * k), soft) if soft else _white_or_grey(g, strong, small * k), small * k) for small, soft in ((4, 2), (2, 1), (1, 0))]
     rng, f, lens = np.random.default_rng(seed), focal(glass.fov, size[1]), np.asarray(glass.lens) * size[1] / 1080
-    T, _ = _cloud(maps, np.asarray(near, float), f, size, grid, spread, rng, None if places is None else np.asarray(places, float))
-    best, step = None, B.PITCH * MM
-    for x, y in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-        S = T.copy()
-        S[:2, 3] += x * step, y * step
+    near = np.asarray(near, float)
+    T, _ = _cloud(maps, near, f, size, grid, spread, rng, None if places is None else np.asarray(places, float))
+    best = None
+
+    def tried(S):
         got = _fit(g, strong, S, f, size, grid, lens=lens, glass=glass)
-        if got is not None:
-            v = _worth(got[3], size, hidden)
-            if best is None or v > best[0]:
-                best = v, got
+        if got is None:
+            return None
+        got = _settled(g, strong, got, size, grid, hidden, glass)
+        return _worth(got[3], size, hidden), got
+
+    # The edges can also be caught half a pocket off, leaning to fit: from there no step leads on. So it's begun in more than one place, until one fits
+    for S in (T, near, *turned(T[None], rng.normal(size=(AGAIN, 6)) * np.r_[[0.02] * 3, [0.012] * 3])):
+        best = max((v for v in (best, tried(S)) if v is not None), key=lambda v: v[0], default=None)
+        if best is not None and _share(best[1][3], size, hidden) >= MET and best[0] > 0:
+            break
     if best is None:
         raise NotFound("the grid isn't in the picture, or its pockets can't be told from the rest")
-    return _judge(*_settled(g, strong, best[1], size, grid, hidden, glass), grid, size, hidden, glass, most)
+    step, T = B.PITCH * MM, best[1][0]
+    for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        S = T.copy()
+        S[:2, 3] += x * step, y * step
+        best = max((v for v in (best, tried(S)) if v is not None), key=lambda v: v[0])
+    return _judge(*best[1], grid, size, hidden, glass, most)
+
+
+def _share(seen, size, hidden) -> float:
+    """The share of the points that can be seen, and have no cube, that are met."""
+    see = seen["inside"] & ~seen["cube"] & seen["first"]
+    if hidden is not None:
+        see &= seen["met"] | ~hidden(seen["uv"], size)
+    return float((seen["met"] & see).sum() / max(1, see.sum()))
 
 
 def _worth(seen, size, hidden) -> float:
@@ -407,14 +436,14 @@ def _settled(g, strong, got, size, grid, hidden, glass):
     return got
 
 
-def follow(rgb, grid: Grid, last: Found, reach: int = 40, hidden=None, glass: Glass = BOOK) -> Found:
+def follow(rgb, grid: Grid, last: Found, reach: int = 40, hidden=None, glass: Glass = BOOK, most: tuple = BEST) -> Found:
     """The same, a moment later, from where it was. ``reach``: how far an edge is looked for, px at 1080 rows. Raises ``NotFound``."""
     g, strong, size = _gray(rgb), _strong(rgb), (rgb.shape[1], rgb.shape[0])
     k = size[1] / 1080
     got = _fit(g, strong, last.T, focal(last.fov, size[1]), size, grid, [max(3, reach * k), max(3, reach * k / 2), 9, 5, 3, 3], np.asarray(last.lens) * size[1] / last.size[1], glass=glass)
     if got is None:
         raise NotFound("the grid isn't where it was, or something stands in front of it")
-    return _judge(*got, grid, size, hidden, glass)
+    return _judge(*got, grid, size, hidden, glass, most)
 
 
 def shifted(rgb, grid: Grid, first: Found, hidden=None) -> float:

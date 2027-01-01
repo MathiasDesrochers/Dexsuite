@@ -1,153 +1,119 @@
-"""do_move on the stand-in, planned by the sim's planner for a base that stands where the marks said."""
-
-import json
+"""A cube from pocket to pocket on the stand-in, by ``fourarms/plan.py``'s ways, checked by the guards: what's sent, what's said, what's refused."""
 
 import numpy as np
 import pytest
 
 from edwin_real import model as M
-from edwin_real import move
+from edwin_real import move, others, pretend
 from edwin_real.guards import Refused
-from edwin_real.move import Block, RealTable
-from edwin_real.paths import legs
 from edwin_real.place import Place, nominal
+from fourarms import board as B
 
 DEG = M.DEG
-HERE = Place(1, np.array([0.006, -0.305, 0.003]), 92.0 * DEG, 0.001, 0.0, "a test", {1: np.zeros(3)})
+ARM = 4
+TRUE = Place(ARM, nominal(ARM).pos + [0.006, -0.005, 0.003], nominal(ARM).yaw + 1.5 * DEG)
+HERE = Place(ARM, TRUE.pos + [0.0005, 0.0004, -0.0004], TRUE.yaw, 0.001, 0.0, "a test", {1: np.zeros(3)})
 
 
 @pytest.fixture(scope="module")
-def pl():
-    return move.planner(HERE)
+def pair():
+    return others.Pair(True)
 
 
 @pytest.fixture
-def table(arm_on, pl):
+def table(arm_on, pair, make_guards):
+    """``with table() as (standin, link, planner, cubes)``: arm 4 with its marks done, the others where they wait, arm 1 as he left it."""
     from contextlib import contextmanager
 
+    from fourarms import plan
+
     @contextmanager
-    def f(place=HERE, block=0.040, **kw):
-        kw.setdefault("q", M.HOME)
+    def f(place=HERE, at=None, **kw):
         kw.setdefault("rate", 20)
-        with arm_on(block=block, **kw) as (s, link):
-            t = RealTable({1: link}, {1: place}, {"red1": Block("C2")}, say=lambda *_: None)
-            t._planners[1] = pl
-            yield s, t
+        g = make_guards()
+        arms = {k: others.Seen(move.table_home(k), 1.0, ("marks", nominal(k).pos, nominal(k).yaw), others.KEEP_MARKS) for k in (2, 3)}
+        arms[1] = others.Seen(plan.pose("left", 1), 1.0, ("told", nominal(1).pos, nominal(1).yaw), others.KEEP_TOLD, True, "31 Dec")
+        g.others = others.Others(arms, (place.pos, place.yaw), pair)
+        cubes = pretend.Cubes(dict(B.HOME if at is None else at), {ARM: TRUE})
+        with arm_on(q=move.table_home(ARM), guards=g, **kw) as (s, link):
+            s.grip = s._grip_to = 1.0
+            cubes.join(ARM, s)
+            yield s, link, move.planner(link, place), cubes
 
     return f
 
 
-def test_the_first_pick_and_place_touches_nothing_but_the_block(pl):
-    """The sheet's check 4, in the sim's model, on the points that are really sent."""
-    b = {"red1": Block("C2")}
-    d = move.plan_move(pl, "red1", b, "C4", M.HOME)
-    c = move.contacts(pl, d, b)
-    assert c["looked"] > 300 and c["hits"] == []
-    assert np.allclose(c["block_off_mm"], [0, 0, 1.5], atol=0.6)
-    assert max(c["joint_deg_s"]) <= 10.1 and c["hand_mm_s"] <= 50.5
-    assert (np.array(c["accel_deg_s2"]) * DEG <= M.ACCEL).all()
+def sent(s):
+    return s.calls.count("ExecuteWaypointTrajectory"), s.calls.count("SendGripperCommand")
 
 
-def test_that_check_can_fail(pl):
-    """The same path with the block 15 mm away from its spot: the fingers come down on it."""
-    b = {"red1": Block("C2")}
-    d = move.plan_move(pl, "red1", b, "C4", M.HOME)
-    real = move.solid
-    try:
-        move.solid = lambda x, h=0.0: _moved(real(x, h), [0.015, 0.015, 0])
-        assert any("red1" in w for _, _, hit in move.contacts(pl, d, b)["hits"] for w in hit)
-    finally:
-        move.solid = real
-
-
-def _moved(s, by):
-    s.pos = s.pos + np.asarray(by, float)
-    return s
-
-
-def test_do_move(table):
-    with table() as (s, t):
-        r = t.do_move(1, "red1", "C4")
-        assert r["ok"] and r["moved"], r
-        assert t.blocks["red1"].at == "C4" and np.allclose(s.q * DEG, M.HOME, atol=0.5 * DEG)
-        assert s.calls.count("ExecuteWaypointTrajectory") == 3 and s.calls.count("SendGripperCommand") == 3
-        assert t.links[1].guards.margin == 0.050, "the guards' margin didn't come back up"
-        r = t.do_move(1, "red1", "C2")                                # and back
-        assert r["ok"] and t.blocks["red1"].at == "C2"
-
-
-def test_high_and_without_a_block(table):
-    with table(block=None, place=nominal(1)) as (s, t):               # high over the table: no marks needed
-        t._planners.clear()
-        r = t.do_move(1, "red1", "C4", height=0.15, with_block=False)
-        assert r["ok"] and r["lowest_mm"] > 100 and t.blocks["red1"].at == "C2"
-
-
-def test_near_the_table_only_once_it_is_measured(table):
-    with table(place=nominal(1)) as (s, t):
-        t._planners.clear()
-        r = t.do_move(1, "red1", "C4")
-        assert not r["ok"] and "touch the marks first" in r["reason"] and not r["moved"]
-        assert "ExecuteWaypointTrajectory" not in s.calls and "SendGripperCommand" not in s.calls
+def test_there_and_back(table):
+    with table() as (s, link, pl, cubes):
+        way = pl.way("blue1", "B3", dict(B.HOME))
+        r = move.play(link, way, HERE, 3.0, True, pl, say=lambda *_: None)
+        assert r["ok"] and r["moved"] and r["at"] == "B3" and cubes.where()["blue1"] == "B3", r
+        assert np.allclose(s.q * DEG, move.table_home(ARM), atol=0.5 * DEG) and s.grip > 0.95
+        assert link.guards.margin == 0.050 and r["lowest_mm"] > 5, "the guards' margin didn't come back up"
+        at = {**B.HOME, "blue1": "B3"}
+        r = move.play(link, pl.way("blue1", "4-1", at, link.read().q), HERE, 3.0, True, pl, say=lambda *_: None)
+        assert r["ok"] and cubes.where() == B.HOME
 
 
 def test_without_go_it_only_checks(table):
-    with table(go=False) as (s, t):
-        r = t.do_move(1, "red1", "C4")
-        assert r["ok"] and not r["moved"] and "NOT sent" in r["reason"]
-        assert "ExecuteWaypointTrajectory" not in s.calls
+    with table(go=False) as (s, link, pl, cubes):
+        r = move.play(link, pl.way("blue1", "B3", dict(B.HOME)), HERE, 3.0, True, pl, say=lambda *_: None)
+        assert r["ok"] and not r["moved"] and "NOT sent" in r["reason"] and sent(s) == (0, 0)
+
+
+def test_near_the_table_only_once_it_is_measured(table):
+    with table(place=nominal(ARM)) as (s, link, pl, cubes):
+        with pytest.raises(Refused, match="touch the marks first"):
+            move.play(link, pl.way("blue1", "B3", dict(B.HOME)), nominal(ARM), 3.0, True, pl)
+        assert sent(s) == (0, 0)
+
+
+def test_a_base_lower_than_its_marks_say_is_refused(table):
+    """The ways are checked again by the guards, whose table is the marks': 12 mm lower, they say no before the first part is sent."""
+    low = Place(ARM, HERE.pos - [0, 0, 0.012], HERE.yaw, 0.001, 0.0, "", HERE.marks)
+    with table() as (s, link, pl, cubes):
+        with pytest.raises(Refused, match="the table"):
+            move.play(link, pl.way("blue1", "B3", dict(B.HOME)), low, 3.0, True, pl)
+        assert sent(s) == (0, 0)
+
+
+def test_it_starts_where_the_arm_is(table):
+    with table() as (s, link, pl, cubes):
+        way = pl.way("blue1", "B3", dict(B.HOME))
+        s.q = s.q + [3, 0, 0, 0, 0, 0]
+        with pytest.raises(Refused, match="from where the arm is"):
+            move.play(link, way, HERE, 3.0, True, pl)
+        assert sent(s) == (0, 0)
 
 
 def test_nothing_in_the_fingers(table):
-    with table(block=None) as (s, t):
-        r = t.do_move(1, "red1", "C4")
-        assert not r["ok"] and "closed on nothing" in r["reason"] and t.blocks["red1"].at == "C2"
-        assert np.allclose(s.q * DEG, M.HOME, atol=0.6 * DEG) and s.grip < 0.5
+    with table(at={k: v for k, v in B.HOME.items() if k != "blue1"}) as (s, link, pl, cubes):
+        r = move.play(link, pl.way("blue1", "B3", dict(B.HOME)), HERE, 3.0, True, pl, say=lambda *_: None)
+        assert not r["ok"] and "closed on nothing" in r["reason"] and r["at"] == "4-1"
+        assert np.allclose(s.q * DEG, move.table_home(ARM), atol=0.6 * DEG) and s.grip > 0.9
 
 
-def test_something_else_in_the_fingers(table):
-    with table(block=0.055) as (s, t):
-        t.blocks["red1"] = Block("C2", 0.040)
-        r = t.do_move(1, "red1", "C4")
-        assert not r["ok"] and "the piece is 40 wide" in r["reason"]
+@pytest.mark.parametrize("after, at", [(0.4, "4-1"), (4.0, None)])
+def test_a_cube_that_slips(table, after, at):
+    """Just over its pocket it falls back in; on the way it lies somewhere, and it says near which pocket. The arm goes back either way."""
+    with table() as (s, link, pl, cubes):
+        cubes.slips = [after]
+        rest = {c: p for c, p in B.HOME.items() if c != "blue1"}
+        r = move.play(link, pl.way("blue1", "C3", dict(B.HOME)), HERE, 3.0, True, pl, rest, say=lambda *_: None)
+        assert not r["ok"] and "slipped" in r["reason"] and r["at"] == at and r["near"] in B.POCKETS
+        assert (cubes.where()["blue1"] == "4-1") == (at == "4-1")
+        assert np.allclose(s.q * DEG, move.table_home(ARM), atol=0.6 * DEG) and s.grip > 0.9
 
 
-def test_what_is_refused_before_moving(table):
-    with table() as (s, t):
-        t.blocks["red2"] = Block("C4")
-        for a, p, to, why in ((1, "red1", "C4", "taken by red2"), (1, "red1", "Z9", "no place Z9"), (2, "red1", "C3", "arm 2"),
-                              (1, "blue1", "C3", "no piece blue1"), (1, "red1", "E1", "")):
-            r = t.do_move(a, p, to)
-            if to != "E1":                                            # E1 may or may not be in reach
-                assert not r["ok"] and why in r["reason"] and not r["moved"], r
-        assert s.calls.count("ExecuteWaypointTrajectory") in (0, 3)
-
-
-def test_replaying_a_file_from_elsewhere(table, pl, tmp_path):
-    """The sim's file format: refused if the arm isn't at its start, or if any leg breaks a guard; else played."""
-    d = move.plan_move(pl, "red1", {"red1": Block("C2")}, "C4", M.HOME)
-    with table() as (s, t):
-        link = t.links[1]
-        s.q = (M.HOME + [3 * DEG, 0, 0, 0, 0, 0]) / DEG
-        with pytest.raises(Refused, match="starts 3.0 deg from where the arm is"):
-            move.replay(link, d, HERE)
-        s.q = M.HOME / DEG
-        low = Place(1, HERE.pos - [0, 0, 0.012], HERE.yaw, 0.001, 0.0, "", HERE.marks)      # the base 12 mm lower
-        with pytest.raises(Refused, match="the table"):
-            move.replay(link, d, low)
-        assert "ExecuteWaypointTrajectory" not in s.calls and "SendGripperCommand" not in s.calls
-        assert move.replay(link, json.loads(json.dumps(d)), HERE)["ok"]
-    assert len(legs(d).legs) == 3
-
-
-def test_the_drawing(pl):
-    from xml.etree import ElementTree
-
-    from edwin_real import draw
-
-    d = move.plan_move(pl, "red1", {"red1": Block("C2")}, "C4", M.HOME)
-    s = draw.svg(d, HERE)
-    ElementTree.fromstring(s)
-    assert s.count("from the side") == s.count("from above") == 6 and "5. Down on C4" in s
-    m = draw.moments(d)
-    assert [x["t"] for x in m] == sorted(x["t"] for x in m)
+def test_why_an_arm_does_not_wait(table):
+    with table() as (s, link, pl, cubes):
+        assert move.away(ARM, link) == ""
+        s.grip = s._grip_to = 0.2
+        assert "fingers open" in move.away(ARM, link)
+        s.grip = s._grip_to = 1.0
+        s.q = s.q + [0, 0, 5, 0, 0, 0]
+        assert "isn't where it waits" in move.away(ARM, link)

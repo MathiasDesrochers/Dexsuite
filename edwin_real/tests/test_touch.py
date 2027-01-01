@@ -1,4 +1,4 @@
-"""The four marks from the keyboard: somebody who looks at the fingertips and presses keys, on a pretend arm with a table."""
+"""An arm's four points of the sheet from the keyboard: somebody who looks at the fingertips and presses keys, on a pretend arm with a table."""
 
 import os
 import re
@@ -15,6 +15,9 @@ from edwin_real import model as M
 from edwin_real import place as P
 from edwin_real.driver import Arm
 from edwin_real.standin import StandIn
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lab import Somebody, weight  # noqa: E402
 
 DEG = M.DEG
 
@@ -37,61 +40,18 @@ def test_the_keyboard(monkeypatch):
     os.close(a)
 
 
-class Somebody:
-    """Looks at the fingertips and presses what brings them onto the mark, to half a mm. ``off``: {mark: mm beside it, once}."""
-
-    def __init__(self, t, s, true, off=()):
-        self.t, self.s, self.true, self.off, self.pressed = t, s, true, dict(off), []
-
-    def __iter__(self):
-        size = 5.0
-        while True:
-            t = self.t
-            if t.at is None:                                            # after a "no": that mark again
-                yield str(next(iter(self.again))), 1
-                continue
-            tip = self.true.to_table(M.hand_point(np.radians(self.s.q), touch.TIP))
-            off = 1000 * (P.on_table(t.mark) - tip)[:2] + self.off.get(t.mark, 0.0)
-            i = int(np.abs(off).argmax())
-            if (abs(off[i]) > 3.5) != (size == 5.0):
-                size = 6.0 - size
-                key = "step", 1
-            elif abs(off[i]) > size / 2 + 0.05:
-                key = (("right", "left"), ("away", "near"))[i][int(off[i] < 0)], max(1, round(abs(off[i]) / size))
-            elif not t.on:
-                key = "touch", 1
-            else:
-                self.again = [t.mark]
-                self.off.pop(t.mark, None)
-                key = "here", 1
-            self.pressed.append(key)
-            yield key
-
-
-def weight(s, seed=0):
-    """As the real arms on 30 Dec: they come to rest with the fingertips 0.7 mm under where they were asked to be, give or take 0.3."""
-    rng = np.random.default_rng(seed)
-
-    def f():
-        q = np.radians(s.q)
-        lower = (M.hand_point(q + [0, 1e-4, 0, 0, 0, 0], touch.TIP)[2] - M.hand_point(q, touch.TIP)[2]) / 1e-4         # m a rad of joint 2
-        return np.degrees([0, -0.001 * np.clip(rng.normal(0.7, 0.3), 0.1, 1.4) / lower, 0, 0, 0, 0])
-
-    return f
-
-
 def tilted(s, true, slope, q):
     was, will = (true.to_table(M.hand_point(np.radians(x), touch.TIP)) for x in (s.q, q))
-    return s.q if will[2] < min(was[2], -slope * (will[0] + 0.11)) else q
+    return s.q if will[2] < min(was[2], -slope * (will @ [*true.R[:2, 0], 0.0] + 0.18)) else q
 
 
-def session(seat, tmp_path, off=(), up=0.035, slope=0.0, sag=weight):
+def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight):
     n = P.nominal(seat)
     true = P.Place(seat, n.pos + [0.018, -0.012, up], n.yaw + 3 * DEG)            # its base isn't quite where somebody said
-    with StandIn(q=move.table_home(), rate=10) as s:
+    with StandIn(q=move.table_home(seat), rate=10) as s:
         s.grip, s._grip_to, s.table = 1.0, 1.0, -true.pos[2]
         s.sag = sag(s)
-        if slope:                                                                 # the table goes down along the sheet, mm a m
+        if slope:                                                                 # the table goes down away from the arm, m a m
             s._held_up = lambda q, f=s._held_up: tilted(s, true, slope, q)
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
             t, said = touch.Touch(arm, n, speed=4.0), []
@@ -101,7 +61,7 @@ def session(seat, tmp_path, off=(), up=0.035, slope=0.0, sag=weight):
     return p, true, who, said
 
 
-@pytest.mark.parametrize("seat", (1, 2))
+@pytest.mark.parametrize("seat", (2, 3, 4))
 def test_four_marks(seat, tmp_path):
     p, true, who, said = session(seat, tmp_path)
     assert np.linalg.norm(p.pos - true.pos) < 0.0015 and abs(p.yaw - true.yaw) < 0.4 * DEG and p.check < 0.002
@@ -111,17 +71,17 @@ def test_four_marks(seat, tmp_path):
 
 
 def test_a_table_that_slopes(tmp_path):
-    """Its far marks 4 mm lower than its first one (about 1 degree): it still gets down to them."""
-    p, true, who, said = session(1, tmp_path, slope=0.018)
+    """Its far points 5 mm lower than its near ones (about 1 degree): it still gets down to them."""
+    p, true, who, said = session(4, tmp_path, slope=0.018)
     assert not any("NO" in x for x in said) and 0.6 * DEG < p.lean < 1.5 * DEG
     assert np.linalg.norm((p.pos - true.pos)[:2]) < 0.002
 
 
-@pytest.mark.parametrize("seat", (1, 2))
+@pytest.mark.parametrize("seat", (3, 4))
 def test_the_paper_holds_a_whole_step_back(seat, tmp_path):
     """The fingertips end a step right on the paper and don't feel it yet: the next one can't move them at all. It isn't an arm that
     doesn't start (seen once in fifteen, in the pretend lab, 30 Dec)."""
-    p, true, who, said = session(seat, tmp_path, up=0.0360001, sag=lambda s: lambda: np.zeros(6))
+    p, true, who, said = session(seat, tmp_path, up=0.0040001, sag=lambda s: lambda: np.zeros(6))
     assert [x for x in said if x.startswith("NO")] == [] and np.linalg.norm(p.pos - true.pos) < 0.0015
 
 
@@ -135,27 +95,28 @@ def split(keys):
 
 
 def test_a_mark_touched_beside(tmp_path):
-    p, true, who, said = session(1, tmp_path, off={4: 9.0})
-    assert any("mark 4 comes out" in x and "touch it again" in x for x in said)
+    last = P.points(4)[-1]
+    p, true, who, said = session(4, tmp_path, off={last: 9.0})
+    assert any(f"({last}) comes out" in x and "touch it again" in x for x in said)
     assert np.linalg.norm(p.pos - true.pos) < 0.0015
 
 
 def test_no_paper_there(tmp_path, monkeypatch):
     monkeypatch.setattr(touch, "DEEPEST", 0.010)
-    with StandIn(q=move.table_home(), rate=10) as s:
+    with StandIn(q=move.table_home(4), rate=10) as s:
         s.grip = s._grip_to = 1.0
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
-            t, said = touch.Touch(arm, P.nominal(1), speed=4.0), []
+            t, said = touch.Touch(arm, P.nominal(4), speed=4.0), []
             with pytest.raises(guards.Refused, match="go over a mark first"):
                 t.down()
             assert touch.drive(t, iter([("touch", 1), ("away", 9), ("quit", 1)]), str(tmp_path / "p.json"), said.append) is None
             assert any("no paper yet" in x for x in said) and not (tmp_path / "p.json").exists()
-            tip = P.nominal(1).to_table(M.hand_point(arm.read().q, touch.TIP))
-            assert np.allclose(tip, P.on_table(1) + [0, 0.020, 0.060 - 0.010 + touch.LIFT], atol=0.002)         # 4 presses at most
+            tip = P.nominal(4).to_table(M.hand_point(arm.read().q, touch.TIP))
+            assert np.allclose(tip, P.on_table(P.points(4)[0]) + [0, 0.020, 0.060 - 0.010 + touch.LIFT], atol=0.002)         # 4 presses at most
 
 
 # ---- the command itself, in a terminal ---------------------------------------------------------------------------------
-HERE = P.Place(1, P.nominal(1).pos + [0.021, 0.015, 0.031], P.nominal(1).yaw - 4 * DEG)          # where that arm really stands
+HERE = P.Place(4, P.nominal(4).pos + [0.021, 0.015, -0.004], P.nominal(4).yaw - 4 * DEG)          # where that arm really stands
 
 
 def the_arm(folder):
@@ -214,7 +175,7 @@ class Terminal:
         return np.load(os.path.join(self.folder, "q.npy"))
 
     def asked(self):
-        return re.findall(r"^mark (\d): (.*)\n", self.screen, re.M)
+        return re.findall(r"^(?:mark (\d), in the corner|the cross in pocket \w\d \((\d)\)): (.*)\n", self.screen, re.M)
 
     def until(self, f, wait=60.0):
         end = time.time() + wait
@@ -232,8 +193,8 @@ class Terminal:
         self.look()
 
     def look(self):
-        mark, says = self.asked()[-1]
-        self.mark, self.on = int(mark), says.startswith("on the paper")
+        a, b, says = self.asked()[-1]
+        self.mark, self.on = int(a or b), says.startswith("on the paper")
 
     def shows_keys(self):
         import termios
@@ -268,7 +229,7 @@ def test_the_command_in_a_terminal(terminal, tmp_path):
     print(f"the place is {off:.2f} mm and {turn:.2f} deg off, the fourth mark was {1000 * p.check:.1f} mm off")
     assert p.measured and off < 1.5 and turn < 0.4
     assert "Kept in" in t.screen and "back to where the table's arms wait" in t.screen and t.shows_keys()
-    assert np.allclose(np.load(tmp_path / "standin.npz")["q"], move.table_home(), atol=0.5 * DEG)
+    assert np.allclose(np.load(tmp_path / "standin.npz")["q"], move.table_home(4), atol=0.5 * DEG)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a Linux terminal")

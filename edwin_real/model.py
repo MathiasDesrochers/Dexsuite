@@ -3,7 +3,7 @@
 No robot, no simulator: numpy only, so the checks in ``guards.py`` don't lean on the planner they check.
 
 Sources: Kinova's Gen3 lite user guide UG-017 R03 (limits: tables 25 to 27; frames: figure 62 and table 49), and the
-arm's description in this repo (``dexsuite/models/manipulators/gen3_lite``), itself made from Kinova's.
+arm's description in this repo (``fourarms/arm``), itself made from Kinova's.
 Angles are radians here; Kinova's API speaks degrees (``driver.py`` converts). Base frame: Kinova's, origin at the
 middle of the base's underside, z up, x away from the connector panel.
 """
@@ -99,7 +99,7 @@ _SHAPE: dict = {}
 def outline(camera: bool = False) -> list[np.ndarray]:
     """Per moving link, the points that stick out the most, in the link's own frame (m): the lowest point of a link is
     always one of them, to about 1 mm. The hand's cover the fingers from open to closed. ``camera``: with the camera
-    and its collar on the hand (``edwin_sim/gen3lite_camera.json``)."""
+    and its collar on the hand (``fourarms/arm/camera.json``)."""
     if "links" not in _SHAPE:
         with open(os.path.join(HERE, "shape.json")) as f:
             d = json.load(f)
@@ -113,10 +113,10 @@ def outline(camera: bool = False) -> list[np.ndarray]:
 
 
 def camera_solids() -> list[dict]:
-    """The camera, its ring and the ring's arm on the hand, as the sim has them."""
-    from edwin_sim.gen3lite_camera import camera_on_gripper
+    """The camera, its ring and the ring's arm on the hand: the simple solids of ``fourarms/arm`` (m, kg)."""
+    from fourarms.arm import MOUNT
 
-    return camera_on_gripper()["solids"]
+    return [dict(name=n, shape=s, pos=p, R=R, size=z, mass=g / 1000) for n, s, p, R, z, g in MOUNT["solids"]]
 
 
 def camera_points() -> np.ndarray:

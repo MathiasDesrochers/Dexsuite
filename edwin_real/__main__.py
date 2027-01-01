@@ -239,7 +239,7 @@ def connected(a, say=print):
     with StandIn(q=q, rate=4) as s:
         s.grip = s._grip_to = grip
         if a.what in ("touch", "mark"):
-            s.table = -pl.nominal(a.arm).pos[2]                      # something to touch
+            s.table = -pl.nominal(a.arm).pos[2] if s.table is None else s.table          # something to touch
         if a.what == "cube" and not a.empty:
             from edwin_real import pretend
 
@@ -323,8 +323,8 @@ def look_around(a) -> int:
         return 0
     if a.pretend:
         print("(pretend robots: nothing real)")
-        with doctor.pretend() as (links, bs):
-            return doctor.show(doctor.look(links=links, found=bs))
+        with doctor.pretend() as links:
+            return doctor.show(doctor.look(links=links))
     return doctor.show(doctor.look(kept_login()))
 
 

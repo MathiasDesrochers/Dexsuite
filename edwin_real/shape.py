@@ -12,8 +12,7 @@ import os
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = os.path.abspath(os.path.join(HERE, "..", "dexsuite", "models", "manipulators", "gen3_lite", "assets",
-                                     "gen3_lite.xml"))
+MODEL = os.path.abspath(os.path.join(HERE, "..", "fourarms", "arm", "gen3_lite.xml"))
 BODY = {"shoulder": "shoulder_link", "upper arm": "arm_link", "forearm": "forearm_link",
         "lower wrist": "lower_wrist_link", "upper wrist": "upper_wrist_link", "hand": "gripper_base_link"}
 FINGERS = ("right_finger_prox_link", "right_finger_dist_link", "left_finger_prox_link", "left_finger_dist_link")

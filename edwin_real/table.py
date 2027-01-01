@@ -1,7 +1,7 @@
 """The printed grid with the real arms: one more table for the games of ``fourarms``, behind the same four calls as its text and its drawn ones.
 
-    ./edwin play connect5 --team scripted --games 2                 # pretend arms and cameras: nothing real
-    ./edwin play connect5 --team scripted --games 2 --go            # the real ones
+    ./edwin play connect5 --team colours --games 2                 # pretend arms and cameras: nothing real
+    ./edwin play connect5 --team colours --games 2 --go            # the real ones
 
 Arms 2, 3 and 4 move, one at a time; arm 1 stands still with its power off, arms 2 and 3 move its cubes, and its camera (``eye.py``) watches the board.
 
@@ -35,7 +35,6 @@ from fourarms.tables import Camera, Moved, Picture, Table, TableStopped
 
 HANDS = (2, 3, 4)
 NEAR_MARKS = 0.030, 3.0 * move.DEG          # m, rad: a hand's camera farther than that from where its marks have it: something is wrong with one of them
-LOOSE = 0.080, 4.0                          # m, deg: straight down, a picture can't tell height from zoom. The joints say the height
 GRID_MOVED = 4.0                            # mm: the grid has gone that far since an arm first looked at it: its pockets aren't where the arm goes
 RATE = float(os.environ.get("EDWIN_PRETEND_RATE", 10))       # how much faster than real time the pretend arms live
 
@@ -202,7 +201,13 @@ class RealTable(Table):
         else:
             p = eye.Placing()
             p.grid = self.grid
-            k = p.keep(p.see(take().rgb), write=False)
+            for _ in range(5):
+                says = p.see(take().rgb)
+                if says.fits:
+                    break
+            else:
+                raise SystemExit(f"not started: the pretend camera of arm 1 isn't placed: {'; '.join(says.words)}")
+            k = p.keep(says, write=False)
         self.watch = eye.Watch(k, take, self.grid)
         self.watch.look()
 
@@ -219,7 +224,7 @@ class RealTable(Table):
             raise Refused(f"arm {arm}'s picture began before the arm stood still")
         T, hide, glass = np.array(info["camera_at"]), fingers.hidden(look.OPEN), self.hand_glass.get(arm, boardfind.BOOK)
         try:
-            f = boardfind.find(shot.rgb, self.grid, T, (2.0 * move.DEG, 0.015), hidden=hide, glass=glass, most=LOOSE)
+            f = boardfind.find(shot.rgb, self.grid, T, (2.0 * move.DEG, 0.015), hidden=hide, glass=glass, most=boardfind.LOOSE)
         except boardfind.NotFound as e:
             raise Refused(f"arm {arm}'s camera doesn't see the grid where it should be: {e}") from None
         away = eye._apart(T, f.T)
@@ -371,6 +376,8 @@ class RealTable(Table):
 
     def close(self):
         self._st.close()
+        if not self.s.go and getattr(self, "cams", None) is not None:
+            self.cams.close()
 
 
 def play(a) -> int:

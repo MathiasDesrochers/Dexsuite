@@ -310,7 +310,7 @@ def _camera_kg():
     """What the camera and its collar weigh, added up from the camera file itself: the number changes with the collar."""
     def masses(v):
         return sum(x if k == "mass_g" else masses(x) for k, x in v.items()) if isinstance(v, dict) else 0
-    f = pathlib.Path(__file__).resolve().parents[2] / "edwin_sim" / "gen3lite_camera.json"
+    f = pathlib.Path(__file__).resolve().parents[2] / "fourarms" / "arm" / "camera.json"
     return masses(json.loads(f.read_text(encoding="utf-8"))) / 1000
 
 
