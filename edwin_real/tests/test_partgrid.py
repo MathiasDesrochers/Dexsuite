@@ -3,6 +3,7 @@
 import math
 import os
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,7 +14,7 @@ from test_turn import long, whole_turn  # noqa: E402
 from there import Typist, sent  # noqa: E402
 
 from edwin_real import boardfind as F  # noqa: E402
-from edwin_real import fingers, look, turn  # noqa: E402
+from edwin_real import fingers, look, reset, turn  # noqa: E402
 from edwin_real import partgrid as G  # noqa: E402
 from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
@@ -78,6 +79,16 @@ def orange_on_top(monkeypatch, parts: str, piece: str):
     monkeypatch.setattr(scene, "grid_shape", shape)
 
 
+def one_hard_lamp(drawn, rng):
+    """From now on one lamp, up to 40 degrees from straight above, gives a quarter to half of the light, and what stands in it throws a shadow with hard edges."""
+    m, h, light, deep = drawn.m, drawn.m.vis.headlight, 1.12, rng.uniform(.25, .55)
+    up, side = math.radians(rng.uniform(0, 40)), math.radians(rng.uniform(0, 360))
+    down = -np.array([math.sin(up) * math.cos(side), math.sin(up) * math.sin(side), math.cos(up)])
+    m.light_castshadow[0], m.light_dir[0], m.light_pos[0], m.light_diffuse[0] = 1, down, -2.5 * down, light * deep / math.cos(up)
+    h.ambient[:], h.diffuse[:], m.vis.quality.shadowsize = .7 * light * (1 - deep), .3 * light * (1 - deep), 2048
+    m.vis.map.shadowclip, m.vis.map.shadowscale = 1.0, 0.6
+
+
 def test_each_piece_has_its_pockets():
     of = {p: [k for k in B.POCKETS if G.piece_of(k) == p] for p in G.WHOLE}
     assert {p: len(v) for p, v in of.items()} == {"A": 11, "B": 11, "C": 11, "D": 11, "M": 1} and of["M"] == ["C3"]
@@ -108,6 +119,30 @@ def test_the_pieces_are_told_from_any_side(monkeypatch, parts, seat):
     assert grid.parts == parts and f.met > G.SURE
     assert np.abs(f.pixels(flat) - F.project(T, F.focal(42.0, 720), flat, (1280, 720))[0]).max() < 1.0                            # px: every corner of the board where it is
     assert F.inside(rgb, grid, f, hide) == {p: "" for p in B.POCKETS} | {p: B.colour(c) for c, p in at.items()}
+
+
+@draws
+@pytest.mark.parametrize("parts, seed", [("BCD", 69), ("AB", 2067)])
+def test_in_the_shadow_of_the_arms(monkeypatch, parts, seed):
+    """The walls of a pocket can be as grey as the paper there. By the number of edges alone, these two passed for fewer pieces seen from 2 cm further, and then a
+    straight cube for a crooked one."""
+    from edwin_real.pretendcam import Drawn, _slightly, rough, standing
+
+    lies(monkeypatch, parts)
+    rng, hide, drawn = np.random.default_rng(seed), fingers.hidden(look.OPEN), Drawn()
+    try:
+        one_hard_lamp(drawn, rng)
+        at = {f"orange{k}": str(p) for k, p in enumerate(rng.permutation(list(B.POCKETS))[:int(rng.integers(0, 11))], 1)}
+        rgb = drawn.photo(3, standing(), {c: (*(np.array(B.POCKETS[p]) + rng.uniform(-1.5, 1.5, 2)), B.CUBE / 2) for c, p in at.items()}, held=_slightly(rng))
+        T = drawn.camera(3)
+    finally:
+        drawn.close()
+    rgb = rough(rgb, rng)
+    grid, f = G.find(rgb, F.turned(T, np.r_[rng.normal(0, math.radians(1.5), 3), rng.normal(0, .010, 3)]), hidden=hide)
+    assert grid.parts.replace(G.MIDDLE, "") == parts and np.linalg.norm(f.T[:3, 3] - T[:3, 3]) < 0.008
+    seen = F.inside(rgb, grid, f, hide)
+    assert seen == {p: "" for p in B.POCKETS} | dict.fromkeys(at.values(), "orange")
+    assert reset.loose(SimpleNamespace(rgb=rgb, found=f, seen=seen, seat=3), (), grid.parts) == []
 
 
 @draws

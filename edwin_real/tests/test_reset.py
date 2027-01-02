@@ -237,7 +237,8 @@ def broken(tmp_path, monkeypatch, capsys, how: str, k: int, line: str = "turn 4 
             once = Breaks(lab, monkeypatch, 4, k, part, {"ctrl+c": ctrl_c, "the cable": lambda s: s.mute(), "./edwin stop": lambda s: lab.edwin("stop")}[how])
             code = lab.edwin(full)
             said = capsys.readouterr().out
-            assert once.done and code == (130 if how == "ctrl+c" else 1), (code, said)
+            over = code == 0 and how == "./edwin stop" and k == max(PARTS) and "It agrees: " in said        # said as its fingers opened at the end: the move was over
+            assert once.done and (over or code == (130 if how == "ctrl+c" else 1)), (code, said)
             assert ("./edwin reset --go" in said) or waits(lab, 4), said                                     # what to type next
         wait_still(arm)
         if how == "the cable":                                   # still out: nobody knows where it stands, and no arm moves
