@@ -518,13 +518,14 @@ class Cameras:
     def find_light(self, say=print) -> dict:
         """One setting for the four arms' cameras: the exposure whose pictures are neither dark nor burnt, then the white
         balance whose pictures lean neither to red nor to blue. The arms' cameras must see the table, lit as in the game."""
-        seats = [s for s, k in self.keepers.items() if s != "table" and k.state == "on"]
+        seats = [s for s, k in self.keepers.items() if s != "table" and (not isinstance(self._spec(s), str) if self.one else k.state == "on")]
         if not seats:
             raise CameraError("no arm's camera is on")
 
         def look(light):
             self.set_light(light, keep=False)
-            time.sleep(0.5)
+            if not self.one:                                     # else each one starts with it
+                time.sleep(0.5)
             return np.concatenate([self.take(s).rgb[::8, ::8].reshape(-1, 3) for s in seats]).astype(float)
 
         best = None
@@ -538,9 +539,10 @@ class Cameras:
             elif mean > BRIGHT:
                 break
         light, lean = {"exposure": best[1], "gain": best[2]}, None
-        for k in range(2800, 6501, 370):
+        for k in WARMTH:
             a = look({**light, "white_balance": k})
             x = abs(a[:, 0].mean() - a[:, 2].mean())
+            say(f"  white balance {k} K: {x:.0f} between red and blue")
             if lean is None or x < lean[0]:
                 lean = (x, k)
         light["white_balance"] = lean[1]
@@ -559,6 +561,7 @@ class Cameras:
 # exposure (0.1 ms) and gain, darker to brighter. Times that are whole beats of 60 Hz lamps, or the pictures flicker.
 LADDER = ((83, 16), (83, 64), (166, 32), (166, 64), (166, 96), (333, 64), (333, 96), (500, 96), (500, 128))
 BRIGHT = 118
+WARMTH = range(2800, 6501, 370)                      # white balance, K
 
 
 def _light_file() -> str:
@@ -661,7 +664,7 @@ class Remote:
         return None
 
     def find_light(self, say=print) -> dict:
-        return json.loads(self._get("/light", 60, post=True)[0])
+        return json.loads(self._get("/light", 300, post=True)[0])          # minutes, one camera at a time
 
     def start(self, wait: float = 0):
         self.state()

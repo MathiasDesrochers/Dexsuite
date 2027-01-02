@@ -35,7 +35,7 @@ cd ~/edwin-coord
 ./edwin --seat 4 --camera --go --speed 3 retract      # folded: before its power goes off, it has no brakes
 ```
 Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `light`, `pages`, `read`, `stop` (from
-another terminal), `clear`, `aside` (behind its base: room for your hands over the table; `home` brings it back), `holder`, `joint 6 5`,
+another terminal: every arm), `clear`, `aside` (behind its base: room for your hands over the table; `home` brings it back), `holder`, `joint 6 5`,
 `joints x 20 90 x x x`, `mark`, `over` and `zone` (for the Xbox pad). `./edwin old <command>` is the same with Kinova's older API, `./edwin test [old]`
 runs the tests. `--help` after any of them.
 
@@ -129,7 +129,8 @@ Remote().take("table")             # the same from another program, while `edwin
 - The same exposure, gain and white balance held on the four (`edwin light` finds them once, on the lit table).
 - `edwin cameras --one`: only one on at a time, about 1.1 s a picture, for when the cables can't carry them together.
 - `edwin cameras --test 60`: they all film for an hour; it counts what's missing.
-- **At most one camera on a slow (480 Mb/s) link per hub:** two of them freeze each other. `doctor` says which part to change.
+- **At most one camera on a slow (480 Mb/s) link per hub:** two of them freeze each other. `doctor` says which part to change. `light`
+  works all the same: only one is on at a time then, which takes about 3 minutes.
 - It answers this PC only. From another one: `ssh -L 8791:127.0.0.1:8791 <the cameras' PC>`.
 
 ## What it holds to
@@ -142,6 +143,8 @@ Remote().take("table")             # the same from another program, while `edwin
   it. During a `move`, and only once the four marks have said where the table is, the 50 mm become 5.
 - If the straight way to a pose doesn't pass, it goes by a pose between, found by trying (`way.py`).
 - While it moves, 20 times a second: a fault, off its path, too low: stopped.
+- `./edwin stop` in another terminal: every arm that answers is stopped, or the one of `--seat`, and the programs that were moving one end. Between two
+  moves it counts too: nothing more is sent. It says for each arm that it stands still, or that it doesn't answer.
 - Ctrl+C, an error, a crash: the arm is stopped and the session closed. The program killed or the cable out: the arm is
   told, when we connect, to stop by itself after 1 s without news.
 - It never clears a fault by itself, and it puts back every setting it changes.
@@ -151,7 +154,7 @@ joint paths used here. `zone on` is for the pad; for our own paths `guards.py` c
 
 ## Files
 `table.py` the table behind the games' calls · `move.py` where an arm waits, and one move, leg by leg · `cube.py` the first cube · `look.py` an arm looks · `eye.py` arm 1's camera · `boardfind.py`,
-`fingers.py` the grid in a picture, and what the hand covers of it · `driver.py` the arm · `guards.py` what a path must pass · `others.py` the arms beside it ·
+`fingers.py` the grid in a picture, and what the hand covers of it · `driver.py` the arm · `halt.py` a stop from another terminal · `guards.py` what a path must pass · `others.py` the arms beside it ·
 `way.py` a pose between · `paths.py` joint paths and their timing · `model.py`, `shape.py`, `body.py` the arm on paper · `sheet.py`, `grid.json` the paper under the
 grid · `place.py`, `touch.py` where an arm stands · `cameras.py`, `webcam.py`, `camfind.py`, `camlook.py`, `camtest.py` the cameras · `whose.py` which camera is on which
 arm · `doctor.py`, `usb.py`, `seats.py`, `pages.py` what's plugged in, who sits where · `standin.py`, `pretend.py`, `pretendcam.py` pretend arms, cubes and
