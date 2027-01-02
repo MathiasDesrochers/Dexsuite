@@ -148,8 +148,9 @@ def parser():
     c.add_argument("--height", type=float, default=120.0, help="mm between the fingertips and the table (default 120)")
     c = cmd("mark", "the closed fingertips are on this point of the sheet: read where that is. The first one starts again; the last one gives the place")
     c.add_argument("number", type=int, choices=tuple(sheet.POINTS))
-    cmd("touch", "this arm's four points without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives its place, and "
+    c = cmd("touch", "this arm's four points without the pad: it goes over each one, the keyboard's arrows bring its fingertips onto it. Gives its place, and "
                  "goes back to where it waits. On the bare sheet, before the grid lies on it, the other arms where they wait (home)")
+    c.add_argument("--corners", action="store_true", help="the grid and the cubes stay: only the two marks beside the grid. The cameras must have seen where they are")
     c = cmd("hover", "the closed fingertips over a point of the sheet or a pocket: is the place right?")
     c.add_argument("over", help="1 to 8, or a pocket: C3, 4-1")
     c.add_argument("--height", type=float, default=60.0, help="mm between the fingertips and the table (default 60)")
@@ -318,10 +319,15 @@ def do_touch(arm, a) -> int:
     """From where it waits to its four points, and back there. The two others may wait where they wait."""
     from edwin_real import touch
 
+    from fourarms.board import HOME
+
+    if a.corners and not set(pl.corners(a.arm)) <= set(pl.marks_seen()):
+        raise Refused("nobody has kept where the cameras see the corner marks: without --corners, on the bare sheet")
     arm._need_go("touching the marks")
     with touch.Keyboard() as keys:
         move.to_wait_shut(arm, a.arm, a.speed)
-        t = touch.Touch(arm, pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000), speed=a.speed)
+        t = touch.Touch(arm, pl.nominal(a.arm, None if a.base_height is None else a.base_height / 1000), speed=a.speed,
+                        cubes=dict(HOME) if a.corners else None)
         p = touch.drive(t, keys, a.place or pl.default_path())
         move.go_home(arm, a.arm, a.speed)
     return 0 if p else 1
