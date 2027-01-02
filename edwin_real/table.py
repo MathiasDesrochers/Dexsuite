@@ -61,6 +61,8 @@ class Setup:
     some: bool = False           # True: with the arms, the cameras and the cubes that are there, wherever they are. False: a game's table, all of it
     moves: bool = True           # False: no arm can move, its link lets nothing through that moves it
     at: dict | None = None       # pretend: {cube: pocket, or where its middle is (mm)}, where the cubes truly lie. None: all home
+    touch: bool = False          # True: after the drop the closed fingers tap the cube, in case it stands crooked (1 Jan: nobody wants the poke)
+    feel: bool = True            # False: the fingers aren't asked if they hold the cube
     ask: object = None           # f(question) -> what somebody at the arms typed. None: nobody is there to ask
 
 
@@ -263,7 +265,7 @@ class RealTable(Table):
             x.grip = x._grip_to = 0.0
             self.cubes.join(a, x)
         self.arm1_q = eye.plan() + rng.uniform(-1, 1, 6) * move.DEG
-        self.links = {}
+        self.links, self._cable = {}, {a: "free" for a in HANDS}
         for a, x in self.standins.items():
             self.links[a] = self._st.enter_context(Arm(x.ip, ("a", "b"), guards.Guards(camera=True, body=body), go=self.s.moves, port=x.port, say=lambda *_: None,
                                                        log=os.path.join(self.s.logs, f"arm{a}.jsonl") if self.s.logs else None))
@@ -275,7 +277,7 @@ class RealTable(Table):
             from edwin_real.pretendcam import Eyes
 
             self.cams = Eyes(self.game, self.standins, true, self.cubes, self.arm1_q, self.s.seed)
-            self.dark, self._cable = {}, {a: "free" for a in HANDS}
+            self.dark = {}
 
     def _arm1(self) -> np.ndarray:
         """How arm 1 stands, as the guards have it."""
@@ -520,7 +522,7 @@ class RealTable(Table):
             start, link = self.at[cube], self.links[arm]
             try:
                 self._quiet(arm)
-                out = Planned(cube, arm, start, pocket, self._planner(arm).way(cube, pocket, self._stands(), link.read().q))
+                out = Planned(cube, arm, start, pocket, self._planner(arm).way(cube, pocket, self._stands(), link.read().q, self.s.touch))
             except plan.NoWay as e:                              # another cube, or another arm
                 why = str(e)
                 continue
@@ -561,9 +563,9 @@ class RealTable(Table):
                 if again:
                     self.say(f"{r['reason']}. Once more")
                     self._quiet(arm)
-                    way = pl.way(cube, pocket, self._stands(), link.read().q)
+                    way = pl.way(cube, pocket, self._stands(), link.read().q, self.s.touch)
                 with mend.under_way(link, arm, cube, start, pocket) if self.s.go else contextlib.nullcontext():
-                    r = move.play(link, way, self.places[arm], self.s.speed, True, pl, rest, self.say)
+                    r = move.play(link, way, self.places[arm], self.s.speed, True, pl, rest, self.say, self.s.feel)
             except plan.NoWay as e:
                 raise self._stop(f"{cube} is back in {start}, and there's no way now: {e}") from None
             except Refused as e:                             # before anything moved, or on the way home
