@@ -36,6 +36,10 @@ PATH_ACCEL = np.array([51.6, 25.8, 20.6, 51.6, 515.7, 515.7]) * DEG
 # are not these: they are the bigger Gen3's, and put a Gen3 lite's hand behind its base.
 HOME = np.array([0.0, -16.0, 75.0, 0.0, -60.0, 0.0]) * DEG
 RETRACT = np.array([-0.0522, 0.3664, 2.53, -1.536, -0.6981, -1.5184])
+# The same fold with the wrist on its other side, as it is where an arm of the table waits: going there the camera and its cable
+# don't go round (Kinova's turns joint 4 by 198 deg and joint 6 by 153). Joint 1 stays where it is. Two real arms that lost their
+# power sank into it by themselves (joints 3 to 6 at 161, 82, 35, 65 deg).
+FOLD = np.array([0.0, 21.0, 145.0, 105.0, 35.0, 65.0]) * DEG
 
 TOOL_Z = 0.130             # m, last joint to the gripper's centre
 LINKS = ("shoulder", "upper arm", "forearm", "lower wrist", "upper wrist", "hand")

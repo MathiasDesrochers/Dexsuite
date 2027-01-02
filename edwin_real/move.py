@@ -54,6 +54,22 @@ def go_home(link, arm: int, speed: float = 1.0):
     link.gripper(0.0)
 
 
+def fold(arm, speed: float = 1.0, kinova: bool = False) -> list:
+    """Folded, the pose to switch it off from. With its camera on, the base and the hand stay turned as they are where it waits, so its
+    cable doesn't go round. ``kinova``, or no camera: Kinova's own Retract."""
+    from edwin_real import way
+
+    if kinova or not arm.guards.camera:
+        return way.go(arm, arm.named_pose("Retract"), speed, "to Retract")
+    if (past := np.abs(arm.read().q) > model.LIMIT).any():
+        arm.say(f"it lies folded already, joint {int(np.argmax(past)) + 1} past its limit: nothing to do")
+        return []
+    try:
+        return way.go(arm, np.r_[arm.read().q[0], model.FOLD[1:]], speed, "folded, the camera's cable as it is")
+    except Refused as e:
+        raise Refused(f"{e}. From where it waits it folds without turning its camera: home first. Or retract --kinova: the camera and its cable go round") from e
+
+
 def go_aside(link, arm: int, speed: float = 1.0):
     """Behind its base, its fingers closed: room over the table for somebody's hands."""
     from edwin_real import way
