@@ -231,26 +231,38 @@ def test_a_mistaken_photo(tmp_path, monkeypatch, capsys):
 
 
 @draws
-@pytest.mark.parametrize("touched", (True, False))
-def test_a_hand_at_the_cubes_while_it_waits(tmp_path, monkeypatch, capsys, touched):
+@pytest.mark.parametrize("hand", ("puts one there", "bumps it", "stays away"))
+def test_a_hand_at_the_cubes_while_it_waits(tmp_path, monkeypatch, capsys, hand):
     """He reads the moves for a minute, and puts a cube by hand where the arm was going to bring one. Then Enter: it looks once more, says the new moves
-    and asks again. Nothing touched: it goes on, and doesn't ask twice."""
+    and asks again. Nothing touched: it goes on, and doesn't ask twice. A cube bumped and put right: the same moves, and it asks again all the same, his
+    hand was just there."""
     with Lab(tmp_path, monkeypatch, at={"orange1": "C1"}) as lab:
         lab.marked()
-        monkeypatch.setattr(reset, "AGAIN", -1.0)                                                             # the first Enter comes late, the second at once
+        lab.eyes.drawn.close()
+        lab.eyes.drawn = Tilted("connect5")
+        stands = lambda p: np.array([*B.POCKETS[p], B.CUBE / 2])                                              # noqa: E731
+        monkeypatch.setattr(reset, "AGAIN", -1.0)                                                             # the first Enter comes late, the last at once
 
-        def hand():
-            if touched:
-                lab.cubes.at["orange2"] = np.array([*B.POCKETS["2-3"], B.CUBE / 2])
+        def minute():
+            if hand == "puts one there":
+                lab.cubes.at["orange2"] = stands("2-3")
+            elif hand == "bumps it":
+                lies(lab.eyes, lab.cubes, "orange1", *crooked("C1", "edge", 90))
 
-        typist = Typist(hand, lambda: monkeypatch.setattr(reset, "AGAIN", 600.0))
+        def right_again():
+            lab.cubes.at["orange1"] = stands("C1")
+            lab.eyes.drawn.turns.clear()
+
+        typist = Typist(minute, *[right_again] * (hand == "bumps it"), lambda: monkeypatch.setattr(reset, "AGAIN", 600.0))
         monkeypatch.setattr(turn, "typed", typist)
         assert lab.edwin(f"reset --go --out {(tmp_path / 'a').as_posix()}") == 0
         said, now = capsys.readouterr().out, lab.cubes.where()
         assert "1. the orange cube from C1 to 2-3" in said.split("it looks once more")[0], said
-        assert len(typist.asked) == said.count("THE MOVES: ") == 1 + touched and ("As before: it goes on." in said) is not touched, said
-        assert f"ALL HOME: {1 + touched} cube" in said and all(reset.is_home(c, p) for c, p in now.items()) and len(set(now.values())) == len(now) == 1 + touched, now
-        assert sum(moved(s) for s in lab.arms.values()) and (now["orange2"] == "2-3" if touched else True)
+        asked = ["MOVE" if "MOVE" in q else "by hand" for q in typist.asked]
+        assert asked == {"puts one there": ["MOVE", "MOVE"], "bumps it": ["MOVE", "by hand", "MOVE"], "stays away": ["MOVE"]}[hand], said
+        assert ("As before: it goes on." in said) is (hand == "stays away"), said
+        assert f"ALL HOME: {len(now)} cube" in said and all(reset.is_home(c, p) for c, p in now.items()) and len(set(now.values())) == len(now), now
+        assert now["orange1"] != "2-3" if hand == "puts one there" else now == {"orange1": "2-3"}
 
 
 # ---- T7: stopped in the middle

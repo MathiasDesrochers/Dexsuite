@@ -299,7 +299,7 @@ class Reset:
     def __init__(self, table: RealTable, keep, ask=None, yes: bool = False, say=print, went=None, own: bool | dict = False, rows: dict = ROWS):
         self.t, self.keep, self.ask, self.yes, self.say, self.went, self.own = table, keep, None if yes else ask, yes, say, went or (lambda *_: None), own
         self.rows = rows
-        self.look_n, self.trust, self.taken = 0, set(), 0.0
+        self.look_n, self.trust, self.taken, self.agreed = 0, set(), 0.0, None
 
     def look(self) -> dict:
         """What's in each pocket, by every camera that can look. Waits for somebody as long as something lies where no arm can put it right."""
@@ -328,6 +328,7 @@ class Reset:
                 raise TableStopped(f"nothing moves: {words}. Somebody has to put that right. {photo}")
             self.say(f"   NOTHING MOVES YET: {words}.\n   {photo}")
             said = self.ask("   Put it right by hand: each cube in a pocket, flat. Then Enter: it looks again. Or type ok, then Enter, if the photo is mistaken: it goes on. ").strip()
+            self.agreed = None                                   # his hands were just there: he's asked before an arm moves, also if he was already
             if said.lower() == "ok":
                 self.trust |= {key for _, key in wrong}          # somebody's word, for as long as it lies there
                 break
@@ -373,7 +374,7 @@ class Reset:
                          + ". With --go it's brought back first")
             else:
                 mend.bring_back(t, arm, self.ask, self.yes)
-        rounds, agreed = 0, None
+        rounds, self.agreed = 0, None                            # (agreed: the moves somebody has said yes to)
         while rounds < 4:                                        # a look, the moves, a look: a second time only if something went differently
             seen = self.look()
             hands = self.able() if t.s.moves else tuple(a for a in HANDS if a in t.links)
@@ -386,7 +387,7 @@ class Reset:
             if not todo:
                 break
             ways = [(x.start, x.end) for x in todo]
-            if ways == agreed:
+            if ways == self.agreed:
                 self.say("   As before: it goes on.")
             else:
                 self.say(f"\nTHE MOVES: {len(todo)}, about {self.minutes(len(todo))}.")
@@ -399,9 +400,9 @@ class Reset:
                     raise TableStopped("nothing moved: somebody said no")
                 if not self.yes and time.time() - self.taken > AGAIN:            # a hand may have been there since
                     self.say("   That took a while: it looks once more before they move.")
-                    agreed = ways
+                    self.agreed = ways
                     continue
-            rounds, agreed = rounds + 1, None
+            rounds, self.agreed = rounds + 1, None
             for k, x in enumerate(todo, 1):
                 why = self.one(x, f"{k} of {len(todo)}")
                 if why:
