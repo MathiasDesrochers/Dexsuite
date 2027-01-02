@@ -356,6 +356,8 @@ class RealTable(Table):
                 break
             except boardfind.NotFound as e:
                 why = why or e
+        if got is not None and self.either and got[0].game == "meeting" and not partgrid.lidded(rgb, *got, hide):
+            got = partgrid.unlidded(got[0]), got[1]
         if small or self.s.some and (got is None or self._pieces is None and got[1].met < partgrid.SURE):       # on half a grid the whole one, or the one with its lids, can seem to fit
             part = self._by_pieces(rgb, T, spread, hide, glass)
             if part is not None and (got is None or part[1].met > got[1].met):
@@ -381,11 +383,14 @@ class RealTable(Table):
     def _by_pieces(self, rgb, T, spread, hide, glass):
         """(grid, ``Found``): the pieces that fit this picture best, or None. On a smaller sheet with how it lies under them, for the whole grid too."""
         best = None
-        for game in self._games:
+        for game in self._games:                                 # without the lids first
             with contextlib.suppress(boardfind.NotFound):
-                got = partgrid.find(rgb, T, spread, hide, glass=glass, game=game, paper=self.paper)
-                if (self.s.some or got[0].parts == partgrid.WHOLE) and (best is None or got[1].met > best[1].met):
-                    best = got
+                grid, f = partgrid.find(rgb, T, spread, hide, glass=glass, game=game, paper=self.paper)
+                if self.s.some or grid.parts == partgrid.WHOLE:
+                    lids = partgrid.lidded(rgb, grid, f, hide)
+                    best = grid if lids or game != "meeting" else partgrid.unlidded(grid), f
+                    if lids == (game == "meeting"):
+                        break
         return best
 
     def _arm1_looks(self):

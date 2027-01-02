@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import Lab, can_draw  # noqa: E402
 from test_turn import long, models, rows, whole_turn  # noqa: E402
-from there import Typist, gone, sent  # noqa: E402
+from there import Tilted, Typist, crooked, gone, sent  # noqa: E402
 
 from edwin_real import boardfind as F  # noqa: E402
 from edwin_real import fingers, look, place, reset, sheet, turn  # noqa: E402
@@ -201,6 +201,64 @@ def test_a_piece_partly_in_the_cubes_orange(monkeypatch, piece, seat, k):
 
 
 @draws
+@pytest.mark.parametrize("seat, pockets", [(4, "D3 B4"), (2, "D2 2-2")])
+def test_the_tabs_and_the_glow_are_no_crooked_cube(monkeypatch, seat, pockets):
+    """As in the photos of 2 January 2027: the orange piece's puzzle tabs reach into the next piece, and the white walls around a cube glow in its colour."""
+    from PIL import Image, ImageDraw
+
+    from edwin_real.pretendcam import Drawn, _slightly, rough, standing
+
+    orange_on_top(monkeypatch, G.WHOLE, "C")
+    rng, hide, drawn, spots = np.random.default_rng(seat), fingers.hidden(look.OPEN), Drawn(), pockets.split()
+    try:
+        rgb = drawn.photo(seat, standing(), {f"orange{n}": (*B.POCKETS[p], B.CUBE / 2) for n, p in enumerate(spots, 1)}, held=_slightly(rng))
+        T = drawn.camera(seat)
+    finally:
+        drawn.close()
+    size, (wide, deep) = (rgb.shape[1], rgb.shape[0]), G.TAB
+    f, glow, tabs, cubes = F.find(rgb, F.Grid("connect5"), T, hidden=hide), *(Image.new("1", size) for _ in range(3))
+    for p in spots:
+        ImageDraw.Draw(glow).polygon(G.mouth(f, size, p, 1.0), fill=1)
+        ImageDraw.Draw(cubes).polygon(G.outline(f, size, B.POCKETS[p], 0.0), fill=1)
+    for x in G.TABS:                                                 # C is the piece A, turned by half a turn
+        ImageDraw.Draw(tabs).polygon(G._flat(f, size, [(x - wide, -H), (x + wide, -H), (x + wide, deep - H), (x - wide, deep - H)], B.GRID_HIGH), fill=1)
+    glow, tabs, cubes = map(np.asarray, (glow, tabs, cubes))
+    top = np.median(rgb[F.colours(rgb) == 1], 0)
+    rgb = np.where((tabs & ~cubes)[..., None], top, np.where((glow & ~cubes)[..., None], 0.45 * rgb + 0.55 * top, rgb)).astype(np.uint8)
+    rgb = rough(rgb, rng)
+    grid, f = G.find(rgb, F.turned(T, np.r_[rng.normal(0, math.radians(1.0), 3), rng.normal(0, .006, 3)]), hidden=hide)
+    photo = SimpleNamespace(rgb=rgb, found=f, seen=G.inside(rgb, grid, f, hide), seat=seat)
+    assert grid.parts == G.WHOLE and photo.seen == {p: "" for p in B.POCKETS} | dict.fromkeys(spots, "orange")
+    assert reset.loose(photo, (), grid.parts) == [] and photo.odd == "C"
+    with monkeypatch.context() as m:
+        m.setattr(G, "TABS", ())
+        assert [x.at for x in reset.loose(photo, (), grid.parts)] == [B.POCKETS[spots[0]]]
+    monkeypatch.setattr(reset, "CROOKED", 10.0)
+    assert reset.loose(photo, (), grid.parts) == []
+    monkeypatch.setattr(reset, "GLOW", -9.0)
+    assert {x.at for x in reset.loose(photo, (), grid.parts)} == {B.POCKETS[p] for p in spots if G.piece_of(p) != "C"}          # on orange plastic a glow is no news
+
+
+@draws
+@pytest.mark.parametrize("seat, pocket, side", [(3, "E1", 90), (2, "C4", 270), (4, "1-3", 180)])
+def test_one_side_up_is_seen_by_one_camera_alone(seat, pocket, side):
+    """The least crooked there is, a cube with one side 7 mm up on the grid, toward the side that hides it best from that arm."""
+    from edwin_real.pretendcam import _slightly, rough, standing
+
+    rng, hide, drawn = np.random.default_rng(seat), fingers.hidden(look.OPEN), Tilted("connect5")
+    try:
+        at, drawn.turns["orange1"] = crooked(pocket, "edge", side)
+        rgb = drawn.photo(seat, standing(), {"orange1": at, "blue1": (*B.POCKETS["A3"], B.CUBE / 2)}, held=_slightly(rng))
+        T = drawn.camera(seat)
+    finally:
+        drawn.close()
+    rgb = rough(rgb, rng)
+    f = F.find(rgb, F.Grid("connect5"), T, hidden=hide)
+    photo = SimpleNamespace(rgb=rgb, found=f, seen=G.inside(rgb, F.Grid("connect5"), f, hide), seat=seat)
+    assert [(x.near()[0], x.words()) for x in reset.loose(photo)] == [(pocket, f"an orange cube stands crooked in {pocket}")]
+
+
+@draws
 def test_cubes_in_a_row_are_no_piece(monkeypatch):
     """Three orange cubes that lie in a row on bare paper are as long as the rib between two rows of pockets. But a piece there wouldn't fit, and they're told."""
     from edwin_real.pretendcam import Drawn, _slightly, rough, standing
@@ -365,6 +423,23 @@ def test_a_reset_by_itself_on_half_a_grid(tmp_path, monkeypatch, capsys, parts, 
         assert lab.edwin("reset") == 0
         said = capsys.readouterr().out
         assert G.in_words(parts) in said and f"1. the orange cube from {at} to " in said and not any(sent(lab).values())
+
+
+@draws
+@pytest.mark.parametrize("game, at", [("connect5", {"orange1": "C3", "blue1": "A3"}), ("meeting", {"orange1": "B2", "blue1": "D4"})])
+def test_a_reset_by_itself_on_a_smaller_sheet(tmp_path, monkeypatch, capsys, game, at):
+    """It isn't told which game's grid lies there, and the one with its nine lids always fits a little better: it's the same with nine pockets less. So a straight cube
+    in C3 passed for a crooked one."""
+    small_sheet(monkeypatch, 0.9417, (1.4, -0.6, -0.85))
+    (tmp_path / "paper.json").write_text('{"size": 0.9417}')
+    lids, real = [], reset.loose
+    monkeypatch.setattr(reset, "loose", lambda photo, under=(), parts=G.WHOLE: lids.append(set(under)) or real(photo, under, parts))
+    with Lab(tmp_path, monkeypatch, game, at=at) as lab:
+        lab.marked()
+        assert lab.edwin("reset") == 0
+        said = capsys.readouterr().out
+        assert all(f" cube from {p} to " in said for p in at.values()) and "THE MOVES: 2" in said and not any(sent(lab).values())
+        assert lids == [set(B.LIDS) if game == "meeting" else set()] * 3
 
 
 @draws

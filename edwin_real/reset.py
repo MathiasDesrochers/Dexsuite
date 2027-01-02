@@ -40,8 +40,10 @@ PAPER = 299.0, 520.0       # mm: the sheet: how far it goes each way from the mi
 EDGE = 22.0                # mm of it not looked at: wood has an orange cube's colour
 LEAST = 130.0              # mm2 of colour: less is no cube
 ROOM = 2.0, 2.5            # mm: a cube that stands well may still show its colour that far outside its outline, and not that far inside it (play, bevels)
-CROOKED = 60.0             # mm2 more than that, outside and inside together: it stands crooked. On drawn pictures: 1 at most when it stands well,
-#                            75 and more with one side up on the grid (7 mm higher, the least there is), by every camera
+GLOW = 1.5                 # mm: a pocket's white walls glow in the colour of the cube in it, and so does the plastic that near to its mouth: no sign of anything
+CROOKED = 45.0             # mm2 more than that, outside and inside together: it stands crooked. One that stands well: 1 at most, drawn or real (31 beside an empty
+#                            pocket with a reddish floor, 40 beside a white cube). One side up on the grid (7 mm higher, the least there is), in 864 drawn pictures:
+#                            one camera alone misses 4 of them; three cameras together see 158 and more
 TRIES = 60                 # so many ways of sharing out the pockets are looked at, where cubes stand in each other's places
 
 
@@ -113,7 +115,7 @@ def loose(photo, lids=(), parts: str = partgrid.WHOLE) -> list:
             on = np.array([np.median(x[r, c]), np.median(y[r, c])])                                       # on the sheet; what it's of is about 17 mm up, nearer to the camera
             on = on + (1000 * middle[:2] - on) * (B.CUBE / 2) / (1000 * middle[2])
             out.append(Loose(colour, (float(on[0]), float(on[1])), photo.seat, (float(c.mean()), float(r.mean()), float(0.7 * max(np.ptp(c), np.ptp(r)) + 12)), float(area)))
-    return out + _crooked(photo, lids, hue, size, plastic)
+    return out + _crooked(photo, lids, hue, size, plastic, parts)
 
 
 def _scale(found, size) -> np.ndarray:
@@ -122,9 +124,9 @@ def _scale(found, size) -> np.ndarray:
     return p[1:] - p[0]
 
 
-def _crooked(photo, lids, hue, size, plastic: dict) -> list:
+def _crooked(photo, lids, hue, size, plastic: dict, parts: str) -> list:
     """Cubes that are in their pocket and don't stand flat in it: their colour shows well outside the outline they should have, or something else well
-    inside it. Dark is neither: a cube's own shadow side may be. Nor is plastic of a cube's colour (``plastic``)."""
+    inside it. Dark is neither: a cube's own shadow side may be. Nor is plastic of a cube's colour (``plastic``), nor the cube's own glow on the walls around it."""
     from PIL import Image, ImageDraw
 
     found, lens = photo.found, 1000 * photo.found.T[:3, 3]
@@ -132,16 +134,19 @@ def _crooked(photo, lids, hue, size, plastic: dict) -> list:
     colour = {p: 1 + list(boardfind.HUES).index(photo.seen[p]) for p in full}
     more, less = ROOM
 
-    def painted(grown: float, low: float, value) -> np.ndarray:
+    def painted(grown: float, low: float, value, glow=()) -> np.ndarray:
         im = Image.new("L", size)
         d = ImageDraw.Draw(im)
+        for p in glow:
+            d.polygon(partgrid.mouth(found, size, p, GLOW), fill=value(0, p))
         for k, p in enumerate(full, 1):
             d.polygon(partgrid.outline(found, size, B.POCKETS[p], grown, low), fill=value(k, p))
         return np.asarray(im)
 
     near, far = painted(3.0, 0.0, lambda k, p: k), painted(9.0, 0.0, lambda k, p: k)
     whose, own = np.where(near > 0, near, far), painted(0.0, 0.0, lambda k, p: k)                       # which cube a pixel is about
-    big, small = painted(more, 0.0, lambda k, p: colour[p]), painted(-less, B.GRID_HIGH + less, lambda k, p: colour[p])
+    big = painted(more, 0.0, lambda k, p: colour[p], [p for p in full if partgrid.piece_of(p) in parts])                  # paper has no walls
+    small = painted(-less, B.GRID_HIGH + less, lambda k, p: colour[p])
     f, out = boardfind.focal(found.fov, size[1]), []
     for k, p in enumerate(full, 1):
         uv, c = np.array(partgrid.outline(found, size, B.POCKETS[p], 9.0)), colour[p]

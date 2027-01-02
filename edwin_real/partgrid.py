@@ -40,6 +40,7 @@ TOP = 2.5                                    # mm: where the plastic has a cube'
 SLID = 0.003, 0.003, math.radians(1.0)       # m, m, rad: how far off the sheet's middle somebody puts the grid (one sigma)
 TRIED = 0.002, 0.002, math.radians(0.7)      # m, m, rad: and how far apart the ways it may lie are that are begun from
 STRETCH = 37.0, 7.0                          # mm: half of a piece of rib between two pockets' corners: longer than two cubes. All in a cube's colour: it's the plastic's
+TABS, TAB = (90.0, 155.0), (6.0, 8.0)        # mm: a piece's two puzzle tabs: how far from the middle, along its edge. Half as wide, and how far each goes into the next piece
 
 
 def piece_of(pocket: str) -> str:
@@ -135,6 +136,18 @@ def inside(rgb, grid: F.Grid, found: F.Found, hidden=None) -> dict:
     return out
 
 
+def unlidded(grid: F.Grid) -> F.Grid:
+    """The same pieces on the same sheet, all their pockets open."""
+    return PartGrid(grid.parts, "connect5", grid.paper, grid.lies) if isinstance(grid, PartGrid) else F.Grid("connect5")
+
+
+def lidded(rgb, grid: F.Grid, found: F.Found, hidden=None) -> bool:
+    """Are Meeting point's nine lids in? What their pockets show tells it: a lid is as white as the plastic around it, and without one there's the grey floor, or a
+    cube. Which grid fits better doesn't tell: the one with its lids is the same with nine pockets less to go wrong (on 2 Jan 2027 it fitted better, without any lid)."""
+    nine = inside(rgb, unlidded(grid), found, hidden)
+    return sum(nine[p] is not None for p in B.LIDS) < 3
+
+
 def _close(seen, size, hidden) -> float:
     """How well a set of pieces fits: the edges it meets, each for as much as it's near, less those on plain white or plain grey. Their number alone isn't
     enough: in a hard shadow a pocket's walls are as grey as the paper, and plastic looks like bare paper seen from 2 to 4 cm further."""
@@ -162,6 +175,12 @@ def _flat(found: F.Found, size: tuple, corners, z: float) -> list:
     return [tuple(q) for q in F.project(found.T, F.focal(found.fov, size[1]), pts, size, np.asarray(found.lens) * size[1] / found.size[1])[0]]
 
 
+def mouth(found: F.Found, size: tuple, pocket: str, more: float = 0.0) -> list:
+    """[(column, row)]: a pocket's mouth in the plastic's flat top, ``more`` mm bigger all around."""
+    (x, y), h = B.POCKETS[pocket], B.POCKET_MOUTH / 2 + more
+    return _flat(found, size, [(x + i * h, y + j * h) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))], B.GRID_HIGH)
+
+
 def standing(found: F.Found, size: tuple, pockets) -> np.ndarray:
     """Where in the photo a cube in one of these pockets is, and its colour around it."""
     from PIL import Image, ImageDraw
@@ -173,20 +192,24 @@ def standing(found: F.Found, size: tuple, pockets) -> np.ndarray:
 
 
 def in_colour(found: F.Found, hue, free, parts: str = WHOLE) -> tuple:
-    """({1 orange, 2 blue: where in the photo plastic of that colour is}, the pieces it's on). With its walls, and ``TOP`` mm more.
+    """({1 orange, 2 blue: where in the photo plastic of that colour is}, the pieces it's on). With its walls, its tabs, and ``TOP`` mm more.
     ``hue``: ``boardfind.colours``; ``free``: f([(column, row)]) -> where neither a standing cube nor the hand hides it; ``parts``: the pieces it's looked for on."""
     from PIL import Image, ImageDraw
 
     size, h, high = (hue.shape[1], hue.shape[0]), B.PITCH / 2, B.GRID_HIGH
     im, out, arm, like = Image.new("L", size), B.GRID["outline"]["out"] + TOP, B.GRID["outline"]["arm"] + TOP, {}
     draw = ImageDraw.Draw(im)
+
+    def paint(n: int, p: str, x0: float, y0: float, x1: float, y1: float):
+        c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        for _ in range(WHOLE.index(p) % 4):
+            c = [(y, -x) for x, y in c]                              # the next piece is this one turned clockwise
+        for z in (0, high):
+            draw.polygon(_flat(found, size, c, z), fill=n)
+
     for n, p in enumerate(WHOLE, 1):
-        for x0, y0, x1, y1 in () if p not in parts else ((-h, -h, h, h),) if p == MIDDLE else ((-out, h, h, arm), (-arm, h, h, out)):
-            c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-            for _ in range(WHOLE.index(p) % 4):
-                c = [(y, -x) for x, y in c]                          # the next piece is this one turned clockwise
-            for z in (0, high):
-                draw.polygon(_flat(found, size, c, z), fill=n)
+        for box in () if p not in parts else ((-h, -h, h, h),) if p == MIDDLE else ((-out, h, h, arm), (-arm, h, h, out)):
+            paint(n, p, *box)
     holes = []
     for half, z in ((B.POCKET_MOUTH / 2 - TOP, high), (B.POCKET_LOW / 2 - TOP / 2, 0)):                              # what's seen of the paper in a pocket
         holes.append(Image.new("1", size))
@@ -205,6 +228,10 @@ def in_colour(found: F.Found, hue, free, parts: str = WHOLE) -> tuple:
                     for n in (1, 2):
                         if (hue[uv[:, 1], uv[:, 0]] == n).mean() > 0.95:
                             like.setdefault(n, {5}).update(k for k in range(1, 5) if on[k] > 0.2)                         # 5: the middle pocket comes with one of them
+    for n in sorted({k for which in like.values() for k in which} - {5}):                                                 # the tabs of these lie in the next piece
+        for t in TABS:
+            paint(n, WHOLE[n - 1], -t - TAB[0] - TOP, h - TAB[1] - TOP, -t + TAB[0] + TOP, h)
+    piece = np.asarray(im)
     return ({n: np.isin(piece, [*which]) & ~(np.asarray(holes[0]) & np.asarray(holes[1])) for n, which in like.items()},
             "".join(p for k, p in enumerate(PIECES, 1) if any(k in which for which in like.values())))
 
