@@ -50,8 +50,9 @@ class Somebody:
             off = 1000 * (P.on_table(t.mark) - tip)[:2] + self.off.get(t.mark, 0.0)
             self.first.setdefault(t.mark, float(np.linalg.norm(off)))
             i = int(np.abs(off).argmax())
-            if (abs(off[i]) > 3.5) != (size == 5.0):
-                size = 6.0 - size
+            want = 1.0 if abs(off[i]) <= 3.5 else 5.0
+            if size != want:
+                size = touch.STEPS[(touch.STEPS.index(size) + 1) % len(touch.STEPS)]
                 key = "step", 1
             elif abs(off[i]) > size / 2 + 0.05:
                 key = (("right", "left"), ("away", "near"))[i][int(off[i] < 0)], max(1, round(abs(off[i]) / size))

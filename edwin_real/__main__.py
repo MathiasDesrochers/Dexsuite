@@ -133,7 +133,8 @@ def parser():
     c = cmd("home", "go where the arm waits, its fingers open: over the board, where its camera sees all of it")
     c.add_argument("--kinova", action="store_true", help="Kinova's own Home instead. Only for an arm alone")
     cmd("aside", "go behind its base, its fingers closed: room over the table for somebody's hands. Its base must be clamped: the weight hangs behind it")
-    cmd("retract", "fold up: Kinova's Retract. The pose to switch it off from: it has no brakes")
+    c = cmd("retract", "fold up, the pose to switch it off from: it has no brakes. With --camera the hand doesn't turn round; else Kinova's Retract")
+    c.add_argument("--kinova", action="store_true", help="Kinova's own Retract with the camera on too: the camera and its cable go round")
     cmd("holder", "the hand level, the side its camera goes on facing up, where the other arms are farthest: to put the "
                   "camera's holder on or take it off")
     c = cmd("grip", "the gripper: open, close, or a width in mm")
@@ -542,7 +543,7 @@ def run(a) -> int:
         elif w == "aside":
             move.go_aside(arm, a.arm, a.speed)
         elif w == "retract":
-            way.go(arm, arm.named_pose("Retract"), a.speed, "to Retract")
+            move.fold(arm, a.speed, a.kinova)
         elif w == "holder":
             from edwin_real import look
 

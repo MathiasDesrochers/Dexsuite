@@ -42,6 +42,31 @@ def test_from_folded_out_of_the_way_and_back(with_camera):
 
 
 @pytest.mark.parametrize("arm", (2, 3, 4))
+def test_folded_without_turning_its_camera(pair, with_camera, arm):
+    """Folded to be switched off, and up again, with the other arms up or folded: its base and its hand stay turned as they are, so the camera's cable
+    does too. Sunk without power, it's known as folded, and the hand isn't on its base before the elbow is past where arms come to rest."""
+    from edwin_real import mend
+    from edwin_real import place as P
+    from edwin_real.driver import Arm
+    from edwin_real.standin import StandIn
+
+    waits, n = move.table_home(arm), P.nominal(arm)
+    for folded in (False, True):
+        rest = {k: others.Seen(np.r_[move.table_home(k)[0], model.FOLD[1:]] if folded else move.table_home(k), 0.0, ("told", *P.told(k)), others.KEEP_TOLD)
+                for k in (2, 3, 4) if k != arm}
+        with_camera.others, with_camera.floor = others.Others(rest, (n.pos, n.yaw), pair, {}), n.floor()
+        with StandIn(q=waits, rate=10) as s, Arm(s.ip, ("a", "b"), with_camera, go=True, port=s.port, say=lambda *_: None) as link:
+            assert len(move.fold(link, 4.0)) == 1                                       # straight there
+            q = link.read().q
+            assert np.abs(q - waits)[[0, 3, 5]].max() < 6 * DEG and mend.out_of_the_way(arm, q) == "folded"
+            assert len(way.go(link, waits, 4.0)) == 1                                   # and straight back
+    for j3 in (150, 155, 161, 164):
+        q[2] = j3 * DEG
+        assert mend.out_of_the_way(arm, q) == "folded" and not [x for x in with_camera.body.hits(q, 0.0) if "base" in str(x)]
+    assert mend.out_of_the_way(arm, np.array([11.0, 20.0, 161.0, 82.0, 35.0, 65.0]) * DEG) == "folded" and not mend.out_of_the_way(arm, waits)
+
+
+@pytest.mark.parametrize("arm", (2, 3, 4))
 def test_to_where_it_waits(pair, with_camera, arm):
     """From behind its base and from folded, and back, the two others over the board already, arm 1 stood up: there's a way, every time."""
     from edwin_real.place import nominal

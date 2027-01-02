@@ -25,6 +25,7 @@ DEG = M.DEG
 
 def test_keys():
     assert touch.words("\x1b[C\x1b[C\x1b[C\x1b[Bt") == [("right", 3), ("near", 1), ("touch", 1)]
+    assert touch.words("wwaSd") == [("away", 2), ("left", 1), ("near", 1), ("right", 1)]
     assert touch.words("  -\n") == [("step", 2), ("down", 1), ("here", 1)]
     assert touch.words("T\x1b[5~\x1b[6~\x1b[3~z\x1bOA") == [("touch", 1), ("up", 1), ("down", 1), ("away", 1)]
 
@@ -87,6 +88,41 @@ def test_two_marks_beside_the_grid(seat, tmp_path, monkeypatch):
                        for k, v in p.marks.items()})
     with pytest.raises(P.BadMarks, match="not where this sheet"):
         P.marks_seen({1: [-190.0, -168.4]})
+
+
+SUNK = np.array([11.0, 20.0, 161.0, 82.0, 35.0, 65.0]) * DEG            # as two arms lay once their power was gone (2 Jan 2027)
+
+
+@pytest.mark.parametrize("sunk", (False, True))
+def test_the_camera_stays_as_it_is_and_an_arm_in_the_way_is_said_first(sunk, tmp_path, monkeypatch):
+    """Arm 4's camera on, arms 2 and 3 there: the hand doesn't go round on its way to a mark. They lie folded: mark 4 can't be reached, and that's said
+    before anything moves."""
+    from edwin_real import move, others
+    from fourarms.board import HOME
+
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    n, waits = P.nominal(4), move.table_home(4)
+    rest = {k: others.Seen(SUNK if sunk else move.table_home(k), 0.0, ("told", *P.told(k)), others.KEEP_TOLD) for k in (2, 3)}
+    with StandIn(q=waits, rate=10) as s:
+        s.grip, s._grip_to, s.table = 1.0, 1.0, -n.pos[2]
+        g = guards.make(camera=True)
+        g.others = others.Others(rest, (n.pos, n.yaw), others.Pair(True), {})
+        with Arm(s.ip, ("a", "b"), g, go=True, port=s.port, say=lambda *_: None) as arm:
+            t = touch.Touch(arm, n, speed=4.0, cubes=dict(HOME))
+            if sunk:
+                with pytest.raises(guards.Refused, match="nothing moved.*arm 3"):
+                    touch.drive(t, iter(()), str(tmp_path / "place.json"), lambda *_: None)
+                assert np.allclose(arm.read().q, waits, atol=0.1 * DEG)
+                return
+            said = []
+            assert touch.drive(t, iter([("here", 1), ("quit", 1)]), str(tmp_path / "place.json"), said.append) is None
+            assert not t.tips and any("still in the air" in x for x in said)
+            assert not t.shut()
+            for k in t.points:
+                t.over(k)
+                assert not touch.spun(arm.read().q, 4) and t.high()
+                t.by(away=20.0)
+                t.lift()
 
 
 def test_a_table_that_slopes(tmp_path):
@@ -213,7 +249,7 @@ class Terminal:
 
     def look(self):
         a, b, says = self.asked()[-1]
-        self.mark, self.on = int(a or b), says.startswith("on the paper")
+        self.mark, self.on = int(a or b), says.startswith("touching the paper")
 
     def shows_keys(self):
         import termios

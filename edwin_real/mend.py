@@ -129,9 +129,15 @@ def _near(q, pose) -> bool:
     return float(np.abs((np.asarray(q) - pose + np.pi) % (2 * np.pi) - np.pi).max()) < FOLDED
 
 
+def _folded(q) -> bool:
+    """Kinova's Retract, or our own fold with joint 1 anywhere: as it was brought there, or sunk as far as it goes without power."""
+    q = np.asarray(q)
+    return _near(q, model.RETRACT) or bool((np.abs(q - model.FOLD - np.array([0, 0, 8.0, -10.0, 0, 0]) * DEG)[1:] < FOLDED).all())
+
+
 def out_of_the_way(arm: int, q) -> str:
     """'folded', 'behind its base', or ''."""
-    return "folded" if _near(q, model.RETRACT) else "behind its base" if _near(q, plan.pose("aside", arm)) else ""
+    return "folded" if _folded(q) else "behind its base" if _near(q, plan.pose("aside", arm)) else ""
 
 
 def stopped(table) -> list:
