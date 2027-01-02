@@ -25,7 +25,7 @@ import numpy as np
 from edwin_real import model, sheet
 from edwin_real.guards import Floor, Refused
 from edwin_real.paths import Path
-from edwin_real.place import BadMarks, Place, fit, on_table, points, printed, solve, touch
+from edwin_real.place import BadMarks, Place, corners, fit, on_table, points, printed, solve, touch
 
 DEG = model.DEG
 FIRST, NEXT = 0.060, 0.015     # m over the paper when it comes to a mark: the first one, and once the table's height is known
@@ -105,14 +105,16 @@ def make_room(o, arm: int) -> str:
 
 
 class Touch:
-    """One arm's way through the marks. ``first``: where it stands, to a few cm (``place.nominal``)."""
+    """One arm's way through the marks. ``first``: where it stands, to a few cm (``place.nominal``). ``cubes``: the grid lies there with these cubes,
+    {cube: pocket}: only the two marks beside it then, and the hand comes to them over the cubes."""
 
-    def __init__(self, arm, first: Place, say=print, speed: float = 1.0):
+    def __init__(self, arm, first: Place, say=print, speed: float = 1.0, cubes: dict | None = None):
         from fourarms.plan import IK
 
         self.arm, self.first, self.say, self.speed = arm, first, say, speed
         self.ik = IK()
-        self.points = points(first.arm)         # the four it touches, the check last
+        self.cubes = cubes
+        self.points = points(first.arm) if cubes is None else corners(first.arm)         # the four it touches, the check last
         self.tips: dict = {}                    # {mark: where the fingertips touched it, in the base's frame (m)}
         self.mark = None                        # the one it's at
         self.q = self.at = self.R = None        # what the arm was last asked for: joints, fingertips, the hand's turn
@@ -134,7 +136,8 @@ class Touch:
             raise Refused(f"this arm doesn't touch {sheet.called(mark)}: its points are {', '.join(map(str, self.points))}")
         self.lift()
         p = self.place()
-        self.q = hand_over(self.arm, p, on_table(mark)[:2], NEXT if self.tips else FIRST, self.speed, f"over {sheet.called(mark)}")
+        self.q = hand_over(self.arm, p, on_table(mark)[:2], NEXT if self.tips and self.cubes is None else FIRST, self.speed,
+                           f"over {sheet.called(mark)}", grid=self.cubes is not None, cubes=self.cubes)
         R, pos = model.frames(self.q)
         self.R, self.at, self.mark = R[5], pos[5] + R[5] @ TIP, mark
         self.air, self.on = [(self.at[2], self._higher())], False
@@ -283,7 +286,7 @@ def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
     say(HELP % (STEPS[0], *STEPS, ",".join(map(str, t.points))))
     if (paper := printed()) != 1.0:
         say(f"The sheet is {100 * paper:.1f} % of its size (./edwin paper): its marks are looked for there.")
-    say(f"This arm touches {', then '.join(sheet.called(k) for k in t.points)}: the last one is the check")
+    say(f"This arm touches {', then '.join(sheet.called(k) for k in t.points)}" + (": the last one is the check" if t.cubes is None else ". The grid and the cubes stay"))
     size = STEPS[0]
     t.over(t.points[0])
 
@@ -314,7 +317,8 @@ def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
                     except BadMarks as e:
                         say(f"NO: {e}\nType the number of a mark to touch it again, or Q")
                         continue
-                    say(f"{p}\n{sheet.called(t.points[-1])} was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg. Kept in {keep}")
+                    say(f"{p}\n" + (f"{sheet.called(t.points[-1])} was {1000 * p.check:.1f} mm off (4 allowed), the base leans {p.lean / DEG:.1f} deg" if t.cubes is None else
+                                     f"the two marks were {1000 * p.check:.1f} mm off from how far apart the cameras see them (3 allowed)") + f". Kept in {keep}")
                     return p
                 t.over(left[0])
             else:

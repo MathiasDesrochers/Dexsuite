@@ -46,7 +46,7 @@ def tilted(s, true, slope, q):
     return s.q if will[2] < min(was[2], -slope * (will @ [*true.R[:2, 0], 0.0] + 0.18)) else q
 
 
-def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight, start="look"):
+def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight, start="look", cubes=None):
     n = P.nominal(seat)
     true = P.Place(seat, n.pos + [0.018, -0.012, up], n.yaw + 3 * DEG)            # its base isn't quite where somebody said
     with StandIn(q=plan.pose(start, seat), rate=10) as s:
@@ -55,7 +55,7 @@ def session(seat, tmp_path, off=(), up=0.003, slope=0.0, sag=weight, start="look
         if slope:                                                                 # the table goes down away from the arm, m a m
             s._held_up = lambda q, f=s._held_up: tilted(s, true, slope, q)
         with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
-            t, said = touch.Touch(arm, n, speed=4.0), []
+            t, said = touch.Touch(arm, n, speed=4.0, cubes=cubes), []
             who = Somebody(t, s, true, off)
             p = touch.drive(t, who, str(tmp_path / "place.json"), said.append)
             assert arm.guards.margin == 0.050 and arm.guards.others is None
@@ -69,6 +69,24 @@ def test_four_marks(seat, start, tmp_path):
     assert P.Place.load(str(tmp_path / "place.json")).measured
     came = list(who.first.values())
     assert len(came) == len(split(who.pressed)) == 4 and came[0] > 20 and max(came[2:]) < 1.5, f"two marks, and it doesn't find the others by itself: {came} mm"
+
+
+@pytest.mark.parametrize("seat", (2, 3, 4))
+def test_two_marks_beside_the_grid(seat, tmp_path, monkeypatch):
+    """The sheet came out small and lies askew under the grid, all 20 cubes in: the cameras saw where its corner marks are, and two are enough."""
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    P.paper(0.9437)
+    P.marks_seen({1: [-173.3, -168.4], 2: [169.4, -173.0], 3: [169.7, 167.0], 4: [-166.9, 173.0]})
+    from fourarms.board import HOME
+
+    p, true, who, said = session(seat, tmp_path, cubes=dict(HOME))
+    assert set(p.marks) == set(P.corners(seat)) and p.check < 0.002 and not any("NO" in x for x in said)
+    assert np.linalg.norm(p.pos - true.pos) < 0.0025 and abs(p.yaw - true.yaw) < 0.4 * DEG
+    with pytest.raises(P.BadMarks, match="nearer or farther"):
+        P.solve(seat, {k: v + [0.0, 0.0, 0.0] if k == P.corners(seat)[0] else v + 0.006 * (v - p.marks[P.corners(seat)[0]]) / np.linalg.norm(v - p.marks[P.corners(seat)[0]])
+                       for k, v in p.marks.items()})
+    with pytest.raises(P.BadMarks, match="not where this sheet"):
+        P.marks_seen({1: [-190.0, -168.4]})
 
 
 def test_a_table_that_slopes(tmp_path):

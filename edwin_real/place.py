@@ -11,6 +11,7 @@ The axes are the board's: its middle at 0, 0, x toward arm 1, y toward arm 3.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -26,9 +27,11 @@ from fourarms.board import BASE_UP, BASES, CELLS, POCKETS, WAITING
 DEG = model.DEG
 CHECK_OFF = 0.004          # m: the fourth mark may be this far off
 LEAN = 1.5 * DEG           # the most the base may lean
+SEEN_OFF = 12.0            # mm: a corner mark is seen no farther than that from where the sheet has it, if it lies under the grid
 SHEET_SIZES = 0.90, 1.05    # a sheet that came out smaller or larger than that isn't worked with
 APART = 0.005              # m: two marks may be this much nearer or farther by the arm's account than on the paper
 TABLE = "grid"             # this table's name in the files: an older one's marks and places don't count
+APART_TWO = 0.003          # m: the same, when two marks are all there is
 MOVED, MOVED_TURN = 0.10, 15.0 * DEG       # farther than this from where somebody said it stands: it was moved after its marks
 
 
@@ -178,8 +181,36 @@ def paper(size: float) -> list:
     return again
 
 
+def marks_seen(marks: dict | None = None) -> dict:
+    """{corner mark: [x, y] (mm) from the grid's middle}, as the arms' cameras saw them beside the grid that lies there. Given: kept, for this sheet and this
+    grid as they lie now. Without: the sheet is taken to lie right under the grid."""
+    from edwin_real import home_folder
+
+    d = {"size": printed()}
+    with contextlib.suppress(OSError, ValueError):
+        with open(_paper()) as f:
+            d = json.load(f)
+    if marks is None:
+        return {int(k): v for k, v in d.get("marks", {}).items()}
+    for k, v in marks.items():
+        if k not in sheet.MARKS or math.dist(v, [d["size"] * x for x in sheet.MARKS[k]]) > SEEN_OFF:
+            raise BadMarks(f"mark {k} seen at {v}: that's not where this sheet can have it")
+    os.makedirs(home_folder(), exist_ok=True)
+    with open(_paper() + ".new", "w") as f:
+        json.dump(d | {"marks": {str(k): [round(float(x), 2) for x in v] for k, v in marks.items()}, "when": time.strftime("%Y-%m-%d %H:%M")}, f)
+    os.replace(_paper() + ".new", _paper())
+    return marks
+
+
 def on_table(mark) -> np.ndarray:
+    if mark in (s := marks_seen()):
+        return np.array([*s[mark], 0.0]) / 1000.0
     return np.array([*sheet.POINTS[mark], 0.0]) * printed() / 1000.0
+
+
+def corners(arm: int) -> tuple:
+    """The two marks beside the grid this arm reaches: the ones it can touch with the grid and the cubes in their place."""
+    return tuple(k for k in points(arm) if k in sheet.MARKS)
 
 
 def fit(base_pts, table_pts) -> tuple[np.ndarray, float]:
@@ -206,8 +237,19 @@ def lean(base_pts) -> float:
 
 def solve(arm: int, touched: dict) -> Place:
     """The place from this arm's four points (``points``): {point: the fingertips in the base's frame (m)}. Raises ``BadMarks``, with the
-    likely reason, if they don't fit."""
+    likely reason, if they don't fit. From the two corners alone: only if the cameras have seen where those are (``marks_seen``), and how far apart they are is the check."""
     ks = points(arm)
+    if set(touched) == set(two := corners(arm)) and set(two) <= set(marks_seen()):
+        a, c = two
+        b, m = [np.asarray(touched[k], float) for k in two], [on_table(k) for k in two]
+        off = abs(np.linalg.norm(b[0][:2] - b[1][:2]) - np.linalg.norm(m[0] - m[1]))
+        slope = math.atan(abs(b[0][2] - b[1][2]) / np.linalg.norm(m[0] - m[1]))
+        if off > APART_TWO:
+            raise BadMarks(f"marks {a} and {c} are {1000 * off:.1f} mm nearer or farther for the arm than in the photos; the most allowed is {1000 * APART_TWO:.0f}. Touch them again")
+        if slope > LEAN:
+            raise BadMarks(f"one mark is {1000 * abs(b[0][2] - b[1][2]):.0f} mm higher than the other: is the sheet flat, did the fingertips meet the paper on both?")
+        pos, yaw = fit(b, m)
+        return Place(arm, pos, float(yaw), float(off), slope, time.strftime("%Y-%m-%d %H:%M"), {k: v for k, v in zip(two, b)})
     if set(touched) != set(ks):
         raise BadMarks(f"arm {arm} needs the points {', '.join(map(str, ks))}, has {', '.join(map(str, sorted(touched))) or 'none'}")
     three, last = list(ks[:-1]), ks[-1]
