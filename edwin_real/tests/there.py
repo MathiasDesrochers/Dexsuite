@@ -93,6 +93,8 @@ def gone(lab, monkeypatch, *arms, folded: bool = True):
             lab.arms[n].grip = lab.arms[n]._grip_to = 1.0
         others.saw(f"N{n}", SimpleNamespace(q=np.radians(lab.arms[n].q), grip=lab.arms[n].grip), "2026-12-31 17:46")
     monkeypatch.setattr(doctor, "gen3_serials", lambda login: {f"N{n}": f"N{n}" for n in there})
+    read = others._read
+    monkeypatch.setattr(others, "_read", lambda login, serial: None if serial in {f"N{n}" for n in arms} else read(login, serial))
 
 
 def sent(lab) -> dict:

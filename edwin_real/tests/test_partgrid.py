@@ -1,5 +1,6 @@
 """Only some of the grid's four pieces on the sheet (``partgrid.py``): which ones, by any arm's photo; then a whole turn and its reset on half a grid."""
 
+import contextlib
 import math
 import os
 import re
@@ -262,8 +263,8 @@ def test_a_whole_turn_on_a_smaller_sheet(tmp_path, monkeypatch, capsys):
 
 @draws
 def test_the_table_of_2_january(tmp_path, monkeypatch, capsys):
-    """As it was at the real arms: the smaller sheet, the grid put down by eye, one piece partly orange, orange cubes in every row, a white one, and only arm 4 has power.
-    Its player's turn, and then the cube goes back to the pocket it was taken from. The white one isn't taken for an empty pocket."""
+    """As it was at the real arms: the smaller sheet, the grid put down by eye, one piece partly orange, orange cubes in every row, and only arm 4 has power. Its player's
+    turn, and then the cube goes back to the pocket it was taken from."""
     orange_on_top(monkeypatch, "ABCDM", "C", part=True)
     small_sheet(monkeypatch, 0.9417, (1.3, 0.0, -0.85))
     (tmp_path / "paper.json").write_text('{"size": 0.9417}')
@@ -295,6 +296,20 @@ def test_a_white_cube_is_no_empty_pocket(monkeypatch):
     rgb = rough(rgb, rng)
     grid, f = G.find(rgb, T, hidden=hide, paper=0.9417)
     assert G.inside(rgb, grid, f, hide) == {p: "" for p in B.POCKETS} | {"4-1": "orange", "4-2": None, "C4": None}
+
+
+@draws
+def test_a_grid_that_seems_too_low_may_be_the_lens(tmp_path, monkeypatch, capsys):
+    """Its marks have the arm 4 cm higher than its picture: that's refused, and as the camera hasn't said its own lens, that's named too."""
+    with Lab(tmp_path, monkeypatch, at={"orange1": "4-1"}) as lab:
+        lab.marked()
+        p = place.Place.load(str(tmp_path / "place_4.json"))
+        p.pos = p.pos + [0.0, 0.0, 0.044]
+        p.save(str(tmp_path / "place_4.json"))
+        with contextlib.suppress(SystemExit):
+            assert lab.edwin(f"turn photo 4 --out {(tmp_path / 'a').as_posix()} --no-page") != 0
+        said = capsys.readouterr()
+        assert "Or it's the lens" in said.out + said.err
 
 
 @draws

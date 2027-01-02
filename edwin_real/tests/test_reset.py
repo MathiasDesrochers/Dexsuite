@@ -334,6 +334,35 @@ def test_an_arm_folded_by_hand(tmp_path, monkeypatch, capsys):
         assert "Noted: arm 4 is folded, by hand." in said and "ALL HOME: 2 cubes" in said and not sent(lab)[4] and colours(lab.cubes.where()).keys() >= {"4-2"}
 
 
+def test_turned_away_it_leaves_the_next_arms_mark(tmp_path, monkeypatch):
+    """Arms 2 and 3 lost their power where they wait and sank onto themselves, as on 2 January 2027: arm 3's hand lies beside a corner mark of arm 4, which finds a way
+    there or not. Turned on its base by hand, its hand pointing away from the grid, it's well clear: arm 4 touches both its marks and knows where it stands."""
+    from edwin_real import model, move, sheet
+    from edwin_real import place as P
+
+    with Lab(tmp_path, monkeypatch, drawn=False) as lab:
+        lab.marked()
+        gone(lab, monkeypatch, 2, 3, folded=False)                                                                # last seen up there
+        P.marks_seen(sheet.MARKS)
+        os.remove(tmp_path / "place_4.json")
+        noted = lambda n: np.array(others.last_seen()[f"N{n}"]["q_deg"])                                          # noqa: E731
+        mend.folded_by_hand(2)
+        mend.folded_by_hand(3)
+        assert np.allclose(noted(3), [move.table_home(3)[0] / model.DEG, *mend.SUNK[1:] / model.DEG], atol=0.1)
+        mend.folded_by_hand(3, away=True)
+        for n, by_eye in ((2, 0.0), (3, 12.0)):
+            lab.arms[n].q = noted(n) + [by_eye, 0, 0, 0, 0, 0]
+        judge = Judge(lab, monkeypatch)
+        assert lab.edwin("--seat 4 --camera --go --speed 3 touch --corners") == 0
+        p, true = P.Place.load(str(tmp_path / "place_4.json")), lab.true[4]
+        assert np.linalg.norm(p.pos - true.pos) < 0.0025 and abs(p.yaw - true.yaw) < 0.4 * model.DEG and judge.nearest()["an arm"][0] > 100
+        for n in HANDS:                                                                                          # whichever arm it is: its hand points away, as far as its base turns
+            mend.folded_by_hand(n, away=True)
+            q, base = np.radians(noted(n)), P.nominal(n)
+            out, hand = base.pos[:2], base.to_table(model.hand_point(q))[:2] - base.pos[:2]
+            assert out @ hand / np.linalg.norm(out) / np.linalg.norm(hand) > 0.99 and abs(q[0]) < model.LIMIT[0] + 0.1 * model.DEG
+
+
 # ---- behind the games' ``clear()``
 @draws
 def test_clear_in_a_game(tmp_path, monkeypatch, capsys):

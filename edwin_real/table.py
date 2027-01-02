@@ -95,6 +95,11 @@ def colour_of(cube: str) -> str:
     return B.colour(cube)
 
 
+def _lens(glass) -> str:
+    """Another reason for a grid that seems a few cm off: with the book's lens three real cameras came out up to 4 cm too high, with one 1 deg wider they didn't (2 Jan 2027)."""
+    return "" if glass is not boardfind.BOOK else ". Or it's the lens: this camera hasn't said its own, and with the book's the grid can seem 4 cm off. rs-enumerate-devices -c has to list it"
+
+
 def put_together(views: list) -> dict:
     """{pocket: "orange", "blue", "" or None} from several pictures: what any of them says, None if none says or two disagree."""
     out = {}
@@ -330,11 +335,11 @@ class RealTable(Table):
         try:
             f = self._find(shot.rgb, T, (2.0 * move.DEG, 0.015) if place.measured else (7.0 * move.DEG, 0.06), hide, glass)
         except boardfind.NotFound as e:
-            raise Refused(f"arm {arm}'s camera doesn't see the grid where it should be: {e}") from None
+            raise Refused(f"arm {arm}'s camera doesn't see the grid where it should be: {e}{_lens(glass)}") from None
         away = eye._apart(T, f.T)
         if place.measured and (np.linalg.norm(away[:3]) > NEAR_MARKS[0] or np.linalg.norm(away[3:]) > NEAR_MARKS[1]):
             raise Refused(f"in arm {arm}'s picture the grid is {1000 * np.linalg.norm(away[:3]):.0f} mm and {np.linalg.norm(away[3:]) / move.DEG:.1f} degrees from where its "
-                          "marks have it: was the sheet, the grid or the arm moved? Touch its marks again")
+                          f"marks have it: was the sheet, the grid or the arm moved? Touch its marks again{_lens(glass)}")
         self._grid_moved(arm, T, f.T)
         one = 1080 / f.size[1]
         self.hand_glass[arm] = boardfind.Glass(f.fov, (one * f.lens[0], one * f.lens[1]), 0.0005, 0.5)          # its zoom doesn't change

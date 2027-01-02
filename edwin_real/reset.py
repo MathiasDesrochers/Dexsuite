@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from edwin_real import boardfind, eye, fingers, home_folder, look, mend, partgrid
+from edwin_real import boardfind, eye, fingers, home_folder, look, mend, others, partgrid
 from edwin_real.guards import Refused
 from edwin_real.place import printed
 from edwin_real.table import HANDS, RealTable, Setup, colour_of, name_cubes, put_together
@@ -488,9 +488,14 @@ def run(a) -> int:
     from edwin_real.turn import pretend_cubes, stopped_by_hand, typed, who_is_there
 
     say = lambda x: print(x, flush=True)                                                                     # noqa: E731
-    if a.folded:
-        mend.folded_by_hand(a.folded)
-        say(f"Noted: arm {a.folded} is folded, by hand.")
+    if a.away and not a.folded:
+        raise Refused("--away goes with --folded and an arm's number")
+    for n in a.folded or ():
+        mend.folded_by_hand(n, a.away)
+        say(f"Noted: arm {n} is folded, by hand{', its hand pointing away from the grid' if a.away else ''}. The others keep {1000 * others.KEEP_OFF:.0f} mm away from it.")
+    if a.folded and not a.go:
+        say("Nothing moved.")
+        return 0
     out = folder(a.out)
     say(("Pretend arms and cameras: nothing real. " if a.pretend else "The real arms and cameras. ")
         + ("An arm moves only after your Enter." if a.go and not a.yes else "ARMS MOVE WITHOUT ASKING (--yes)." if a.go else "Nothing moves."))
@@ -518,7 +523,9 @@ def arguments(c):
     c.add_argument("--yes", action="store_true", help="without waiting for Enter; where only a person can help, it stops and says so")
     c.add_argument("--any-row", action="store_true", help="a cube is home in any row, whatever its colour: for a table with one colour, or an arm that's alone")
     c.add_argument("--pretend", action="store_true", help="on pretend arms and cameras")
-    c.add_argument("--folded", type=int, choices=HANDS, metavar="ARM", help="this arm doesn't answer any more, and somebody folded it by hand: that's where it is")
+    c.add_argument("--folded", type=int, nargs="+", choices=HANDS, metavar="ARM",
+                   help="these arms don't answer any more and lie folded, by themselves or by hand: noted. Without --go that's all it does")
+    c.add_argument("--away", action="store_true", help="with --folded: and turned on its base until its hand points straight away from the grid. Arm 3 so, for arm 4's corner mark")
     c.add_argument("--out", default="", help="the folder for its photos (default: runs/ in the home folder)")
     c.add_argument("--game", choices=("connect5", "meeting"), default="", help="with --pretend: whose grid lies there")
     c.add_argument("--pretend-seed", type=int, default=0, help="with --pretend: where the pretend arms truly stand")

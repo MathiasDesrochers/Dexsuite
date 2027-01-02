@@ -26,6 +26,7 @@ from fourarms.board import POCKETS
 
 DEG = model.DEG
 FOLDED = 15.0 * DEG        # no joint farther than that from Kinova's Retract, or from behind its base: it's there
+SUNK = np.array([0.0, 20.5, 160.5, 81.0, 35.0, 65.5]) * DEG        # two real arms that lost their power where they wait (2 Jan 2027): the elbow past its limit
 IN_ITS_POCKET = 0.006      # m: a cube held no higher than that over the table is still between its pocket's walls: let go, it stays there
 NEAR_ITS_MIDDLE = 4.0      # mm: and this near the pocket's middle
 LEFT_BY_CTRL_C = "emergency stop"
@@ -91,16 +92,33 @@ def still_lost(serial: dict, plug: dict):
                       f"--folded {n['arm']}")
 
 
-def folded_by_hand(arm: int):
-    """Somebody folded this arm by hand, its power off: that's where it is from now on."""
+def sunk(q) -> np.ndarray:
+    """How an arm lies once its power is gone: folded onto itself, its base and its hand turned as they were in the pose ``q``. Kinova's own fold has the hand on the
+    other side."""
+    q = np.asarray(q, float)
+    how = SUNK if abs(q[3] - SUNK[3]) < abs(q[3] - model.RETRACT[3]) else model.RETRACT
+    return np.r_[q[0], how[1:]]
+
+
+def folded_by_hand(arm: int, away: bool = False):
+    """This arm has no power and lies folded, or somebody folded it by hand: that's where it is from now on. ``away``: and turned on its base by hand until its hand
+    points straight away from the grid. Folded as it comes, its hand is beside a corner mark of the next arm. By eye is enough: the others keep 100 mm from an arm
+    that doesn't answer."""
     from types import SimpleNamespace
 
-    from edwin_real import seats
+    from edwin_real import place, seats
 
     serial = seats.serial_at("gen3_lite", arm)
     if serial is None:
         raise Refused(f"no arm has seat {arm}")
-    others.saw(serial, SimpleNamespace(q=model.RETRACT, grip=1.0), time.strftime("%Y-%m-%d %H:%M, folded by hand"))
+    was = others.last_seen().get(serial, {})
+    q = sunk(np.radians(was["q_deg"])) if was else np.array(model.RETRACT)
+    if away:
+        (x, y, _), yaw = place.told(arm)
+        hand = model.hand_point(q)
+        q[0] += math.atan2(y, x) - yaw - math.atan2(hand[1], hand[0])
+        q[0] = np.clip((q[0] + np.pi) % (2 * np.pi) - np.pi, -model.LIMIT[0], model.LIMIT[0])
+    others.saw(serial, SimpleNamespace(q=q, grip=was.get("grip", 1.0)), time.strftime("%Y-%m-%d %H:%M, folded by hand") + (", its hand away from the grid" if away else ""))
     n = noted()
     if n and n["arm"] == arm:
         _done()
