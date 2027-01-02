@@ -166,6 +166,7 @@ class Turns(Game):
     def __init__(self, s: Settings, table: RealTable, make, log: Log, live, say=print, ask=None, moves: bool = False, yes: bool = False):
         super().__init__(s, table, make, 0, log, live)
         self.say, self.type, self.moves, self.yes, self.told_rules, self.done = say, ask, moves, yes, set(), []
+        self.start: dict = {}                                    # {cube: where the first photo had it}
 
     def path(self, kept: dict) -> str:
         return os.path.abspath(os.path.join(self.log.folder, *kept["file"].split("/")))
@@ -194,6 +195,7 @@ class Turns(Game):
             raise TableStopped(str(e)) from None
         self.taken = time.time()
         now = t.where()
+        self.start = self.start or dict(now)
         if self.done and sorted((p, colour_of(c)) for c, p in was.items()) != sorted((p, colour_of(c)) for c, p in now.items()):
             self.say("Since the last turn something has changed on the table: from here on it's as in this photo.")
         self.says_where(f"arm {seat}'s photo")
@@ -508,7 +510,7 @@ def run(a) -> int:
         if a.reset and code == 0:
             from edwin_real import reset
 
-            code = reset.at_the_end(t, g, a.yes, say)
+            code = reset.at_the_end(t, g, a.yes, say, a.any_row)
     except (TableStopped, Refused) as e:
         say(f"\nIt stopped here: {e}")
         say("Next: ./edwin reset --go finds out how things are, and puts them right." if t.broken else "Nothing was moving.")
@@ -572,6 +574,7 @@ def arguments(c, settings_parser):
     c.add_argument("--game", choices=("connect5", "meeting"), default="connect5", help="whose rules the LLM gets, and whose grid lies there (default: connect5)")
     c.add_argument("--turns", type=int, help="so many turns in a row, arm after arm (default: one each)")
     c.add_argument("--reset", action="store_true", help="after the turns: every cube back in its own pocket, as ./edwin reset")
+    c.add_argument("--any-row", action="store_true", help="with --reset: each cube back in the pocket it was taken from, whatever its colour. For a table with one colour, or an arm that's alone")
     c.add_argument("--yes", action="store_true", help="an arm moves without waiting for Enter")
     c.add_argument("--dry-run", action="store_true", help="the LLM isn't called: what one turn of it would cost")
     c.add_argument("--out", default="", help="the folder for its files (default: runs/ in the home folder)")

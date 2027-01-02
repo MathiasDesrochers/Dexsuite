@@ -362,7 +362,8 @@ class RealTable(Table):
                                      "look red: ./edwin light, once the sheet and the grid lie there" if dark else "")) from None
         pieces = getattr(got[0], "parts", partgrid.WHOLE)
         if pieces != (self._pieces or partgrid.WHOLE):
-            self.say(f"In the photo, {partgrid.in_words(pieces)}.")
+            self.say(f"In the photo, {partgrid.in_words(pieces)}." + ("" if self.paper != 1.0 or pieces == partgrid.WHOLE else
+                     " If more of it lies there, the sheet came out smaller: measure its printed ruler (./edwin paper)"))
         self._pieces = pieces
         self._lies_there(got[0])
         if small:                                                                # the marks the arms touched are on the sheet, and the pockets are the grid's

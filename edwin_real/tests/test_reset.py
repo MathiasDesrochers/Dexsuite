@@ -61,6 +61,18 @@ def test_only_who_is_there():
     assert [x.end for x in todo][-1] == "3-5" and not stays
 
 
+def test_any_row_will_do():
+    """A table with one colour (2 January 2027: eleven orange cubes, three an arm): each is home where it waits, and the one that was played goes back to its pocket."""
+    at, anywhere = {"orange1": "4-1", "orange2": "C2", "orange3": "1-3", "orange4": "2-1"}, {"rows": reset.ANY_ROW, "hands": (4,)}
+    todo, stays = reset.steps(at, own={"orange2": "4-3"}, **anywhere)
+    assert [(x.cube, x.end) for x in todo] == [("orange2", "4-3")] and not stays
+    todo, stays = reset.steps(at, **anywhere)
+    assert [(x.cube, x.end in B.WAITING) for x in todo] == [("orange2", True)] and not stays            # the nearest one it can reach
+    assert reset.steps({c: p for c, p in at.items() if p != "C2"}, **anywhere) == ([], {})
+    todo, stays = reset.steps(at, unsure=[p for p in B.WAITING if p not in at.values()], **anywhere)
+    assert not todo and stays == {"orange2": "no free pocket of any row that an arm reaches"}
+
+
 @pytest.mark.parametrize("game", ["connect5", "meeting"])
 def test_any_table_comes_home_on_paper(game):
     lids = B.LIDS if game == "meeting" else ()

@@ -11,8 +11,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import Lab, can_draw  # noqa: E402
-from test_turn import long, whole_turn  # noqa: E402
-from there import Typist, sent  # noqa: E402
+from test_turn import long, models, rows, whole_turn  # noqa: E402
+from there import Typist, gone, sent  # noqa: E402
 
 from edwin_real import boardfind as F  # noqa: E402
 from edwin_real import fingers, look, place, reset, sheet, turn  # noqa: E402
@@ -20,6 +20,7 @@ from edwin_real import partgrid as G  # noqa: E402
 from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import scene  # noqa: E402
+from fourarms.standin import Standin  # noqa: E402
 
 draws = pytest.mark.skipif(not can_draw(), reason="this PC can't draw")
 H, OUT, ARM = B.PITCH / 2, B.GRID["outline"]["out"], B.GRID["outline"]["arm"]
@@ -260,6 +261,43 @@ def test_a_whole_turn_on_a_smaller_sheet(tmp_path, monkeypatch, capsys):
 
 
 @draws
+def test_the_table_of_2_january(tmp_path, monkeypatch, capsys):
+    """As it was at the real arms: the smaller sheet, the grid put down by eye, one piece partly orange, orange cubes in every row, a white one, and only arm 4 has power.
+    Its player's turn, and then the cube goes back to the pocket it was taken from. The white one isn't taken for an empty pocket."""
+    orange_on_top(monkeypatch, "ABCDM", "C", part=True)
+    small_sheet(monkeypatch, 0.9417, (1.3, 0.0, -0.85))
+    (tmp_path / "paper.json").write_text('{"size": 0.9417}')
+    at = dict(zip((f"orange{n}" for n in range(1, 11)), ("2-1", "2-2", "2-3", "3-1", "3-2", "3-3", "1-1", "1-2", "4-1", "4-3")))
+    with Lab(tmp_path, monkeypatch, at=at) as lab:
+        lab.marked()
+        gone(lab, monkeypatch, 2, 3)
+        monkeypatch.setattr(turn, "typed", Typist())
+        with Standin(seed=3) as server:
+            line = f"turn 4 --model good --models {models(tmp_path, server.address)} --no-page --go --reset"
+            assert lab.edwin(f"{line} --any-row --out {(tmp_path / 'a').as_posix()}") == 0
+            said, one = capsys.readouterr().out, rows(tmp_path / "a", "turn")[0]
+            assert one["outcome"] == "placed" and one["moved"]["arm"] == 4 and one["moved"]["start"] in ("4-1", "4-3") and one["after"]["agrees"] is True
+            assert "ALL HOME: 10 cubes, each in a pocket of a row, after 1 move." in said and lab.cubes.where() == at
+
+
+@draws
+def test_a_white_cube_is_no_empty_pocket(monkeypatch):
+    from edwin_real.pretendcam import Drawn, _slightly, rough, standing
+
+    small_sheet(monkeypatch, 0.9417, (1.3, 0.0, -0.85))
+    monkeypatch.setattr(scene, "BLUE", (0.93, 0.92, 0.90))                                         # the blue cube is the white one here
+    rng, hide, drawn = np.random.default_rng(4), fingers.hidden(look.OPEN), Drawn()
+    try:
+        rgb = drawn.photo(4, standing(), {"orange1": (*B.POCKETS["4-1"], B.CUBE / 2), "blue1": (*B.POCKETS["4-2"], B.CUBE / 2), "blue2": (*B.POCKETS["C4"], B.CUBE / 2)}, held=_slightly(rng))
+        T = drawn.camera(4)
+    finally:
+        drawn.close()
+    rgb = rough(rgb, rng)
+    grid, f = G.find(rgb, T, hidden=hide, paper=0.9417)
+    assert G.inside(rgb, grid, f, hide) == {p: "" for p in B.POCKETS} | {"4-1": "orange", "4-2": None, "C4": None}
+
+
+@draws
 def test_it_says_when_the_grid_lies_off_the_sheets_marks(tmp_path, monkeypatch, capsys):
     """The arms touched the sheet's own marks, then the grid was put down a degree off: they would put cubes down on its walls. What the cameras say of the marks is meant then."""
     small_sheet(monkeypatch, 0.9417, (1.0, 0.5, 1.0))
@@ -278,9 +316,9 @@ def test_it_says_when_the_grid_lies_off_the_sheets_marks(tmp_path, monkeypatch, 
         p.marks = {k: np.zeros(3) for k in place.corners(3)}
         p.save(str(tmp_path / "place_3.json"))
         assert lab.edwin(f"turn photo 3 --out {(tmp_path / 'b2').as_posix()} --no-page") == 0 and words not in capsys.readouterr().out
-        (tmp_path / "paper.json").unlink()                       # nobody said that it came out smaller
-        assert lab.edwin(f"turn photo 3 --out {(tmp_path / 'c').as_posix()} --no-page") == 1
-        assert "If its printed ruler isn't 100 mm long: ./edwin paper" in capsys.readouterr().out and not any(sent(lab).values())
+        (tmp_path / "paper.json").unlink()                       # nobody said that it came out smaller: it finds no grid, or pieces of one
+        lab.edwin(f"turn photo 3 --out {(tmp_path / 'c').as_posix()} --no-page")
+        assert "./edwin paper" in capsys.readouterr().out and not any(sent(lab).values())
 
 
 @draws
