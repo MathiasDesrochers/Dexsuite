@@ -101,7 +101,7 @@ def test_the_photo_of_one_and_of_all(tmp_path, monkeypatch, capsys):
     with Lab(tmp_path, monkeypatch, at=at) as lab:
         lab.marked()
         lab.stand_up()
-        assert lab.edwin("arm1 --once") == 0
+        assert lab.edwin("arm1 --once --port 0") == 0
         before = sent(lab)
         for line, seats in (("turn photo 4", (4,)), ("turn photo all", B.SEATS)):
             out = tmp_path / line.replace(" ", "_")
@@ -408,7 +408,7 @@ def test_the_four_in_their_order_twice_then_the_reset(tmp_path, monkeypatch, cap
     with Lab(tmp_path, monkeypatch, game) as lab:
         lab.marked()
         lab.stand_up()
-        assert lab.edwin("arm1 --once") == 0
+        assert lab.edwin("arm1 --once --port 0") == 0
         typist, out = Typist(), tmp_path / "out"
         monkeypatch.setattr(turn, "typed", typist)
         assert lab.edwin(f"turn all --turns 8 --game {game} --team follower --go --reset --out {out.as_posix()} --no-page") == 0

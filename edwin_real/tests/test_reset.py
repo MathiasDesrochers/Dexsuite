@@ -101,7 +101,7 @@ def comes_home(tmp_path, monkeypatch, capsys, game: str, at: dict):
     with Lab(tmp_path, monkeypatch, game, at=at) as lab:
         lab.marked()
         lab.stand_up()
-        assert lab.edwin("arm1 --once") == 0
+        assert lab.edwin("arm1 --once --port 0") == 0
         judge, out = Judge(lab, monkeypatch), tmp_path / "out"
         monkeypatch.setattr(turn, "typed", Typist())
         capsys.readouterr()
@@ -373,7 +373,7 @@ def test_clear_in_a_game(tmp_path, monkeypatch, capsys):
     with Lab(tmp_path, monkeypatch) as lab:
         lab.marked()
         lab.stand_up()
-        assert lab.edwin("arm1 --once") == 0
+        assert lab.edwin("arm1 --once --port 0") == 0
         t = RealTable("connect5", setup=Setup(True, 3.0, True, True, str(tmp_path / "logs")))
         try:
             t.put(4, "C3")
