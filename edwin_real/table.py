@@ -11,9 +11,9 @@ The arms wait over the board, where their own cameras see it: a move starts and 
 and the cells empty, or the game doesn't start and says which pocket is wrong. After it every cube is put back, and they look again.
 
 **A move**: the board has to be where it was in arm 1's picture; the way is worked out whole, then checked by the guards, then played
-(``move.play``). The fingers say whether the cube is there. If it slips and falls back into its pocket, or they close on nothing, it's tried once more;
-anything else stops the game and says which cube is where (``TableStopped``). **A picture** for a player is checked too: a cube that isn't where the game
-has it stops the game.
+(``move.play``). Whether the cube came along is told by a photo after it, since the real fingers can't tell (``mend.TELL``); pretend ones say it
+themselves. If it's still in its pocket, it's tried once more; anything else stops the game and says which cube is where (``TableStopped``).
+**A picture** for a player is checked too: a cube that isn't where the game has it stops the game.
 
 **With what's there** (``Setup.some``, for ``turn`` and ``reset``): any of the arms, cameras and cubes, the cubes anywhere. Nothing is taken from memory:
 ``see`` looks, and ``take`` goes by what it saw. A pocket nobody can read counts as full. An arm that isn't there is where it was last seen, and the
@@ -151,7 +151,7 @@ class RealTable(Table):
         self.unsure, self.photos, self.failed = set(), {}, {}
         self.off, self.dark, self._cable = {}, {}, {}            # with what's there: {arm: why it doesn't answer}, {seat: why its camera is dark}, {arm: its cable}
         self.say, self._st, self.rows = s.say, contextlib.ExitStack(), []
-        self.watch, self.first, self.hand_glass, self._built, self._fresh = None, {}, {}, {}, {}
+        self.watch, self.first, self.hand_glass, self._built, self._fresh, self._after = None, {}, {}, {}, {}, {}
         self._pieces = None                                      # which of the grid's pieces lie there (``partgrid``). None: not known yet
         if s.logs:
             os.makedirs(s.logs, exist_ok=True)
@@ -429,11 +429,11 @@ class RealTable(Table):
         """The seats whose camera can look now."""
         return tuple(k for k in B.SEATS if not self.cant_look(k))
 
-    def see(self, seats, keep: bool = False) -> dict:
+    def see(self, seats, keep: bool = False, after: bool = False) -> dict:
         """{pocket: "orange", "blue", "" or None} by these seats' cameras, now. ``photos``: what each one saw; ``failed``: {seat: why it has none}.
-        ``keep``: the next ``picture`` of each is this one."""
+        ``keep``: the next ``picture`` of each is this one. ``after``: one taken since the last move, to see if its cube came along, is used again."""
         self._alive()
-        self.photos, self.failed, self._fresh = {}, {}, {}
+        self.photos, self.failed, self._fresh = {}, {}, {k: self._after[k] for k in seats if k in self._after} if after else {}
         for k in seats:
             try:
                 got = self._look(k)
@@ -554,8 +554,8 @@ class RealTable(Table):
         if not self.s.moves:
             raise TableStopped("nothing moves without --go")
         cube, arm, start, pocket, way, t0 = p.cube, p.arm, p.start, p.end, p.way, time.time()
-        link, pl, r, self._fresh = self.links[arm], self._planner(arm), None, {}
-        rest = {c: k for c, k in self._stands().items() if c != cube}
+        link, pl, r, self._fresh, self._after = self.links[arm], self._planner(arm), None, {}, {}
+        rest, tell = {c: k for c, k in self._stands().items() if c != cube}, mend.TELL or not self.s.go
         for again in (False, True):
             try:
                 if again:
@@ -563,7 +563,9 @@ class RealTable(Table):
                     self._quiet(arm)
                     way = pl.way(cube, pocket, self._stands(), link.read().q)
                 with mend.under_way(link, arm, cube, start, pocket) if self.s.go else contextlib.nullcontext():
-                    r = move.play(link, way, self.places[arm], self.s.speed, True, pl, rest, self.say)
+                    r = move.play(link, way, self.places[arm], self.s.speed, tell, pl, rest, self.say if tell else lambda t: self.say(t.replace("no cube,", cube, 1)))
+                if r["ok"] and not tell:
+                    r |= self._came_along(arm, cube, start, pocket)
             except plan.NoWay as e:
                 raise self._stop(f"{cube} is back in {start}, and there's no way now: {e}") from None
             except Refused as e:                             # before anything moved, or on the way home
@@ -579,6 +581,34 @@ class RealTable(Table):
                 raise self._stop(f"{r['reason']}. {cube} isn't in a pocket for sure: it's near {r.get('near') or start}. {then}")
         raise self._stop(f"twice: {r['reason']}. {cube} is in {start}, where it was. Look at the cube and at arm {arm}'s fingers"
                          + ("" if self.s.some else ", put the cubes back and start again"))
+
+    def _came_along(self, arm: int, cube: str, start: str, pocket: str) -> dict:
+        """After a move, by a photo of the arm that made it, and by the others' where that one can't tell: is the cube there? In ``move.play``'s words.
+        What no photo can tell isn't a reason to stop here: whoever looks next says so, and its old pocket counts as full till then."""
+        why, colour, self._after, was, now = "", colour_of(cube), {}, None, None
+        for k in (arm, *(e for e in self.eyes() if e != arm)):
+            try:
+                if no := self.cant_look(k):
+                    raise Refused(no)
+                self._after[k] = self._look(k)
+            except (Refused, ArmError, CameraError) as e:
+                why = why or f" ({e})"
+                continue
+            seen = put_together([x[2] for x in self._after.values()])
+            was, now = seen[start], seen[pocket]
+            if was is not None and now is not None:
+                break
+        if was is None and now is None:
+            self.say(f"   No photo says if {cube} is in {pocket}{why}: look at it yourself")
+            if self.s.pictures:
+                self.unsure.add(start)
+            return {"ok": True}
+        if was == colour and now != colour:
+            return {"ok": False, "at": start, "reason": f"the photo after it shows {cube} still in {start}: arm {arm}'s fingers didn't take it along"}
+        if differences({start: was, pocket: now}, {cube: pocket}):
+            return {"ok": False, "at": None, "near": f"{start}, {pocket} or the way between them", "reason": "the photo after it shows something else than it should: "
+                    + in_words(differences(seen, {**self.at, cube: pocket}, self.lids))}
+        return {"ok": True}
 
     def _planner(self, arm: int) -> plan.Planner:
         """This arm's planner, around the others where they are now: made again once one of them stands somewhere else."""

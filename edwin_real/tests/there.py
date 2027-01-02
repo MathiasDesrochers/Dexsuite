@@ -27,6 +27,7 @@ from fourarms import arm as A  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import plan  # noqa: E402
 
+FELT = 0.024        # m: for ``pretend.WIDE``: as the real fingers on 1 Jan 2027: closed on a cube they get to the 25 mm they're asked for, as around nothing
 MOVING = ("ExecuteWaypointTrajectory", "PlayPreComputedJointTrajectory", "SendGripperCommand", "ExecuteAction")
 
 

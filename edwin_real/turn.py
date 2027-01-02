@@ -298,10 +298,11 @@ class Turns(Game):
         if eye is None:
             self.say("   No photo after it: no camera looks any more.")
             return {"agrees": None}
-        seen = t.see((eye,))
-        if eye in t.failed:
+        seen = t.see((eye, *(k for k in t._after if k != eye)), after=True)
+        if not t.photos:
             self.say(f"   No photo after it: {t.failed[eye]}")
             return {"agrees": None, "why": t.failed[eye]}
+        eye = eye if eye in t.photos else next(iter(t.photos))
         kept = self.log.picture(t.photos[eye].rgb, f"{self.n + 1:02d}-seat{eye}-after.png")
         wrong, unread = differences(seen, t.at, t.lids), [k for k in (p.start, p.end) if seen.get(k) is None]
         self.say(f"\nTHE PHOTO AFTER, by arm {eye}'s camera\n   kept: {self.path(kept)}")

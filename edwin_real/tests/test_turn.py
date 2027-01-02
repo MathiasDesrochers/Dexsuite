@@ -6,16 +6,19 @@ import os
 import random
 import re
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import Lab, can_draw  # noqa: E402
-from there import Typist, colours, gone, sent, waits  # noqa: E402
+from there import FELT, Person, Typist, colours, gone, sent, waits  # noqa: E402
 
-from edwin_real import turn  # noqa: E402
-from edwin_real.table import colour_of  # noqa: E402
+from edwin_real import model as M  # noqa: E402
+from edwin_real import pretend, turn  # noqa: E402
+from edwin_real.table import RealTable, colour_of  # noqa: E402
+from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import play, screen  # noqa: E402
 from fourarms.log import read  # noqa: E402
@@ -267,6 +270,61 @@ def test_a_whole_turn_with_one_arm_and_one_cube(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize("arm, others_are, seed", [(2, "folded", 2), (3, "folded", 8), (4, "waiting", 9), (2, "waiting", 7), (3, "waiting", 3)])
 def test_a_whole_turn_of_each(tmp_path, monkeypatch, capsys, arm, others_are, seed):
     whole_turn(tmp_path, monkeypatch, capsys, arm, others_are, seed)
+
+
+# ---- did the cube come along? The real fingers can't say
+@pytest.mark.parametrize("was, now, ok, at", [("", "blue", True, None), (None, "blue", True, None), ("", None, True, None), (None, None, True, None), ("blue", "", False, "4-2"),
+                                              ("blue", None, False, "4-2"), ("", "", False, None), (None, "", False, None), ("blue", "blue", False, None), ("", "orange", False, None)])
+def test_what_a_photo_after_a_move_can_say(was, now, ok, at):
+    """``was``, ``now``: what it shows in the pocket the cube came from, and in the one it went to. None: it can't be told."""
+    sees, said = lambda a, b: (None, None, {p: "" for p in B.POCKETS} | {"4-2": a, "C3": b}), []                     # noqa: E731
+    t = SimpleNamespace(eyes=lambda: (2, 4), cant_look=lambda k: "", s=SimpleNamespace(pictures=True), at={"blue1": "4-2"}, lids=(), unsure=set(), say=said.append)
+    t._look = lambda k: sees(was, now)
+    got = RealTable._came_along(t, 4, "blue1", "4-2", "C3")
+    assert got["ok"] == ok and got.get("at") == at and (ok or "the photo after it shows" in got["reason"])
+    assert list(t._after) == ([4] if None not in (was, now) else [4, 2])                                          # the arm's own camera first, another one only if it can't tell
+    assert (t.unsure == {"4-2"} and "look at it yourself" in said[0]) if was is now is None else (not t.unsure and not said)
+    t._look = lambda k: sees(None, None) if k == 4 else sees("", "blue")
+    assert RealTable._came_along(t, 4, "blue1", "4-2", "C3") == {"ok": True}
+
+
+@draws
+@pytest.mark.parametrize("what", ["it came along", "beside it once", "lost on the way", "its camera dies",
+                                  pytest.param("beside it twice", marks=long), pytest.param("it falls back", marks=long)])
+def test_fingers_that_feel_nothing(tmp_path, monkeypatch, capsys, what):
+    """As the real ones on 1 Jan 2027: around a cube they read what they read around nothing. The photo after the move counts: the cube still there is taken
+    once more, one that's gone stops it, and the reset puts things right. No second photo of the same thing."""
+    monkeypatch.setattr(pretend, "WIDE", FELT)
+    with Lab(tmp_path, monkeypatch, at={"blue1": "4-2"}) as lab:
+        lab.marked()
+        beside, take, photo, out = [None] * {"beside it once": 1, "beside it twice": 2}.get(what, 0), lab.cubes.take, lab.eyes.take, tmp_path / "out"
+        down = lambda arm: lab.true[arm].to_table(M.hand_point(np.radians(lab.arms[arm].q)))[2] < 0.05                # noqa: E731
+
+        def closes(arm, q):
+            return beside.pop() if beside and down(arm) else take(arm, q)
+
+        def looks(seat, wait=0.0):
+            if what == "its camera dies" and seat == 4 and lab.pictures.count(4):
+                raise CameraError("camera 4 gives no picture")
+            return photo(seat, wait)
+
+        monkeypatch.setattr(lab.cubes, "take", closes)
+        monkeypatch.setattr(lab.eyes, "take", looks)
+        lab.cubes.slips, before = {"lost on the way": [4.0], "it falls back": [0.4]}.get(what, []), len(lab.pictures)
+        capsys.readouterr()
+        code, said = lab.edwin(f"turn 4 --go --yes --no-page --out {out.as_posix()}"), capsys.readouterr().out
+        one, at, by = rows(out, "turn")[0], lab.cubes.where()["blue1"], lab.pictures[before:]
+        assert all(waits(lab, n) for n in lab.arms) and not (tmp_path / "moving.json").exists() and "it holds something" not in said, said
+        if what in ("lost on the way", "beside it twice"):
+            assert code == 1 and "stopped" in one["moved"] and "./edwin reset --go" in said, said
+            words = "isn't in a pocket for sure: it's near 4-2, " if what == "lost on the way" else "twice: the photo after it shows blue1 still in 4-2"
+            assert words in said and (at == "4-2") == (what == "beside it twice"), said
+            monkeypatch.setattr(turn, "typed", Person(lab))
+            assert lab.edwin(f"reset --go --out {(tmp_path / 'b').as_posix()}") == 0 and "ALL HOME: 1 cube" in capsys.readouterr().out
+            return
+        assert code == 0 and one["moved"]["end"] == one["choice"] == at and one["after"]["agrees"] is True, said
+        assert said.count("Once more") == (what in ("beside it once", "it falls back")) and one["after"]["by"] == (2 if what == "its camera dies" else 4), said
+        assert by == {"it came along": [4, 4], "its camera dies": [4, 2]}.get(what, [4, 4, 4]), by
 
 
 @draws

@@ -4,8 +4,8 @@
 program dies and the arm falls silent, every command knows that nobody knows where it stands, and moves nothing near it.
 
 **An arm that answers** but doesn't wait (``stopped``): folded or behind its base it's out of the way and stays there. Else it was stopped in the middle
-of something: ``bring_back`` looks at its fault, feels whether its fingers hold a cube, lets it go if it's down in a pocket, and brings the arm
-straight up and back to where it waits, every pocket counted as full. Each step is said first and waits for somebody's Enter.
+of something: ``bring_back`` looks at its fault and at how far its fingers are closed, lets a cube they may hold go, in its pocket if it's down in
+one, and brings the arm straight up and back to where it waits, every pocket counted as full. Each step is said first and waits for somebody's Enter.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ FOLDED = 15.0 * DEG        # no joint farther than that from Kinova's Retract, o
 IN_ITS_POCKET = 0.006      # m: a cube held no higher than that over the table is still between its pocket's walls: let go, it stays there
 NEAR_ITS_MIDDLE = 4.0      # mm: and this near the pocket's middle
 LEFT_BY_CTRL_C = "emergency stop"
+TELL = False               # do the real fingers feel a cube? On 1 Jan 2027, closed on one, they got to the 25 mm they were asked for, as around nothing
 
 
 # ---- the note ----------------------------------------------------------------------------------------------------------
@@ -121,10 +122,13 @@ def stopped(table) -> list:
 
 
 def holds(link) -> bool:
-    """Is a cube between its fingers? They're asked to close a little further than a cube is wide, and stop on it."""
+    """Is a cube between its fingers? They're asked to close a little further than a cube is wide, and stop on it. If they can't feel it (``TELL``):
+    may one be there? They're neither closed nor as wide open as around a cube they haven't taken."""
     g = link.read().grip
     if g <= move.OPEN or g >= move.CLOSED:
         return False
+    if not TELL:
+        return model.width_for(g) < plan.SIDE + plan.SIDE_GAP
     return bool(link.gripper(model.grip_for(plan.SIDE - move.SQUEEZE)).get("holds"))
 
 
@@ -162,18 +166,18 @@ def bring_back(table, arm: int, ask, yes: bool = False):
     if s.faults:
         if any(LEFT_BY_CTRL_C not in f.lower() for f in s.faults):
             raise Refused(f"arm {arm} is in fault ({', '.join(s.faults)}): look at why, then ./edwin --seat {arm} --go clear, and the same line again")
-        must(f"Arm {arm} holds where it was stopped: that's what Ctrl+C leaves, Kinova's emergency stop. Enter: the stop is lifted. It doesn't move yet.", True)
+        must(f"Arm {arm} holds where it was stopped: that's what Ctrl+C and ./edwin stop leave, Kinova's emergency stop. Enter: the stop is lifted. It doesn't move yet.", True)
         link.clear_fault()
-    held = holds(link)
+    held, has = holds(link), "holds" if TELL else "may hold"
     s = link.read()
     k, off, high, lean = where(place, s.q, s.grip)
     if held and high <= IN_ITS_POCKET and off <= NEAR_ITS_MIDDLE:
-        must(f"Arm {arm} holds a cube that's down in {k}. Enter: its fingers open and leave it there, then it goes straight up and back to where it waits.")
+        must(f"Arm {arm} {has} a cube that's down in {k}. Enter: its fingers open and leave it there, then it goes straight up and back to where it waits.")
         link.gripper(plan.ratio(plan.grasp(min(lean, max(plan.LEANS))).open))
     elif held:
-        must(f"Arm {arm} holds a cube in the air, near {k}. HOLD YOUR HAND UNDER THE CUBE. Enter: its fingers open. The arm doesn't move.", True)
+        must(f"Arm {arm} {has} a cube in the air, near {k}. HOLD YOUR HAND UNDER ITS FINGERS. Enter: they open. The arm doesn't move.", True)
         link.gripper(plan.ratio(plan.grasp(0.0).open))
-        must(f"Take the cube away, and your hand. Enter: arm {arm} goes straight up and back to where it waits.", True)
+        must(f"Take the cube away{'' if TELL else ', if there was one'}, and your hand. Enter: arm {arm} goes straight up and back to where it waits.", True)
     else:
         must(f"Arm {arm} stands near {k}, nothing in its fingers. Enter: it goes straight up and back to where it waits.")
     move.home(link, table._planner(arm), place, {f"what's in {p}": p for p in POCKETS}, table.s.speed)

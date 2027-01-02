@@ -11,9 +11,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import HANDS, Lab, can_draw  # noqa: E402
-from there import Breaks, Judge, Person, Tilted, Typist, colours, crooked, ctrl_c, gone, killed, lies, moved, quat, sent, waits  # noqa: E402
+from there import FELT, Breaks, Judge, Person, Tilted, Typist, colours, crooked, ctrl_c, gone, killed, lies, moved, quat, sent, waits  # noqa: E402
 
-from edwin_real import doctor, mend, others, reset, turn  # noqa: E402
+from edwin_real import doctor, mend, others, pretend, reset, turn  # noqa: E402
 from edwin_real.table import RealTable, colour_of  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import plan  # noqa: E402
@@ -220,6 +220,7 @@ def test_a_mistaken_photo(tmp_path, monkeypatch, capsys):
 # ---- T7: stopped in the middle
 PARTS = {1: "opening its fingers", 2: "on its way down to the cube", 3: "closing on it", 4: "carrying it", 5: "letting go", 6: "on its way up", 7: "closing its fingers",
          8: "touching the cube", 9: "on its way back"}
+SHORT = [("ctrl+c", 4), ("killed", 2), ("the cable", 4), ("./edwin stop", 4)]                                   # the last one: typed in another terminal
 
 
 def broken(tmp_path, monkeypatch, capsys, how: str, k: int, line: str = "turn 4 --go --yes", part: float = 0.5):
@@ -228,12 +229,13 @@ def broken(tmp_path, monkeypatch, capsys, how: str, k: int, line: str = "turn 4 
         lab.marked()
         arm, person = lab.arms[4], Person(lab)
         monkeypatch.setattr(turn, "typed", person)
+        monkeypatch.setattr(pretend, "WIDE", FELT)
         monkeypatch.setattr(doctor, "gen3_serials", lambda login: {f"N{n}": f"N{n}" for n, s in lab.arms.items() if not s.muted})
         full = f"{line} --out {(tmp_path / 'a').as_posix()}" + (" --no-page" if line.startswith("turn") else "")
         if how == "killed":
             said = killed(lab, full, 4, k, part)
         else:
-            once = Breaks(lab, monkeypatch, 4, k, part, ctrl_c if how == "ctrl+c" else lambda s: s.mute())
+            once = Breaks(lab, monkeypatch, 4, k, part, {"ctrl+c": ctrl_c, "the cable": lambda s: s.mute(), "./edwin stop": lambda s: lab.edwin("stop")}[how])
             code = lab.edwin(full)
             said = capsys.readouterr().out
             assert once.done and code == (130 if how == "ctrl+c" else 1), (code, said)
@@ -262,15 +264,22 @@ def wait_still(s, most: float = 5.0):
     time.sleep(0.1)
 
 
+@pytest.mark.parametrize("mm, may", [(122, False), (47, False), (38, True), (25, True), (2, False)])
+def test_may_it_hold_a_cube(mm, may):
+    """The fingers wide open, open around a cube, closing on it, closed on it, closed: what an arm that was stopped may have between them."""
+    link = type("L", (), {"read": lambda self: type("S", (), {"grip": mend.model.grip_for(mm / 1000)})()})()
+    assert not mend.TELL and mend.holds(link) is may
+
+
 @draws
-@pytest.mark.parametrize("how, k", [("ctrl+c", 4), ("killed", 2), ("the cable", 4)])
+@pytest.mark.parametrize("how, k", SHORT)
 def test_stopped_in_the_middle(tmp_path, monkeypatch, capsys, how, k):
     broken(tmp_path, monkeypatch, capsys, how, k)
 
 
 @long
 @draws
-@pytest.mark.parametrize("how, k", [(h, k) for h in ("ctrl+c", "killed", "the cable") for k in PARTS if (h, k) not in (("ctrl+c", 4), ("killed", 2), ("the cable", 4))])
+@pytest.mark.parametrize("how, k", [(h, k) for h, _ in SHORT for k in PARTS if (h, k) not in SHORT])
 def test_stopped_at_each_step(tmp_path, monkeypatch, capsys, how, k):
     broken(tmp_path, monkeypatch, capsys, how, k)
 
