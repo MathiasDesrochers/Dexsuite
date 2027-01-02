@@ -251,6 +251,13 @@ def test_what_it_says_no_to(page, tmp_path):
     assert page.until(lambda s: True)["phase"] == "idle"
 
 
+def test_how_fast_the_real_table_may_go(page, tmp_path):
+    for speed in (0, 4.5, float("nan")):
+        with pytest.raises(SystemExit, match="from 1, slow, to 4"):
+            Panel(str(tmp_path / "other"), str(tmp_path / "models.ini"), 0, speed=speed)
+    assert page("/choices")[1]["real"] | {"no": ""} == {"no": "", "go": False, "speed": 3.0}
+
+
 def test_nobody_gets_in_without_the_key(page):
     me = Caller(page.p.receiver, page.do("invite")["ticket"])
     for path in ("/state", "/choices", "/map", "/pictures/0000/01-seat2.png"):

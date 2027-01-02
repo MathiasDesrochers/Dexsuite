@@ -108,7 +108,7 @@ def panel(args) -> int:
     from fourarms.panel import Panel, serve
 
     signal.signal(signal.SIGTERM, signal.default_int_handler)            # ended from outside: as Ctrl+C, so that no arm goes on
-    with Panel(args.out, args.models, args.players, args.listen, args.go) as p:
+    with Panel(args.out, args.models, args.players, args.listen, args.go, args.speed) as p:
         server = serve(p, args.port)
         url = f"http://127.0.0.1:{server.server_address[1]}/#{p.key}"
         print(f"The panel: {url}\n(only with the part behind the #: it's the key)\nPlayers come in at {p.receiver.address}. Ctrl+C closes both", flush=True)
@@ -209,6 +209,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", default="runs/panel", help="the folder for the games")
     p.add_argument("--open", action="store_true", help="open it in the browser")
     p.add_argument("--go", action="store_true", help="the real table is the real arms. Without it: pretend arms and cameras, the same code")
+    p.add_argument("--speed", type=float, default=3.0, help="how fast the real table's arms go: 1, slow, to 4 (default: 3)")
     p.set_defaults(do=panel)
     p = sub.add_parser("replay", help="play logged games again from their files, and say if they end the same")
     p.add_argument("runs", help="a run's folder, or one game's file")

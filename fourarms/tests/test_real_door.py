@@ -78,7 +78,7 @@ def test_nothing_moves_before_the_door_and_the_yes_and_stop_stops_in_the_middle(
     assert page.start(table="real", team="outside", see="picture", tries=4) == {}
     x = me.turn(2)
     joints = Joints(page.p.table)
-    assert x["picture"] and joints.still(0.5), "a picture needs no move"
+    assert x["picture"] and joints.still(0.5) and page.p.table.s.speed == page.p.speed == 3.0 and not page.p.table.s.go, "a picture needs no move"
     me("/answer", {"turn": x["turn"], "text": says(x, "C3")})
     s = page.until(lambda s: s["door"]["wants"], 30)
     w = s["door"]["wants"]

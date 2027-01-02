@@ -51,8 +51,10 @@ def real_table() -> str:
 
 
 class Panel:
-    def __init__(self, out: str = "runs/panel", models_file: str = "models.ini", players: int = PORT, listen: str = "127.0.0.1", go: bool = False):
-        self.out, self.models, self.go = os.path.normpath(out), models_file, go
+    def __init__(self, out: str = "runs/panel", models_file: str = "models.ini", players: int = PORT, listen: str = "127.0.0.1", go: bool = False, speed: float = 3.0):
+        if not 0.05 <= speed <= 4:
+            raise SystemExit(f"--speed is from 1, slow, to 4, not {speed:g}")
+        self.out, self.models, self.go, self.speed = os.path.normpath(out), models_file, go, speed              # go, speed: for the real table
         self.key = secrets.token_urlsafe(18)
         self.receiver = Receiver(players, listen)
         self.lock = threading.Lock()                             # for what the page asks, one thing at a time. Stop doesn't take it
@@ -117,8 +119,8 @@ class Panel:
             return open_table(s.table, game=s.game, plates=s.plates, helped=s.arm1 == "helped")
         from edwin_real.table import RealTable, Setup
 
-        self.say("The real arms" if self.go else "Pretend arms and cameras, the real table's own code: nothing real")
-        return RealTable(s.game, s.plates, True, Setup(go=self.go, logs=os.path.join(self.folder, "arms"), say=self.say))
+        self.say(f"The real arms, at speed {self.speed:g} of 4" if self.go else "Pretend arms and cameras, the real table's own code: nothing real")
+        return RealTable(s.game, s.plates, True, Setup(go=self.go, speed=self.speed, logs=os.path.join(self.folder, "arms"), say=self.say))
 
     def _play(self, s: Settings) -> None:
         self.table = self._open(s)
@@ -250,7 +252,7 @@ class Panel:
             found = {}
             self.say(str(e))
         show = [f for f in fields(Settings) if f.name not in NOT_HERE and f.name not in ("game", "team")]
-        return {"free": list(FREE), "models": found, "real": {"no": self.no_real, "go": self.go}, "address": self.receiver.address,
+        return {"free": list(FREE), "models": found, "real": {"no": self.no_real, "go": self.go, "speed": self.speed}, "address": self.receiver.address,
                 "settings": {f.name: {"default": f.default, "help": HELP[f.name], "may": CHOICES.get(f.name)} for f in show}}
 
     def state(self) -> dict:
