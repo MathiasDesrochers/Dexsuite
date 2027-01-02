@@ -107,3 +107,20 @@ def test_the_sheet_is_the_boards():
 
     assert all(np.allclose(v, POCKETS[c]) for c, v in sheet.CELLS.items())
     assert sorted(map(tuple, np.round(sheet.GRID["pockets"], 1).tolist())) == sorted(tuple(map(float, v)) for v in POCKETS.values())
+
+
+def test_a_sheet_that_came_out_smaller(tmp_path, monkeypatch):
+    """Printed at 94.2 %, "fit to page": its marks are nearer to each other. Once the code knows, the place is as right as on a whole one; before, it says no."""
+    monkeypatch.setenv("EDWIN_REAL_HOME", str(tmp_path))
+    true = P.Place(4, np.array([-0.449, 0.006, 0.044]), 0.02)
+    touched = {k: true.to_base(0.9417 * P.on_table(k)) for k in P.points(4)}
+    with pytest.raises(P.BadMarks, match="printed ruler"):
+        P.solve(4, touched)
+    (tmp_path / "place_4.json").write_text("{}")
+    assert P.paper(0.9417) == [4] and P.printed() == 0.9417 and not (tmp_path / "place_4.json").exists()
+    assert P.paper(0.9417) == []
+    got = P.solve(4, touched)
+    assert np.allclose(got.pos, true.pos, atol=1e-6) and abs(got.yaw - true.yaw) < 1e-6
+    with pytest.raises(P.BadMarks, match="print it again"):
+        P.paper(0.8)
+    assert P.printed() == 0.9417
