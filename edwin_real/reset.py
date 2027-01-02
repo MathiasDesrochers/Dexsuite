@@ -35,6 +35,7 @@ from fourarms.tables import TableStopped
 ROWS = {"orange": (2, 3), "blue": (4, 1)}
 ANY_ROW = dict.fromkeys(ROWS, B.SEATS)
 A_MOVE = 35.0              # s: what one takes at speed 3, more or less, its photo too, to say how long it will be
+AGAIN = 20.0               # s: photos older than that when somebody presses Enter: it looks once more before an arm moves, as a turn does
 PAPER = 299.0, 520.0       # mm: the sheet: how far it goes each way from the middle, and over its cut corners (sheet.py). To arms 1 and 4 it goes 340, but it may lie a
 #                            quarter turn off, or be cut shorter there (2 Jan 2027), and the wood beside it has an orange cube's colour
 EDGE = 22.0                # mm of it not looked at: wood has an orange cube's colour
@@ -298,7 +299,7 @@ class Reset:
     def __init__(self, table: RealTable, keep, ask=None, yes: bool = False, say=print, went=None, own: bool | dict = False, rows: dict = ROWS):
         self.t, self.keep, self.ask, self.yes, self.say, self.went, self.own = table, keep, None if yes else ask, yes, say, went or (lambda *_: None), own
         self.rows = rows
-        self.look_n, self.trust = 0, set()
+        self.look_n, self.trust, self.taken = 0, set(), 0.0
 
     def look(self) -> dict:
         """What's in each pocket, by every camera that can look. Waits for somebody as long as something lies where no arm can put it right."""
@@ -309,7 +310,7 @@ class Reset:
             if not eyes:
                 raise TableStopped("no camera can look: " + "; ".join(dict.fromkeys(w for k in B.SEATS if (w := t.cant_look(k)))))
             self.say(f"\nLOOKING, with the camera{'s' * (len(eyes) > 1)} of arm{'s' * (len(eyes) > 1)} {', '.join(map(str, eyes))}")
-            seen = t.see(eyes)
+            seen, self.taken = t.see(eyes), time.time()
             for k, why in t.failed.items():
                 self.say(f"   camera {k} gives nothing: {why}")
             if not t.photos:
@@ -372,7 +373,8 @@ class Reset:
                          + ". With --go it's brought back first")
             else:
                 mend.bring_back(t, arm, self.ask, self.yes)
-        for _ in range(4):                                       # a look, the moves, a look: a second time only if something went differently
+        rounds, agreed = 0, None
+        while rounds < 4:                                        # a look, the moves, a look: a second time only if something went differently
             seen = self.look()
             hands = self.able() if t.s.moves else tuple(a for a in HANDS if a in t.links)
             todo, stays = steps(t.at, t.unsure, t.lids, hands, self.own, self.rows)
@@ -383,14 +385,23 @@ class Reset:
                 self.say(f"   The {colour_of(c)} cube in {t.at[c]} stays there: {why}." + self.missing_hands(hands))
             if not todo:
                 break
-            self.say(f"\nTHE MOVES: {len(todo)}, about {self.minutes(len(todo))}.")
-            for k, x in enumerate(todo, 1):
-                self.say(f"   {k}. the {colour_of(x.cube)} cube from {x.start} to {x.end}" + ("" if is_home(x.cube, x.end, self.rows) else ", on its way"))
-            if not t.s.moves:
-                self.say("Nothing has moved: this line has no --go.")
-                return False
-            if not self.yes and (self.ask is None or self.ask("   Nobody within reach? Enter: the arms MOVE, one after the other. Anything else, then Enter: they don't. ").strip()):
-                raise TableStopped("nothing moved: somebody said no")
+            ways = [(x.start, x.end) for x in todo]
+            if ways == agreed:
+                self.say("   As before: it goes on.")
+            else:
+                self.say(f"\nTHE MOVES: {len(todo)}, about {self.minutes(len(todo))}.")
+                for k, x in enumerate(todo, 1):
+                    self.say(f"   {k}. the {colour_of(x.cube)} cube from {x.start} to {x.end}" + ("" if is_home(x.cube, x.end, self.rows) else ", on its way"))
+                if not t.s.moves:
+                    self.say("Nothing has moved: this line has no --go.")
+                    return False
+                if not self.yes and (self.ask is None or self.ask("   Nobody within reach? Enter: the arms MOVE, one after the other. Anything else, then Enter: they don't. ").strip()):
+                    raise TableStopped("nothing moved: somebody said no")
+                if not self.yes and time.time() - self.taken > AGAIN:            # a hand may have been there since
+                    self.say("   That took a while: it looks once more before they move.")
+                    agreed = ways
+                    continue
+            rounds, agreed = rounds + 1, None
             for k, x in enumerate(todo, 1):
                 why = self.one(x, f"{k} of {len(todo)}")
                 if why:

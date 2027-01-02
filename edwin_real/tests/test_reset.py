@@ -230,6 +230,29 @@ def test_a_mistaken_photo(tmp_path, monkeypatch, capsys):
         assert "Counted as full, on your word: B2" in said and "ALL HOME: 1 cube" in said and sum("by hand" in q for q in typist.asked) == 1
 
 
+@draws
+@pytest.mark.parametrize("touched", (True, False))
+def test_a_hand_at_the_cubes_while_it_waits(tmp_path, monkeypatch, capsys, touched):
+    """He reads the moves for a minute, and puts a cube by hand where the arm was going to bring one. Then Enter: it looks once more, says the new moves
+    and asks again. Nothing touched: it goes on, and doesn't ask twice."""
+    with Lab(tmp_path, monkeypatch, at={"orange1": "C1"}) as lab:
+        lab.marked()
+        monkeypatch.setattr(reset, "AGAIN", -1.0)                                                             # the first Enter comes late, the second at once
+
+        def hand():
+            if touched:
+                lab.cubes.at["orange2"] = np.array([*B.POCKETS["2-3"], B.CUBE / 2])
+
+        typist = Typist(hand, lambda: monkeypatch.setattr(reset, "AGAIN", 600.0))
+        monkeypatch.setattr(turn, "typed", typist)
+        assert lab.edwin(f"reset --go --out {(tmp_path / 'a').as_posix()}") == 0
+        said, now = capsys.readouterr().out, lab.cubes.where()
+        assert "1. the orange cube from C1 to 2-3" in said.split("it looks once more")[0], said
+        assert len(typist.asked) == said.count("THE MOVES: ") == 1 + touched and ("As before: it goes on." in said) is not touched, said
+        assert f"ALL HOME: {1 + touched} cube" in said and all(reset.is_home(c, p) for c, p in now.items()) and len(set(now.values())) == len(now) == 1 + touched, now
+        assert sum(moved(s) for s in lab.arms.values()) and (now["orange2"] == "2-3" if touched else True)
+
+
 # ---- T7: stopped in the middle
 PARTS = {1: "opening its fingers", 2: "on its way down to the cube", 3: "closing on it", 4: "carrying it", 5: "letting go", 6: "on its way back", 7: "opening them wide"}
 SHORT = [("ctrl+c", 4), ("killed", 2), ("the cable", 4), ("./edwin stop", 4)]                                   # the last one: typed in another terminal
