@@ -31,7 +31,7 @@ from fourarms import plan
 from fourarms.tables import TableStopped
 
 ROWS = {"orange": (2, 3), "blue": (4, 1)}
-A_MOVE = 42.0              # s: what one takes at speed 3, more or less, to say how long it will be
+A_MOVE = 35.0              # s: what one takes at speed 3, more or less, its photo too, to say how long it will be
 PAPER = 340.0, 299.0, 520.0                                       # mm: the sheet: how far it goes each way from the middle, and over its cut corners (sheet.py)
 EDGE = 22.0                # mm of it not looked at: wood has an orange cube's colour
 AROUND = 4.0               # mm: colour that near a standing cube is that cube's
@@ -419,7 +419,7 @@ class Reset:
             if t.broken:
                 raise
             return e.reason
-        self.say(f"   {which}: arm {p.arm}, the {colour_of(p.cube)} cube from {p.start} to {p.end}, about {p.seconds:.0f} s")
+        self.say(f"   {which}: arm {p.arm}, the {colour_of(p.cube)} cube from {p.start} to {p.end}, about {p.seconds:.0f} s{', its camera goes round: no other way' * p.way.spins}")
         self.went(p)
         m = t.play_out(p)
         self.went(p, m)

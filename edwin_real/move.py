@@ -150,13 +150,17 @@ def nearest(xy) -> tuple:
 
 
 def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = True, pl: plan.Planner | None = None, others: dict | None = None,
-         say=print) -> dict:
+         say=print, feel: bool = True) -> dict:
     """Plays a move. Refused (nothing sent) if it doesn't start where the arm is or a guard says no to any part of it. ``cube`` False: all of it
     with nothing in the fingers. Gives back {"ok", "reason", "moved", "at": the pocket the cube is in now (None: not in one for sure), ...}.
 
     The fingers close on nothing: they open and the arm goes back. The cube slips out on the way: the arm stops, goes up and back (``pl``: the
-    planner, ``others``: {cube: pocket} of the rest), and ``at`` is its pocket again if it fell right over it, else None and ``near`` says where."""
+    planner, ``others``: {cube: pocket} of the rest), and ``at`` is its pocket again if it fell right over it, else None and ``near`` says where.
+
+    ``feel`` False: a cube is carried, and nobody asks the fingers if it's there. A way without the tap (``touch`` False) ends with the fingers opening where
+    the arm waits."""
     side, t0, g = plan.SIDE, time.time(), plan.ratio(way.fingers)
+    held = cube and feel
     now = link.read()
     with near_the_table(link, place, 0.0):
         todo, low = prepare(link, way, speed, now.q)
@@ -176,7 +180,7 @@ def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = Tru
         link.gripper(g)
         leg(0)
         got = link.gripper(model.grip_for(side - SQUEEZE))
-        if cube:
+        if held:
             wrong = "" if got["holds"] else "the fingers closed on nothing"
             if not wrong and abs(got["mm"] / 1000 - side) > WIDTH_OFF:
                 wrong = f"the fingers stopped at {got['mm']:.0f} mm, and a cube is {1000 * side:.0f}"
@@ -187,8 +191,8 @@ def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = Tru
                 link.gripper(0.0)
                 return done(ok=False, reason=f"{wrong} at {way.start}; they opened and the arm went back")
         try:
-            leg(1, holds=side - WIDTH_OFF if cube else None)
-            if cube and model.width_for(link.read().grip) < side - WIDTH_OFF:
+            leg(1, holds=side - WIDTH_OFF if held else None)
+            if held and model.width_for(link.read().grip) < side - WIDTH_OFF:
                 raise Slipped(link.read().q)
         except Slipped as e:
             xy = hand_at(place, e.q)
@@ -200,8 +204,11 @@ def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = Tru
             return done(ok=False, reason=why, at=way.start if back else None, near=k)
         link.gripper(todo[1][2])
         leg(2)
+        if len(todo) == 3:                                       # no tap on the cube: it's back where it waits
+            link.gripper(todo[2][2])
+            return done(ok=True, at=way.end, end_q=np.round(link.read().q, 4).tolist())
         got = link.gripper(1.0)
-        if cube and got["mm"] > 1000 * SHUT:
+        if held and got["mm"] > 1000 * SHUT:
             return done(ok=False, reason=f"{way.cube} came up again between arm {way.arm}'s fingers over {way.end}", at=None, near=way.end, holding=True)
         for k in range(3, len(todo)):
             leg(k)

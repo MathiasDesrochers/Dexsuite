@@ -50,6 +50,8 @@ SIDE_GAP = 0.006           # m: the fingers open this much wider than the cube, 
 LIFT = 0.060               # m: a cube travels with its underside this high: the others' tops are at 35
 DROP = 0.005               # m: it's let go this high over the table
 TOUCH = 0.0355             # m: how low the closed fingertips come on it: 0.5 mm over the top of a cube that sits
+SPIN = 60.0 * DEG, 105.0 * DEG, math.inf                     # how far joints 4 and 6 turn from how they are where the arm waits: the first that leaves a way
+#   (a cube can be held two ways, half a turn apart: in the other one the camera goes round, down and up again.)
 TIP_HALF = 0.012           # m: half a fingertip's width, across the opening
 TOUCH_AT = (-0.012, 0.008) # m: a leaning hand touches with the edge of its fingertips: once near the arm, once farther out
 SLOW = (0.035, 0.10)       # m, m/s: the hand no faster than that so near a cube
@@ -91,6 +93,7 @@ class Way:
     fingers: float                 # the driven finger joint's angle at the start (rad)
     held: tuple                    # (position, rotation) of the cube in the gripper's frame while it's held
     lean: tuple                    # (taking, putting down), rad
+    spins: bool = False            # the camera goes round: there was no way without that
 
     @property
     def seconds(self) -> float:
@@ -773,9 +776,10 @@ class Planner:
         if not pairs:
             raise NoWay(f"arm {self.id} doesn't reach {end}")
         pairs.sort(key=lambda x: x[:2])
-        for self.air in MORE_AIR:
+        turns = [max(self._turns(x[2][4]), self._turns(x[3][3])) for x in pairs]
+        for self.air, least, most in ((air, a, b) for a, b in zip((-1.0, *SPIN), SPIN) for air in MORE_AIR):               # less air before a spin
             downs, lands, tried = {}, {}, 0
-            for _, _, a, b in pairs:
+            for _, _, a, b in (x for x, r in zip(pairs, turns) if least < r <= most):
                 if tried >= tries:
                     break
                 ka, kb = id(a), (a[0], round(math.cos(a[1] - self.out)), round(math.sin(a[1] - self.out)), id(b))
@@ -794,8 +798,12 @@ class Planner:
                     first = first or str(e)
                     continue
                 v0, _, R0, p0, _ = a
-                return Way(self.id, cube, start, end, legs, grasp(v0).open, (R0.T @ (pos - p0), R0.T), (v0, b[0]))
+                return Way(self.id, cube, start, end, legs, grasp(v0).open, (R0.T @ (pos - p0), R0.T), (v0, b[0]), math.isinf(most))
         raise NoWay(f"arm {self.id}, {cube} from {start} to {end}: {first or 'no way found'}")
+
+    def _turns(self, q) -> float:
+        """How far the camera goes round on the way there (rad)."""
+        return float(np.abs(np.asarray(q) - self.wait)[[3, 5]].max())
 
     def _down(self, a, cubes):
         """Down to the cube, the fingers open."""

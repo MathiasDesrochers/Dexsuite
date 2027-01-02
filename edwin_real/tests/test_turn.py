@@ -12,12 +12,12 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab import Lab, can_draw  # noqa: E402
+from lab import OFF, Lab, can_draw  # noqa: E402
 from there import FELT, Person, Typist, colours, gone, sent, waits  # noqa: E402
 
 from edwin_real import model as M  # noqa: E402
 from edwin_real import pretend, turn  # noqa: E402
-from edwin_real.table import RealTable, colour_of  # noqa: E402
+from edwin_real.table import RealTable, Setup, colour_of  # noqa: E402
 from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import play, screen  # noqa: E402
@@ -270,6 +270,24 @@ def test_a_whole_turn_with_one_arm_and_one_cube(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize("arm, others_are, seed", [(2, "folded", 2), (3, "folded", 8), (4, "waiting", 9), (2, "waiting", 7), (3, "waiting", 3)])
 def test_a_whole_turn_of_each(tmp_path, monkeypatch, capsys, arm, others_are, seed):
     whole_turn(tmp_path, monkeypatch, capsys, arm, others_are, seed)
+
+
+def test_it_says_before_the_enter_what_no_arm_can_take_back(tmp_path, monkeypatch):
+    """Arm 3 stands 3 cm too far from the grid, as on 1 Jan 2027, and is the only one with its marks: it can put a cube in D1, and not take it from there."""
+    with Lab(tmp_path, monkeypatch, at={"orange1": "3-1"}, drawn=False, off=OFF | {3: ([-0.022, 0.030, -0.005], -2.0)}) as lab:
+        lab.marked()
+        for n in (2, 4):
+            (lab.home / f"place_{n}.json").unlink()
+        t = RealTable("connect5", setup=Setup(True, 3.0, False, say=lambda *_: None, some=True))
+        try:
+            t.at = {"orange1": "3-1"}
+            who = SimpleNamespace(table=t, s=SimpleNamespace(game="connect5"))
+            who.comes_back = lambda p: turn.Turns.comes_back(who, p)
+            near, far = (turn.Turns.plan(who, 3, c) for c in ("B4", "D1"))
+            assert near[1].end == "B4" and "take it back" not in near[2] and far[1].end == "D1" and "no arm that's there can take it back from D1" in far[2]
+            assert t.at == {"orange1": "3-1"} and not t.broken and not any(sent(lab).values())
+        finally:
+            t.close()
 
 
 # ---- did the cube come along? The real fingers can't say

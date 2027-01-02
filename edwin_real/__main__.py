@@ -178,6 +178,9 @@ def parser():
                                  "says what it would do. An arm that was stopped in the middle of a move is brought back first"))
     c = cmd("llm", "a free LLM that reads pictures, on this computer's own card: starts it. 'llm stop' ends it. Then: turn ask 4 --model qwen")
     c.add_argument("do", nargs="?", choices=("start", "stop"), default="start")
+    from edwin_real import show
+
+    show.arguments(cmd("show", "the cubes that are there go onto the board and back, without an LLM, filmed by the table's camera: for a video. On pretend arms, unless --go"))
     c = cmd("screen", "the page to watch beside the table: it follows the newest turn or game, until Ctrl+C")
     c.add_argument("folder", nargs="?", default="", help="a run's folder (default: the newest one of the home folder)")
     c.add_argument("--port", type=int, default=8060)
@@ -470,6 +473,10 @@ def run(a) -> int:
         from edwin_real import free_llm
 
         return free_llm.start() if a.do == "start" else free_llm.stop()
+    if a.what == "show":
+        from edwin_real import show
+
+        return show.run(a)
     if a.what in ("turn", "reset", "screen"):
         from edwin_real import reset, turn
 
@@ -571,7 +578,7 @@ def main(argv=None) -> int:
         a.words, more = [*a.words, *more], []
     if more:
         parser().error(f"unrecognized arguments: {' '.join(more)}")
-    if a.what in ("play", "turn", "reset") and a.speed == 1.0 and "--speed" not in (sys.argv[1:] if argv is None else argv):
+    if a.what in ("play", "turn", "reset", "show") and a.speed == 1.0 and "--speed" not in (sys.argv[1:] if argv is None else argv):
         a.speed = 3.0
     if a.seat:
         a.arm = a.seat

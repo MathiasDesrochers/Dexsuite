@@ -268,8 +268,23 @@ class Turns(Game):
                                f"no arm takes a waiting cube to {pocket}")
         p = t.think(choices, pocket, check=True)
         whose = "" if p.arm == seat else f" (arm {seat} only decides)" if seat == 1 else f" (arm {seat} can't bring it there)"
+        more = " Its camera goes round on the way: there's no other." if p.way.spins else ""
+        if not self.comes_back(p):
+            more += f" But no arm that's there can take it back from {p.end}: the reset will leave that to you."
         return PLACED, p, (f"Arm {p.arm}{whose} takes the {colour_of(p.cube)} cube from {p.start} and puts it in {p.end}: about {p.seconds:.0f} s. The whole way is checked: "
-                           "it keeps clear of the other cubes, the table and the other arms.")
+                           f"it keeps clear of the other cubes, the table and the other arms.{more}")
+
+    def comes_back(self, p) -> bool:
+        """Once it's there, can an arm that's here take it home again? At the end of its reach a hand puts down what it can't take back: it may lean farther."""
+        t, at = self.table, self.table.at
+        t.at = {**at, p.cube: p.end}
+        try:
+            t.think(t.carriers(p.cube, p.start), p.start)
+            return True
+        except TableStopped:
+            return False
+        finally:
+            t.at = at
 
     def enter(self, arm: int) -> bool:
         """May this arm move now?"""

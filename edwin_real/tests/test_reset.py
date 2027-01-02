@@ -102,7 +102,7 @@ def comes_home(tmp_path, monkeypatch, capsys, game: str, at: dict):
         with capsys.disabled():
             print(f"\n   {game}, {len(at)} cubes, {said.count(', about ') - 1} moves. The nearest: {near}", flush=True)
         assert near.get("a cube", (9,))[0] > 4, near                                                             # nothing pushed
-        assert near.get("its own cube", (1,))[0] > -1.5, near      # it touches what it put down: aimed 0.5 mm over its top, an arm rests up to 1.4 mm low, its marks are 0.6 off
+        assert near.get("its own cube", (1,))[0] > 0, near                                                       # once it has let go it never touches it again
         assert near.get("an arm", (99,))[0] > 25 and near.get("arm 1", (999,))[0] > 100, near
         return near
 
@@ -126,7 +126,7 @@ def test_it_looks_and_says_and_moves_nothing(tmp_path, monkeypatch, capsys):
         lab.marked()
         assert lab.edwin(f"reset --out {(tmp_path / 'a').as_posix()}") == 0
         said = capsys.readouterr().out
-        assert "THE MOVES: 2, about 84 s." in said and "this line has no --go" in said and not any(sent(lab).values())
+        assert "THE MOVES: 2, about 70 s." in said and "this line has no --go" in said and not any(sent(lab).values())
         monkeypatch.setattr(turn, "typed", Typist("no"))
         assert lab.edwin(f"reset --go --out {(tmp_path / 'b').as_posix()}") == 1 and "somebody said no" in capsys.readouterr().out
         assert not any(sent(lab).values()) and lab.cubes.where() == {"orange1": "C3", "blue1": "2-2"}
@@ -218,8 +218,7 @@ def test_a_mistaken_photo(tmp_path, monkeypatch, capsys):
 
 
 # ---- T7: stopped in the middle
-PARTS = {1: "opening its fingers", 2: "on its way down to the cube", 3: "closing on it", 4: "carrying it", 5: "letting go", 6: "on its way up", 7: "closing its fingers",
-         8: "touching the cube", 9: "on its way back"}
+PARTS = {1: "opening its fingers", 2: "on its way down to the cube", 3: "closing on it", 4: "carrying it", 5: "letting go", 6: "on its way back", 7: "opening them wide"}
 SHORT = [("ctrl+c", 4), ("killed", 2), ("the cable", 4), ("./edwin stop", 4)]                                   # the last one: typed in another terminal
 
 
