@@ -26,6 +26,7 @@ from fourarms.board import BASE_UP, BASES, CELLS, POCKETS, WAITING
 DEG = model.DEG
 CHECK_OFF = 0.004          # m: the fourth mark may be this far off
 LEAN = 1.5 * DEG           # the most the base may lean
+SHEET_SIZES = 0.90, 1.05    # a sheet that came out smaller or larger than that isn't worked with
 APART = 0.005              # m: two marks may be this much nearer or farther by the arm's account than on the paper
 TABLE = "grid"             # this table's name in the files: an older one's marks and places don't count
 MOVED, MOVED_TURN = 0.10, 15.0 * DEG       # farther than this from where somebody said it stands: it was moved after its marks
@@ -141,8 +142,44 @@ def kept(arm: int, path: str | None = None):
     return p if p.measured else None
 
 
+def _paper() -> str:
+    from edwin_real import home_folder
+
+    return os.path.join(home_folder(), "paper.json")
+
+
+def printed() -> float:
+    """How large the sheet came out of the printer, 1 = as drawn. "Fit to page" makes it smaller, and its marks with it (``./edwin paper``)."""
+    try:
+        with open(_paper()) as f:
+            s = float(json.load(f)["size"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 1.0
+    return s if SHEET_SIZES[0] <= s <= SHEET_SIZES[1] else 1.0
+
+
+def paper(size: float) -> list:
+    """Keeps how large the sheet is. What the arms touched on a sheet of another size doesn't count any more: gives back the arms that have to do it again."""
+    from edwin_real import home_folder
+
+    if not SHEET_SIZES[0] <= size <= SHEET_SIZES[1]:
+        raise BadMarks(f"a sheet at {100 * size:.1f} % of its size isn't one to work with: print it again, at 100 %")
+    again = []
+    if abs(size - printed()) > 1e-4:
+        for arm in BASES:
+            p = os.path.join(home_folder(), f"place_{arm}.json")
+            if os.path.exists(p):
+                os.replace(p, p + ".other-paper")
+                again.append(arm)
+    os.makedirs(home_folder(), exist_ok=True)
+    with open(_paper() + ".new", "w") as f:
+        json.dump({"size": round(size, 5), "when": time.strftime("%Y-%m-%d %H:%M")}, f)
+    os.replace(_paper() + ".new", _paper())
+    return again
+
+
 def on_table(mark) -> np.ndarray:
-    return np.array([*sheet.POINTS[mark], 0.0]) / 1000.0
+    return np.array([*sheet.POINTS[mark], 0.0]) * printed() / 1000.0
 
 
 def fit(base_pts, table_pts) -> tuple[np.ndarray, float]:

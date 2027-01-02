@@ -25,7 +25,7 @@ import numpy as np
 from edwin_real import model, sheet
 from edwin_real.guards import Floor, Refused
 from edwin_real.paths import Path
-from edwin_real.place import BadMarks, Place, fit, on_table, points, solve, touch
+from edwin_real.place import BadMarks, Place, fit, on_table, points, printed, solve, touch
 
 DEG = model.DEG
 FIRST, NEXT = 0.060, 0.015     # m over the paper when it comes to a mark: the first one, and once the table's height is known
@@ -281,6 +281,8 @@ class Keyboard:
 def drive(t: Touch, keys, keep: str, say=print) -> Place | None:
     """The marks one after the other, by the keys. ``keys``: (word, times) pairs. None: somebody stopped before the end."""
     say(HELP % (STEPS[0], *STEPS, ",".join(map(str, t.points))))
+    if (paper := printed()) != 1.0:
+        say(f"The sheet is {100 * paper:.1f} % of its size (./edwin paper): its marks are looked for there.")
     say(f"This arm touches {', then '.join(sheet.called(k) for k in t.points)}: the last one is the check")
     size = STEPS[0]
     t.over(t.points[0])

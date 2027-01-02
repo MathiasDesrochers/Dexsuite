@@ -178,6 +178,8 @@ def parser():
                                  "says what it would do. An arm that was stopped in the middle of a move is brought back first"))
     c = cmd("llm", "a free LLM that reads pictures, on this computer's own card: starts it. 'llm stop' ends it. Then: turn ask 4 --model qwen")
     c.add_argument("do", nargs="?", choices=("start", "stop"), default="start")
+    c = cmd("paper", "how large the printed sheet came out: what a real ruler says of its 100 mm ruler. Without a number: what's kept")
+    c.add_argument("ruler", nargs="?", type=float, help="mm")
     from edwin_real import show
 
     show.arguments(cmd("show", "the cubes that are there go onto the board and back, without an LLM, filmed by the table's camera: for a video. On pretend arms, unless --go"))
@@ -468,6 +470,13 @@ def run(a) -> int:
         from edwin_real import free_llm
 
         return free_llm.start() if a.do == "start" else free_llm.stop()
+    if a.what == "paper":
+        if a.ruler is not None:
+            again = pl.paper(a.ruler / sheet.RULER)
+            print("".join(f"Arm {x} has to touch its marks again.\n" for x in again), end="")
+        print(f"the sheet on the table: {100 * pl.printed():.1f} % of its size. Its 100 mm ruler is {sheet.RULER * pl.printed():.1f} mm long, two marks beside each other "
+              f"are {2 * sheet.CORNER * pl.printed():.0f} mm apart")
+        return 0
     if a.what == "show":
         from edwin_real import show
 
@@ -551,7 +560,7 @@ def run(a) -> int:
             from fourarms.board import POCKETS
             from fourarms.plan import LEANS
 
-            at = sheet.POINTS.get(int(a.over)) if a.over.isdigit() else POCKETS.get(a.over)
+            at = (1000 * pl.on_table(int(a.over))[:2] if int(a.over) in sheet.POINTS else None) if a.over.isdigit() else POCKETS.get(a.over)
             if at is None:
                 raise Refused(f"no point and no pocket called {a.over}")
             closed(arm)
