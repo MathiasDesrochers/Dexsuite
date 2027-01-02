@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from edwin_real import camfind, camlook, doctor, driver, eye, move, others, pretend, seats, touch
+from edwin_real import camfind, camlook, doctor, driver, eye, move, others, pretend, seats, touch, usb
 from edwin_real import cameras as C
 from edwin_real import model as M
 from edwin_real import place as P
@@ -118,8 +118,10 @@ class Lab:
             self.eyes.take = one
 
         real, on = driver.Arm, {s.serial: s for s in self.arms.values()}
+        plugs = {f"arm{20 + n}": s.serial for n, s in self.arms.items()}          # as Linux names them: the number says nothing
 
         def arm(ip, login, g, plug=None, expect=None, port=None, **kw):
+            expect = expect or plugs.get(plug)
             assert expect in on, "that would be a real arm"
             return real("127.0.0.1", login, g, port=on[expect].port, expect=expect, **kw)
 
@@ -135,6 +137,7 @@ class Lab:
         monkeypatch.setattr(doctor, "gen3_serials", lambda login: {s: s for s in on})
         monkeypatch.setattr(doctor, "gen3_plug", lambda login, s: s if s in on else None)
         monkeypatch.setattr(others, "_read", read)
+        monkeypatch.setattr(usb, "plugs", lambda: [usb.Plug(p) for p in plugs])
 
         drive = touch.drive                                                        # the person at the arms
         monkeypatch.setattr(touch, "Keyboard", contextlib.nullcontext)

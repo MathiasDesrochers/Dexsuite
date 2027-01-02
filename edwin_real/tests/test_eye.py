@@ -178,3 +178,25 @@ def test_on_a_stand(home):
         R[:2, :2] = turn
         assert np.linalg.norm(p._its_side(img, replace(says.found, T=R @ says.found.T)).T[:3, 3] - says.found.T[:3, 3]) < 0.002
     d.close()
+
+
+@draws
+def test_the_cubes_say_which_side_a_stand_is_on():
+    """Almost straight over the board, a little nearer arm 3 than arm 1: by its place alone it would be taken for a camera a quarter turn round."""
+    d, rng, at = C.Drawn(), np.random.default_rng(5), np.array([0.05, 0.16, 0.76])
+    z = (at - [0.02, 0.02, 0]) / np.linalg.norm(at - [0.02, 0.02, 0])
+    x = np.cross([0, 0, 1.0], z) / np.linalg.norm(np.cross([0, 0, 1.0], z))
+    T = np.r_[np.c_[x, np.cross(z, x), z, at], [[0, 0, 0, 1.0]]]
+    arms = C.standing()
+    d.photo(1, arms, {}, (64, 36))
+    held = np.linalg.inv(d.camera(1)) @ T
+    arms[1] = (arms[1][0], 1.0, arms[1][2] + [0, 0, 5.0], arms[1][3])                                # arm 1 itself out of the picture
+    held[:3, 3] += np.linalg.inv(d.camera(1))[:3, :3] @ [0, 0, -5.0]
+    cubes = {c: (*B.POCKETS[p], B.CUBE / 2) for c, p in {**B.HOME, "blue6": "C3", "orange2": "D2"}.items()}
+    img, p = C.rough(d.photo(1, arms, cubes, HD, held=held), rng), eye.Placing(True)
+    try:
+        f = p.find(img)
+    except boardfind.NotFound:
+        f = p.find(img)                                                                              # the grid with its lids is tried every other time
+    assert 1000 * np.linalg.norm(f.T[:3, 3] - T[:3, 3]) < 20
+    d.close()
