@@ -34,14 +34,14 @@ def test_there_and_back(home, capsys):
     assert main("show --each 1 --missing D --no-look".split()) == 0
     said = capsys.readouterr().out
     assert "8 of 8" in said and "nothing real" in said
-    with open(os.path.join(home_folder(), "show.json")) as f:
+    with open(os.path.join(home_folder(), "show_pretend.json")) as f:
         assert json.load(f)["at"] == show.starts(1)
 
 
 def test_back_after_a_stop(home, capsys):
     with pytest.raises(SystemExit, match="nothing to bring back"):
         main("show --back".split())
-    with open(os.path.join(home_folder(), "show.json"), "w") as f:
+    with open(os.path.join(home_folder(), "show_pretend.json"), "w") as f:
         json.dump({"at": {"orange1": "C2", "blue1": "4-1"}, "home": {"orange1": "2-1", "blue1": "4-1"}, "white": ""}, f)
     assert main("show --back --no-look".split()) == 0
     said = capsys.readouterr().out

@@ -36,8 +36,9 @@ LED = 0.6                        # s of film kept before and after each move
 WARM = 2.0                       # s of film before the first move
 
 
-def _file() -> str:
-    return os.path.join(home_folder(), "show.json")
+def _file(go: bool) -> str:
+    """Where every cube is. A pretend show has its own: it never writes over what a real one left."""
+    return os.path.join(home_folder(), "show.json" if go else "show_pretend.json")
 
 
 def starts(each: int) -> dict:
@@ -256,7 +257,7 @@ def run(a) -> int:
     at = dict(back)
     if a.back:
         try:
-            with open(_file()) as f:
+            with open(_file(a.go)) as f:
                 kept = json.load(f)
         except (OSError, ValueError):
             raise SystemExit("nothing to bring back: no show was stopped here") from None
@@ -294,9 +295,9 @@ def run(a) -> int:
                 t.play_out(t.think([(c, h)], p))
             whites |= {p} if was in whites else set()
             n += 1
-            with open(_file() + ".new", "w") as f:
+            with open(_file(a.go) + ".new", "w") as f:
                 json.dump({"at": t.at, "home": back, "white": next((t.at[x] for x in back if back[x] == white), "") if white else ""}, f)
-            os.replace(_file() + ".new", _file())
+            os.replace(_file(a.go) + ".new", _file(a.go))
             if w := look.wrong([p], [] if was in whites else [was]):
                 raise TableStopped(f"after {c} to {p}, in arm {look.seat}'s photo: {'; '.join(w)}. Put the cube in {p}, or what's left back by hand, then ./edwin show --back")
             whites -= {was} - set(t.at.values())
