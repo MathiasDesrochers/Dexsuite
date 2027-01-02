@@ -51,6 +51,17 @@ def real_table() -> str:
     return ""
 
 
+def find_models(name: str) -> str:
+    """The file with the models: the one that was named, else ``models.ini`` of this folder, else the one beside the real arms' places, where their commands
+    have theirs."""
+    if name == "models.ini" and not os.path.exists(name) and not real_table():
+        from edwin_real import home_folder
+
+        if os.path.exists(there := os.path.join(home_folder(), name)):
+            return there
+    return name
+
+
 def every_arm(others: bool) -> list[str]:
     """``./edwin stop``: a program in a terminal may move an arm while no game here has it, as the reset there does. It hears it at once. Then, unless
     ``others`` is all that's wanted, each arm that answers is stopped, whoever moves it. What came of it."""
@@ -73,7 +84,7 @@ class Panel:
     def __init__(self, out: str = "runs/panel", models_file: str = "models.ini", players: int = PORT, listen: str = "127.0.0.1", go: bool = False, speed: float = 3.0):
         if not 0.05 <= speed <= 4:
             raise SystemExit(f"--speed is from 1, slow, to 4, not {speed:g}")
-        self.out, self.models, self.go, self.speed = os.path.normpath(out), models_file, go, speed              # go, speed: for the real table
+        self.out, self.named, self.go, self.speed = os.path.normpath(out), models_file, go, speed              # go, speed: for the real table
         self.key = secrets.token_urlsafe(18)
         self.receiver = Receiver(players, listen)
         self.lock = threading.Lock()                             # for what the page asks, one thing at a time. Stop doesn't take it
@@ -97,6 +108,10 @@ class Panel:
         self.jobs.put(None)
         self.worker.join(20)
         self.receiver.__exit__()
+
+    @property
+    def models(self) -> str:
+        return find_models(self.named)                           # looked for each time: it may be written while the page is open
 
     def say(self, text: str) -> None:
         self.lines.append(time.strftime("%H:%M:%S  ") + str(text))

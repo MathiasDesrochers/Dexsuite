@@ -59,6 +59,33 @@ def page(tmp_path, monkeypatch, capsys):
         it.server.server_close()
 
 
+def test_the_models_of_the_arms_commands_are_known_too(tmp_path, monkeypatch):
+    import edwin_real
+    from fourarms import panel
+
+    def write(path, name):
+        path.write_text(f"[{name}]\nserver = openai\nname = {name}\naddress = http://127.0.0.1:1/v1\nprice = free\n", encoding="utf-8")
+
+    home, here = tmp_path / "home", tmp_path / "here"
+    home.mkdir(), here.mkdir()
+    monkeypatch.chdir(here)
+    monkeypatch.setattr(edwin_real, "home_folder", lambda: str(home))
+    monkeypatch.setattr(panel, "real_table", lambda: "")
+    with Panel(str(tmp_path / "runs"), players=0) as p:
+        known = lambda: list(p.choices()["models"])
+        assert known() == []
+        write(home / "models.ini", "theirs")                     # while the page is open
+        assert known() == ["theirs"]
+        write(here / "models.ini", "mine")                       # this folder's comes first
+        assert known() == ["mine"]
+        p.named = str(here / "other.ini")                        # and a file that's named, always
+        assert known() == []
+        p.named = "models.ini"
+        (here / "models.ini").unlink()
+        monkeypatch.setattr(panel, "real_table", lambda: "not on this computer")
+        assert known() == []
+
+
 def log(s: dict) -> list[dict]:
     return read(games(s["run"]["folder"])[-1])
 
