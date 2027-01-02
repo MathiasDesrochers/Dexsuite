@@ -2,7 +2,7 @@
  "what": "Where each arm waits and looks from, and how its hand may lean: joint angles in degrees. Read it through fourarms/plan.py.",
  "leans_deg": [0, 5, 10, 15, 20],
  "tilt_deg": 20,
- "tilt_note": "how far a cube may be tilted when it's let go, that is how much the hand's lean may differ between taking it and putting it down. Simulated drops, 5 mm off in 8 directions, turned 0, 3, 6 and 9 degrees, friction 0.4, one touch: all 32 sit at every pair of leans but those of not_deg.",
+ "tilt_note": "how far a cube may be tilted when it's let go, that is how much the hand's lean may differ between taking it and putting it down. Simulated drops, 5 mm off in 8 directions, turned 0, 3, 6 and 9 degrees, friction 0.4, one touch: all 32 sit at every pair of leans but those of not_deg. Without the touch, up to 4 mm off: all.",
  "not_deg": [
   [20, 15]
  ],

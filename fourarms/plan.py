@@ -8,12 +8,14 @@
     NoWay                                                # raised, with the reason, when there's none. Nothing is ever half planned
 
 An arm waits where its camera sees the whole board, its fingers open. A move starts and ends there: over the cube, down, close, up, over the pocket,
-down, let go 5 mm over the table, up, close, touch the cube's top, back, open. The pocket's slopes straighten the cube, and the touch settles one that
-hangs on an edge.
+down, let go 5 mm over the table, up, back, open. The pocket's slopes straighten the cube. Of the ways to hold one, the hand takes one that leaves it
+turned as it waits (``SPIN``). ``touch``: before it goes back, the closed fingertips come down on the cube's top, which settles one that hangs on an
+edge. Only for who asks.
 
 A pocket near the arm's base is reached by a hand that points straight down; a far one only by a hand that leans outward. So the hand may lean one
-way to take a cube and another to put it down: the cube is then let go tilted, its underside over the middle of the pocket. Simulated drops, 5 mm
-off, turned up to 9 degrees: 32 of 32 sit after the touch, at every pair of leans used here.
+way to take a cube and another to put it down: the cube is then let go tilted, its underside over the middle of the pocket. Simulated drops, turned up
+to 9 degrees, tilted up to 20: let go 1 to 4 mm off, all 1,152 sit by themselves; 5 mm off, 278 of 288, and a touch settles nearly all
+the others.
 
 Checked at every step: the arm's links, its camera and its holder, and the cube it holds, against the table, the grid, every cube, the other arms
 where they stand, and the arm itself. In MuJoCo, on convex shapes. Metres and radians here; the board's names and millimetres are ``board.py``'s.
@@ -758,7 +760,7 @@ class Planner:
         off, why = self.line(here[-1], spots[-1] + [0, 0, LIFT] - R @ tip, R, g)
         return (None, why) if off is None else ([*ways, here + off[1:]], "")
 
-    def way(self, cube: str, end: str, where: dict, now=None, touch: bool = True, tries: int = 24) -> Way:
+    def way(self, cube: str, end: str, where: dict, now=None, touch: bool = False, tries: int = 24) -> Way:
         """The whole move of ``cube`` from its pocket to ``end``, starting from joint pose ``now`` (default: where the arm waits), where it goes back
         to. ``where``: {cube: pocket} of all of them. Raises ``NoWay``."""
         start, now = where[cube], self.wait if now is None else np.asarray(now, float)
@@ -922,11 +924,11 @@ class Mover:
         """The arms that move this seat's cubes."""
         return (2, 3) if self.helped and seat == 1 else (seat,)
 
-    def put(self, seat: int, pocket: str, where: dict, now=None, touch: bool = True) -> Way:
+    def put(self, seat: int, pocket: str, where: dict, now=None, touch: bool = False) -> Way:
         """One of the seat's cubes to a free pocket."""
         return self._first(self.choices(seat, pocket, where), pocket, where, now, touch, f"seat {seat} has no cube that can go to {pocket}")
 
-    def move(self, cube: str, pocket: str, where: dict, now=None, touch: bool = True) -> Way:
+    def move(self, cube: str, pocket: str, where: dict, now=None, touch: bool = False) -> Way:
         """This cube to a free pocket, by its seat's arm, else by any that can."""
         mine = self.hands(int(HOME[cube][0]))
         arms = [a for a in (*sorted(mine, key=lambda a: far(a, where[cube]) + far(a, pocket)), *(a for a in self.arms if a not in mine))

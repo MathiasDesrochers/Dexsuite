@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from edwin_real import boardfind, eye, fingers, home_folder, look, mend
+from edwin_real import boardfind, eye, fingers, home_folder, look, mend, partgrid
 from edwin_real.guards import Refused
 from edwin_real.table import HANDS, RealTable, Setup, colour_of, name_cubes, put_together
 from fourarms import arm as A
@@ -39,6 +39,8 @@ LEAST = 130.0              # mm2 of colour: less is no cube
 ROOM = 2.0, 2.5            # mm: a cube that stands well may still show its colour that far outside its outline, and not that far inside it (play, bevels)
 CROOKED = 60.0             # mm2 more than that, outside and inside together: it stands crooked. On drawn pictures: 1 at most when it stands well,
 #                            75 and more with one side up on the grid (7 mm higher, the least there is), by every camera
+TOP = 2.5                  # mm: where the plastic has a cube's colour, nothing is told so near to its flat top
+STRETCH = 37.0, 7.0        # mm: half of a piece of rib between two pockets' corners: longer than two cubes. All in a cube's colour: it's the plastic's
 TRIES = 60                 # so many ways of sharing out the pockets are looked at, where cubes stand in each other's places
 
 
@@ -91,8 +93,51 @@ def _on_paper(found: boardfind.Found, size: tuple) -> tuple:
     return tuple((1000 * (found.T[i, 3] + k * d[i])).reshape(size[1], size[0]) for i in (0, 1))
 
 
-def loose(photo, lids=()) -> list:
-    """What this photo shows in a cube's colour where no standing cube explains it: [``Loose``]."""
+def _flat(found, size, corners, z: float) -> list:
+    """[(column, row)] of places (mm) on the board, ``z`` mm over the table."""
+    pts = np.array([[x, y, z] for x, y in corners]) / 1000
+    uv = boardfind.project(found.T, boardfind.focal(found.fov, size[1]), pts, size, np.asarray(found.lens) * size[1] / found.size[1])[0]
+    return [tuple(q) for q in uv]
+
+
+def coloured_plastic(photo, hue, free, parts: str = partgrid.WHOLE) -> dict:
+    """{1 orange, 2 blue: where in the photo plastic of that colour is}. On 1 Jan 2027 one of the grid's pieces was printed partly in orange, like the cubes.
+    ``hue``: ``boardfind.colours``; ``free``: f([(column, row)]) -> where neither a standing cube nor the hand hides it. With its walls, and ``TOP`` mm more."""
+    from PIL import Image, ImageDraw
+
+    found, size, h, high = photo.found, (hue.shape[1], hue.shape[0]), B.PITCH / 2, B.GRID_HIGH
+    im, out, arm, like = Image.new("L", size), B.GRID["outline"]["out"] + TOP, B.GRID["outline"]["arm"] + TOP, {}
+    draw = ImageDraw.Draw(im)
+    for n, p in enumerate(partgrid.WHOLE, 1):
+        for x0, y0, x1, y1 in () if p not in parts else ((-h, -h, h, h),) if p == partgrid.MIDDLE else ((-out, h, h, arm), (-arm, h, h, out)):
+            c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            for _ in range(partgrid.WHOLE.index(p) % 4):
+                c = [(y, -x) for x, y in c]                          # the next piece is this one turned clockwise
+            for z in (0, high):
+                draw.polygon(_flat(found, size, c, z), fill=n)
+    holes = []
+    for half, z in ((B.POCKET_MOUTH / 2 - TOP, high), (B.POCKET_LOW / 2 - TOP / 2, 0)):                              # what's seen of the paper in a pocket
+        holes.append(Image.new("1", size))
+        for x, y in B.POCKETS.values():
+            ImageDraw.Draw(holes[-1]).polygon(_flat(found, size, [(x + i * half, y + j * half) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))], z), fill=1)
+    piece = np.asarray(im)
+    along, across = (v.ravel() for v in np.meshgrid(np.linspace(-STRETCH[0], STRETCH[0], 25), np.linspace(-STRETCH[1], STRETCH[1], 5)))
+    for a in (-120, -60, 0, 60, 120):                                # the ribs, from one corner between pockets to the next, both ways
+        for b in (-150, -90, -30, 30, 90, 150):
+            for xy in (np.c_[a + along, b + across], np.c_[b + across, a + along]):
+                uv = np.array(_flat(found, size, xy, high)).astype(int)
+                uv = uv[((uv >= 0) & (uv < size)).all(1)]
+                uv = uv[(piece[uv[:, 1], uv[:, 0]] > 0) & free(uv)]
+                if len(uv) > 0.6 * along.size:
+                    for n in (1, 2):
+                        if (hue[uv[:, 1], uv[:, 0]] == n).mean() > 0.95:
+                            like.setdefault(n, {5}).update(np.unique(piece[uv[:, 1], uv[:, 0]]).tolist())                 # 5: the middle pocket comes with one of them
+    photo.odd = "".join(p for k, p in enumerate(partgrid.PIECES, 1) if any(k in which for which in like.values()))
+    return {n: np.isin(piece, [*which]) & ~(np.asarray(holes[0]) & np.asarray(holes[1])) for n, which in like.items()}
+
+
+def loose(photo, lids=(), parts: str = partgrid.WHOLE) -> list:
+    """What this photo shows in a cube's colour where no standing cube explains it: [``Loose``]. ``parts``: the grid's pieces that lie there."""
     from PIL import Image, ImageDraw
     from scipy import ndimage
 
@@ -109,10 +154,15 @@ def loose(photo, lids=()) -> list:
             draw.polygon(_outline(found, size, B.POCKETS[p], AROUND), fill=1)
     out, scale = [], float(np.sqrt(np.abs(np.linalg.det(_scale(found, size)))))                             # px a mm, in the middle
     hand = fingers.hidden(1.0 if photo.seat == eye.SEAT else look.OPEN, tilt=A.STRAIGHT if photo.seat == eye.SEAT else A.LEANING)
-    rest = paper & ~np.asarray(known)
+    known = np.asarray(known)
+    rest, plastic = paper & ~known, coloured_plastic(photo, hue, lambda uv: ~known[uv[:, 1], uv[:, 0]] & ~hand(uv, size), parts)
     for n, colour in enumerate(boardfind.HUES, 1):
-        spots = ndimage.binary_opening((hue == n) & rest, iterations=max(1, round(size[1] / 720)))
-        labels, many = ndimage.label(ndimage.binary_dilation(spots, iterations=2) & (hue == n) & rest)
+        on_it = plastic.get(n)
+        spots = ndimage.binary_opening((hue == n) & (rest if on_it is None else rest & ~on_it), iterations=max(1, round(size[1] / 720)))
+        labels, many = ndimage.label(ndimage.binary_dilation(spots, iterations=2) & (hue == n) & rest if on_it is None else
+                                     ndimage.binary_dilation(spots, iterations=round(13 * scale)))                        # what shows of a cube on both sides of a rib is one
+        if on_it is not None:
+            labels = labels * spots
         for k in range(1, many + 1):
             r, c = np.nonzero(labels == k)
             mine = ~hand(np.c_[c, r], size)
@@ -124,7 +174,7 @@ def loose(photo, lids=()) -> list:
             on = np.array([np.median(x[r, c]), np.median(y[r, c])])                                       # on the sheet; what it's of is about 17 mm up, nearer to the camera
             on = on + (1000 * middle[:2] - on) * (B.CUBE / 2) / (1000 * middle[2])
             out.append(Loose(colour, (float(on[0]), float(on[1])), photo.seat, (float(c.mean()), float(r.mean()), float(0.7 * max(np.ptp(c), np.ptp(r)) + 12)), float(area)))
-    return out + _crooked(photo, lids, hue, size)
+    return out + _crooked(photo, lids, hue, size, plastic)
 
 
 def _scale(found, size) -> np.ndarray:
@@ -133,9 +183,9 @@ def _scale(found, size) -> np.ndarray:
     return p[1:] - p[0]
 
 
-def _crooked(photo, lids, hue, size) -> list:
+def _crooked(photo, lids, hue, size, plastic: dict) -> list:
     """Cubes that are in their pocket and don't stand flat in it: their colour shows well outside the outline they should have, or something else well
-    inside it. Dark is neither: a cube's own shadow side may be."""
+    inside it. Dark is neither: a cube's own shadow side may be. Nor is plastic of a cube's colour (``plastic``)."""
     from PIL import Image, ImageDraw
 
     found, lens = photo.found, 1000 * photo.found.T[:3, 3]
@@ -159,6 +209,8 @@ def _crooked(photo, lids, hue, size) -> list:
         (x0, y0), (x1, y1) = np.maximum(np.floor(uv.min(0)), 0).astype(int), np.ceil(uv.max(0)).astype(int) + 1
         at = np.s_[y0:y1, x0:x1]
         outside = (hue[at] == c) & (big[at] != c) & (whose[at] == k)
+        if c in plastic:
+            outside &= ~plastic[c][at]
         inside = (small[at] == c) & (hue[at] != c) & (hue[at] != 0) & (own[at] == k)
         px = f / math.dist((*B.POCKETS[p], B.CUBE / 2), lens)                                             # a mm there
         area = (outside.sum() + inside.sum()) / px ** 2
@@ -318,6 +370,8 @@ class Reset:
                 raise TableStopped("no camera sees the table: " + "; ".join(t.failed.values()))
             paths = {k: self.keep(p.rgb, f"{self.look_n:02d}-seat{k}-camera.png") for k, p in t.photos.items()}
             wrong, where = self.not_right(seen)
+            if self.look_n == 1 and (odd := sorted({p for ph in t.photos.values() for p in ph.odd})):
+                self.say(f"   The plastic between {' and between '.join(partgrid.PIECES[p] for p in odd)} has the cubes' colour. If one stands crooked there it may not be seen: look yourself.")
             if not wrong:
                 break
             rings = [self.keep(ringed(t.photos[k], spots), f"{self.look_n:02d}-seat{k}-LOOK-HERE.png") for k, spots in where.items()]
@@ -341,7 +395,7 @@ class Reset:
     def not_right(self, seen: dict) -> tuple:
         """([(in words, what it's called from now on)], {seat: [rings]})."""
         t, out, where = self.t, [], {}
-        for x in together([x for p in t.photos.values() for x in loose(p, t.lids)]):
+        for x in together([x for p in t.photos.values() for x in loose(p, t.lids, t._pieces or partgrid.WHOLE)]):
             key = (x.colour, x.near()[0], round(x.near()[1], -1))
             if key not in self.trust:
                 out.append((x.words(), key))

@@ -10,10 +10,10 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab import Lab, can_draw  # noqa: E402
 from test_turn import long, whole_turn  # noqa: E402
-from there import sent  # noqa: E402
+from there import Typist, sent  # noqa: E402
 
 from edwin_real import boardfind as F  # noqa: E402
-from edwin_real import fingers, look  # noqa: E402
+from edwin_real import fingers, look, turn  # noqa: E402
 from edwin_real import partgrid as G  # noqa: E402
 from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
@@ -54,6 +54,28 @@ def pieces(parts: str) -> scene.Shape:
 def lies(monkeypatch, parts: str):
     """From now on, every table that's drawn has only these pieces on it."""
     monkeypatch.setattr(scene, "grid_shape", lambda filled=(): pieces(parts))
+
+
+def orange_on_top(monkeypatch, parts: str, piece: str):
+    """As ``lies``, and the flat top of this piece has the cubes' own orange."""
+    class Both(scene.Shape):
+        def into(self, spec, name, scale=scene.MM):
+            import mujoco
+
+            super().into(spec, name, scale)
+            top = pieces(piece)
+            top.f = [f for f in top.f if all(top.v[i][2] == B.GRID_HIGH for i in f)]
+            top.v = [(x, y, z + 0.05) for x, y, z in top.v]
+            top.into(spec, "orange top", scale)
+            spec.add_material(name="orange top", rgba=[*scene.ORANGE, 1], specular=0.08, shininess=0.2)
+            spec.worldbody.add_geom(name="orange top", type=mujoco.mjtGeom.mjGEOM_MESH, meshname="orange top", material="orange top", contype=0, conaffinity=0)
+
+    def shape(filled=()):
+        white, both = pieces(parts), Both()
+        both.v, both.n, both.f = white.v, white.n, white.f
+        return both
+
+    monkeypatch.setattr(scene, "grid_shape", shape)
 
 
 def test_each_piece_has_its_pockets():
@@ -117,6 +139,23 @@ def test_a_reset_by_itself_on_half_a_grid(tmp_path, monkeypatch, capsys, parts, 
         assert lab.edwin("reset") == 0
         said = capsys.readouterr().out
         assert G.in_words(parts) in said and f"1. the orange cube from {at} to " in said and not any(sent(lab).values())
+
+
+@draws
+def test_a_piece_in_the_cubes_own_orange(tmp_path, monkeypatch, capsys):
+    """Three pieces, one of them orange on top, as on 1 January 2027. The plastic isn't taken for cubes: the two come home. One that lies on its rib is still
+    found, and nothing moves."""
+    orange_on_top(monkeypatch, "BCD", "D")
+    with Lab(tmp_path, monkeypatch, at={"orange1": "B2", "orange2": "C4"}) as lab:
+        lab.marked()
+        monkeypatch.setattr(turn, "typed", Typist())
+        assert lab.edwin(f"reset --go --out {(tmp_path / 'a').as_posix()}") == 0
+        said = capsys.readouterr().out
+        assert "ALL HOME: 2 cubes" in said and "The plastic between arms 2 and 4 has the cubes' colour" in said and "nothing moves" not in said.lower()
+        x, y = B.POCKETS["B2"]
+        lab.cubes.at["orange1"], before = np.array([x, y + B.PITCH / 2, B.GRID_HIGH + B.CUBE / 2]), sent(lab)
+        assert lab.edwin(f"reset --go --yes --out {(tmp_path / 'b').as_posix()}") == 1
+        assert "nothing moves: an orange cube lies beside B" in capsys.readouterr().out and sent(lab) == before
 
 
 @draws

@@ -146,6 +146,19 @@ def test_one_light():
         assert views.read_colours(a.image, a.camera, B.CELLS) == {k: {B.cell(seat, 3, 3): "orange", B.cell(seat, 2, 5): "blue"}.get(k) for k in B.CELLS}
 
 
+def test_four_cameras_that_see_another_white():
+    """Each held at some other lamp's white, one as red as the lab's were on 1 Jan 2027: the grid is as white in the four, on the lamp's far side too."""
+    rng, whites = np.random.default_rng(7), {1: (1.0, 0.67, 0.62), 2: (1.0, 0.6, 0.38), 3: (0.5, 0.7, 1.0), 4: (0.6, 1.0, 0.6)}
+    for seat, white in whites.items():
+        cam, own = askew(seat, rng), {B.cell(seat, 3, 3): "orange", B.cell(seat, 2, 5): "blue"}
+        lamp = lambda x, y: (1.0 - 0.0006 * x - 0.001 * y)[..., None] * white
+        a = camera.same(Picture(painted(cam, light=lamp, at=own), cam), seat)
+        for x, y in camera.RIBS:
+            u, v = np.round(a.camera.pixels([(*B.turned(seat, x, y), B.GRID_HIGH)])[0]).astype(int)
+            assert np.abs(a.image[v - 2:v + 3, u - 2:u + 3].mean((0, 1)) - camera.WHITE).max() < 8, (seat, x, y)
+        assert views.read_colours(a.image, a.camera, B.CELLS) == {k: own.get(k) for k in B.CELLS}
+
+
 def test_a_hard_shadow_spoils_only_itself():
     """Something between the lamp and a third of the table: it stays dark there, and the rest is as white as without it."""
     dark = lambda x, y: np.where((x > 40) & (y < 90), 0.55, 1.0)

@@ -5,11 +5,11 @@
     play(link, way, place, speed=3)                         # {"ok", "reason", "cube", ...}
 
 ``plan.py`` finds the way in its own model; every leg of it is then checked by ``guards.py``, which shares no code with it, before the first one
-moves. Played leg by leg: to the cube, close, carry, let go, close, touch the cube's top, back to where the arm waits, open. That's where its camera sees
-the board from, so a picture needs no move.
+moves. Played leg by leg: to the cube, close, carry, let go, back to where the arm waits, open. That's where its camera sees the board from, so a
+picture needs no move.
 
 The fingers say whether the cube is there. They stop on it when they close; if they close further on the way, it has slipped: the arm stops and says
-over which pocket that was. And once it has let go, they must close to nothing.
+over which pocket that was. Where it lets go they must really open. A real gripper can't always tell: then nobody asks it (``feel``), and a photo says.
 """
 
 from __future__ import annotations
@@ -202,7 +202,9 @@ def play(link, way: plan.Way, place: Place, speed: float = 1.0, cube: bool = Tru
             say(why)
             home(link, pl, place, {way.cube: k, **(others or {})}, speed)
             return done(ok=False, reason=why, at=way.start if back else None, near=k)
-        link.gripper(todo[1][2])
+        got = link.gripper(todo[1][2])
+        if got["at"] > todo[1][2] + 0.03:
+            return done(ok=False, reason=f"arm {way.arm}'s fingers didn't open over {way.end}: they stopped at {got['mm']:.0f} mm", at=None, near=way.end, holding=True)
         leg(2)
         if len(todo) == 3:                                       # no tap on the cube: it's back where it waits
             link.gripper(todo[2][2])

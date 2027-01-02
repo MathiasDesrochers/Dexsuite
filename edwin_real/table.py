@@ -74,6 +74,7 @@ class Photo:
     rgb: np.ndarray
     found: boardfind.Found
     seen: dict
+    odd: str = ""              # the grid's pieces whose plastic has a cube's colour, once somebody looked for that (``reset.loose``)
 
 
 @dataclass

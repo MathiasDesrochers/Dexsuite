@@ -174,7 +174,7 @@ def lying(lab, what: str):
         rgb, T = np.array(shot.rgb), lab.eyes.drawn.camera(seat)
         at = boardfind.project(T, boardfind.focal(42.0, rgb.shape[0]), np.array([[x / 1000, y / 1000, 0.02]]), (rgb.shape[1], rgb.shape[0]))[0][0]
         r, c = np.ogrid[:rgb.shape[0], :rgb.shape[1]]
-        rgb[(r - at[1]) ** 2 + (c - at[0]) ** 2 < (rgb.shape[0] / 22) ** 2] = (60, 90, 60)
+        rgb[(r - at[1]) ** 2 + (c - at[0]) ** 2 < (rgb.shape[0] / 22) ** 2] = (45, 95, 55)                   # green: a grey one passes for the sheet's grey
         return dataclasses.replace(shot, rgb=rgb)
 
     lab.eyes.take = take
