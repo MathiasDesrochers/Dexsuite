@@ -137,9 +137,11 @@ class Panel:
     def _open(self, s: Settings):
         if s.table != REAL:
             return open_table(s.table, game=s.game, plates=s.plates, helped=s.arm1 == "helped")
+        from edwin_real import home_folder
         from edwin_real.table import RealTable, Setup
 
-        self.say(f"The real arms, at speed {self.speed:g} of 4" if self.go else "Pretend arms and cameras, the real table's own code: nothing real")
+        self.say(f"The real arms, at speed {self.speed:g} of 4. Their places and their login are in {home_folder()}" if self.go else
+                 "Pretend arms and cameras, the real table's own code: nothing real")
         return RealTable(s.game, s.plates, True, Setup(go=self.go, speed=self.speed, logs=os.path.join(self.folder, "arms"), say=self.say))
 
     def _play(self, s: Settings) -> None:
