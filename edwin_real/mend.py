@@ -27,6 +27,7 @@ from fourarms.board import POCKETS
 DEG = model.DEG
 FOLDED = 15.0 * DEG        # no joint farther than that from Kinova's Retract, or from behind its base: it's there
 SUNK = np.array([0.0, 20.5, 160.5, 81.0, 35.0, 65.5]) * DEG        # two real arms that lost their power where they wait (2 Jan 2027): the elbow past its limit
+BY_EYE = 24.0 * DEG        # an arm turned on its base by hand: that far from where it stops, for a person's eye
 IN_ITS_POCKET = 0.006      # m: a cube held no higher than that over the table is still between its pocket's walls: let go, it stays there
 NEAR_ITS_MIDDLE = 4.0      # mm: and this near the pocket's middle
 LEFT_BY_CTRL_C = "emergency stop"
@@ -102,8 +103,8 @@ def sunk(q) -> np.ndarray:
 
 def folded_by_hand(arm: int, away: bool = False):
     """This arm has no power and lies folded, or somebody folded it by hand: that's where it is from now on. ``away``: and turned on its base by hand until its hand
-    points straight away from the grid. Folded as it comes, its hand is beside a corner mark of the next arm. By eye is enough: the others keep 100 mm from an arm
-    that doesn't answer."""
+    points away from the grid. Folded as it comes, its hand is beside a corner mark of the next arm. By eye is enough: the others keep 100 mm from an arm
+    that doesn't answer. Short of where its base stops: sunk, its elbow lies past its limit, and with a second joint past its own it can't come out by itself."""
     from types import SimpleNamespace
 
     from edwin_real import place, seats
@@ -117,7 +118,8 @@ def folded_by_hand(arm: int, away: bool = False):
         (x, y, _), yaw = place.told(arm)
         hand = model.hand_point(q)
         q[0] += math.atan2(y, x) - yaw - math.atan2(hand[1], hand[0])
-        q[0] = np.clip((q[0] + np.pi) % (2 * np.pi) - np.pi, -model.LIMIT[0], model.LIMIT[0])
+        far = model.LIMIT[0] - BY_EYE
+        q[0] = np.clip((q[0] + np.pi) % (2 * np.pi) - np.pi, -far, far)
     others.saw(serial, SimpleNamespace(q=q, grip=was.get("grip", 1.0)), time.strftime("%Y-%m-%d %H:%M, folded by hand") + (", its hand away from the grid" if away else ""))
     n = noted()
     if n and n["arm"] == arm:

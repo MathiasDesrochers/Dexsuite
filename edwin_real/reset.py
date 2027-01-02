@@ -525,7 +525,7 @@ def arguments(c):
     c.add_argument("--pretend", action="store_true", help="on pretend arms and cameras")
     c.add_argument("--folded", type=int, nargs="+", choices=HANDS, metavar="ARM",
                    help="these arms don't answer any more and lie folded, by themselves or by hand: noted. Without --go that's all it does")
-    c.add_argument("--away", action="store_true", help="with --folded: and turned on its base until its hand points straight away from the grid. Arm 3 so, for arm 4's corner mark")
+    c.add_argument("--away", action="store_true", help="with --folded: and turned on its base until its hand points away from the grid, not as far as it goes. Arm 3 so, for arm 4's corner mark")
     c.add_argument("--out", default="", help="the folder for its photos (default: runs/ in the home folder)")
     c.add_argument("--game", choices=("connect5", "meeting"), default="", help="with --pretend: whose grid lies there")
     c.add_argument("--pretend-seed", type=int, default=0, help="with --pretend: where the pretend arms truly stand")

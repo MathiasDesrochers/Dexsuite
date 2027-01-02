@@ -1,6 +1,7 @@
 """The reset (``reset.py``) and what a move that broke off leaves behind (``mend.py``), on the pretend lab. What takes minutes is behind EDWIN_LONG=1."""
 
 import glob
+import math
 import os
 import random
 import sys
@@ -10,7 +11,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab import HANDS, Lab, can_draw  # noqa: E402
+from lab import HANDS, RATE, Lab, can_draw  # noqa: E402
 from there import FELT, Breaks, Judge, Person, Tilted, Typist, colours, crooked, ctrl_c, gone, killed, lies, moved, quat, sent, waits  # noqa: E402
 
 from edwin_real import doctor, mend, others, pretend, reset, turn  # noqa: E402
@@ -356,11 +357,39 @@ def test_turned_away_it_leaves_the_next_arms_mark(tmp_path, monkeypatch):
         assert lab.edwin("--seat 4 --camera --go --speed 3 touch --corners") == 0
         p, true = P.Place.load(str(tmp_path / "place_4.json")), lab.true[4]
         assert np.linalg.norm(p.pos - true.pos) < 0.0025 and abs(p.yaw - true.yaw) < 0.4 * model.DEG and judge.nearest()["an arm"][0] > 100
-        for n in HANDS:                                                                                          # whichever arm it is: its hand points away, as far as its base turns
+        for n in HANDS:                                                                                          # whichever arm it is: its hand points away
             mend.folded_by_hand(n, away=True)
             q, base = np.radians(noted(n)), P.nominal(n)
             out, hand = base.pos[:2], base.to_table(model.hand_point(q))[:2] - base.pos[:2]
-            assert out @ hand / np.linalg.norm(out) / np.linalg.norm(hand) > 0.99 and abs(q[0]) < model.LIMIT[0] + 0.1 * model.DEG
+            assert out @ hand / np.linalg.norm(out) / np.linalg.norm(hand) > math.cos(26 * model.DEG) and abs(q[0]) < model.LIMIT[0] - 23.9 * model.DEG
+
+
+@draws
+@pytest.mark.parametrize("by_eye", (-15.0, 15.0))
+def test_turned_away_by_hand_it_still_gets_up_by_itself(tmp_path, monkeypatch, by_eye):
+    """Its power back, arm 3 comes out of its fold: turned to where its base stops, its elbow and its base would both lie past their limits, and it would have to be
+    switched off and placed by hand again. Noted short of that, a person's eye may be 15 degrees off either way."""
+    from edwin_real import move, way
+
+    out_of_it = way.unfold
+
+    def in_real_time(arm):                                                                                       # the guards time that one joint as it goes
+        lab.arms[3].rate = 1.0
+        try:
+            return out_of_it(arm)
+        finally:
+            lab.arms[3].rate = RATE
+
+    monkeypatch.setattr(way, "unfold", in_real_time)
+    with Lab(tmp_path, monkeypatch) as lab:
+        lab.marked()
+        off = pytest.MonkeyPatch()
+        gone(lab, off, 3, folded=False)
+        mend.folded_by_hand(3, away=True)
+        lab.arms[3].q = np.array(others.last_seen()["N3"]["q_deg"]) + [by_eye, 0, 0, 0, 0, 0]
+        off.undo()
+        assert lab.edwin("--seat 3 --camera --go --speed 3 pose") == 0
+        assert np.abs(np.radians(lab.arms[3].q) - move.table_home(3)).max() < 1.5 * move.DEG
 
 
 # ---- behind the games' ``clear()``
