@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from edwin_real import boardfind, eye, fingers, guards, home_folder, look, mend, move
+from edwin_real import boardfind, eye, fingers, guards, home_folder, look, mend, move, partgrid
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import Caps
@@ -152,6 +152,7 @@ class RealTable(Table):
         self.off, self.dark, self._cable = {}, {}, {}            # with what's there: {arm: why it doesn't answer}, {seat: why its camera is dark}, {arm: its cable}
         self.say, self._st, self.rows = s.say, contextlib.ExitStack(), []
         self.watch, self.first, self.hand_glass, self._built, self._fresh = None, {}, {}, {}, {}
+        self._pieces = None                                      # which of the grid's pieces lie there (``partgrid``). None: not known yet
         if s.logs:
             os.makedirs(s.logs, exist_ok=True)
         try:
@@ -332,17 +333,30 @@ class RealTable(Table):
         return shot.rgb, f, boardfind.inside(shot.rgb, self.grid, f, hide)
 
     def _find(self, rgb, T, spread, hide, glass) -> boardfind.Found:
-        """The grid in an arm's picture. As long as it isn't known if the lids are in, without them is tried first: nine pockets less show at once."""
-        why = None
+        """The grid in an arm's picture. As long as it isn't known if the lids are in, without them is tried first: nine pockets less show at once.
+        With what's there (``some``), a part of the grid is enough: where a piece is missing, the sheet's own grey squares are the board."""
+        why = got = None
         for grid in (self.grid, *([boardfind.Grid("meeting")] if self.either else [])):
             try:
-                f = boardfind.find(rgb, grid, T, spread, hidden=hide, glass=glass, most=boardfind.LOOSE)
+                got = grid, boardfind.find(rgb, grid, T, spread, hidden=hide, glass=glass, most=boardfind.LOOSE)
+                break
             except boardfind.NotFound as e:
                 why = why or e
-                continue
-            self._lies_there(grid)
-            return f
-        raise why
+        if self.s.some and (got is None or self._pieces is None and got[0].game == "connect5" and got[1].met < partgrid.SURE):
+            with contextlib.suppress(boardfind.NotFound):
+                part = partgrid.find(rgb, T, spread, hide, glass=glass)
+                if got is None or part[1].met > got[1].met:
+                    got = part
+        if got is None:
+            dark = self.s.go and not os.path.exists(os.path.join(home_folder(), "light.json"))
+            raise boardfind.NotFound(f"{why}. Is the sheet under it, with its grey squares?" + (" And the cameras still have the light they started with, where white can "
+                                     "look red: ./edwin light, once the sheet and the grid lie there" if dark else "")) from None
+        pieces = getattr(got[0], "parts", partgrid.WHOLE)
+        if pieces != (self._pieces or partgrid.WHOLE):
+            self.say(f"In the photo, {partgrid.in_words(pieces)}.")
+        self._pieces = pieces
+        self._lies_there(got[0])
+        return got[1]
 
     def _arm1_looks(self):
         """Arm 1's picture, if it stands where it was placed."""
