@@ -11,7 +11,7 @@ go from grey to white. It's looked for in three steps: a cloud of places around 
 on the best; then the edges are followed point by point, and the place is the one that fits them all best (the grid one pocket further looks
 nearly the same: that's tried too); then it's judged: how many points were met, how far off they are, where there's plain white or plain grey
 instead of an edge, and what that leaves open. A pocket with a cube in it shows colour: its points say nothing and don't count. At least 16 of
-the 45 pockets are always empty.
+the 45 pockets are always empty. Colours are told by the photo's own white (``white``), whatever the lamp's.
 
 The camera's zoom isn't taken for granted (Intel gives it to a degree or so, and one percent is 9 mm at this distance), nor that its lens
 sits in front of the picture's very middle: both are found with the place, held near the camera's own numbers, else near the book's.
@@ -135,9 +135,21 @@ def _gray(rgb) -> np.ndarray:
     return np.asarray(rgb, np.float32) @ np.array([0.30, 0.59, 0.11], np.float32)
 
 
+def white(rgb) -> np.ndarray:
+    """(3,): what a photo's red, green and blue have to be multiplied by for its white to be white. A lamp's colour, or a camera held at another lamp's,
+    else makes white plastic pass for something coloured: with the numbers they're held at first, the lab's see it 1.5 times as red as green (1 Jan 2027).
+    The white is what's brightest in its weakest colour, around the picture's middle: no cube is, and no wood."""
+    h, w = rgb.shape[:2]
+    k = max(1, h // 180)
+    mid = np.asarray(rgb[h // 8:h - h // 8:k, w // 5:w - w // 5:k], np.float32).reshape(-1, 3)
+    weakest = mid.min(1)
+    c = np.median(mid[weakest >= np.percentile(weakest, 92)], 0)
+    return np.clip(c.mean() / np.maximum(c, 1), 0.5, 2.0).astype(np.float32)
+
+
 def _strong(rgb) -> np.ndarray:
     """How strong each pixel's colour is, 0 to 1; nothing for what's nearly black."""
-    a = np.asarray(rgb, np.float32)
+    a = np.asarray(rgb, np.float32) * white(rgb)
     top = a.max(2)
     return np.where(top > 45, (top - a.min(2)) / np.maximum(top, 1), 0.0).astype(np.float32)
 
@@ -481,8 +493,10 @@ _TOP = np.array([[x, y, B.CUBE * MM] for x in np.linspace(-.012, .012, 6) for y 
 
 
 def colours(rgb) -> np.ndarray:
-    """For each colour (..., 3): 1 orange, 2 blue, 3 white or grey, 0 none of these."""
+    """For each colour (..., 3): 1 orange, 2 blue, 3 white or grey, 0 none of these. A whole photo (high, wide, 3) is told by its own white."""
     a = np.asarray(rgb, float)
+    if a.ndim == 3:
+        a = a * white(a)
     top, low = a.max(-1), a.min(-1)
     c = top - low
     k = np.where(c > 0, c, 1)
@@ -499,7 +513,7 @@ def inside(rgb, grid: Grid, found: Found, hidden=None, names=None) -> dict:
     """{pocket: "orange", "blue", "" when it's empty, None when it can't be told from here}. A cube's top is looked at where it would be, 35 mm up,
     and the pocket's grey floor."""
     a = np.asarray(rgb)
-    size, out = (a.shape[1], a.shape[0]), {}
+    size, out, even = (a.shape[1], a.shape[0]), {}, white(a)
     low, high, _, _ = grid.seen(found.T[:3, 3])
     f, lens = focal(found.fov, size[1]), np.asarray(found.lens) * size[1] / found.size[1]
     t = np.linspace(0.14, 0.86, 6)
@@ -514,7 +528,7 @@ def inside(rgb, grid: Grid, found: Found, hidden=None, names=None) -> dict:
             if hidden is not None:
                 ok &= ~hidden(uv, size)
             i, j = np.clip(uv[:, 1], 0, size[1] - 1).astype(int), np.clip(uv[:, 0], 0, size[0] - 1).astype(int)
-            seen.append(np.where(ok, colours(a[i, j]), -1))
+            seen.append(np.where(ok, colours(a[i, j] * even), -1))
         top, bottom = seen
         out[p] = None
         for n, c in enumerate(HUES, 1):

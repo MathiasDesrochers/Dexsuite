@@ -25,6 +25,7 @@ import contextlib
 import io
 import itertools
 import json
+import math
 import multiprocessing as mp
 import os
 import queue
@@ -517,7 +518,9 @@ class Cameras:
 
     def find_light(self, say=print) -> dict:
         """One setting for the four arms' cameras: the exposure whose pictures are neither dark nor burnt, then the white
-        balance whose pictures lean neither to red nor to blue. The arms' cameras must see the table, lit as in the game."""
+        balance in which what's white leans neither to red nor to blue. The arms' cameras must see the paper or the grid, lit as in the game."""
+        from edwin_real import boardfind
+
         seats = [s for s, k in self.keepers.items() if s != "table" and (not isinstance(self._spec(s), str) if self.one else k.state == "on")]
         if not seats:
             raise CameraError("no arm's camera is on")
@@ -526,11 +529,11 @@ class Cameras:
             self.set_light(light, keep=False)
             if not self.one:                                     # else each one starts with it
                 time.sleep(0.5)
-            return np.concatenate([self.take(s).rgb[::8, ::8].reshape(-1, 3) for s in seats]).astype(float)
+            return [self.take(s).rgb[::4, ::4].astype(float) for s in seats]
 
         best = None
         for e, g in LADDER:
-            a = look({**LIGHT, "exposure": e, "gain": g})
+            a = np.concatenate([x[::2, ::2].reshape(-1, 3) for x in look({**LIGHT, "exposure": e, "gain": g})])
             mean, burnt = a.mean(), (a.min(1) > 250).mean()
             say(f"  exposure {e / 10:.1f} ms, gain {g}: brightness {mean:.0f} of 255, {100 * burnt:.0f} % burnt")
             off = abs(mean - BRIGHT) + 300 * burnt
@@ -540,9 +543,8 @@ class Cameras:
                 break
         light, lean = {"exposure": best[1], "gain": best[2]}, None
         for k in WARMTH:
-            a = look({**light, "white_balance": k})
-            x = abs(a[:, 0].mean() - a[:, 2].mean())
-            say(f"  white balance {k} K: {x:.0f} between red and blue")
+            x = float(np.mean([abs(math.log(w[2] / w[0])) for w in map(boardfind.white, look({**light, "white_balance": k}))]))
+            say(f"  white balance {k} K: in what's white, red and blue are {100 * x:.0f} % apart")
             if lean is None or x < lean[0]:
                 lean = (x, k)
         light["white_balance"] = lean[1]

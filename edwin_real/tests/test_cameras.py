@@ -344,6 +344,21 @@ def test_the_light_one_at_a_time(monkeypatch):
         assert all(c.take(s).info["light"] == light for s in (1, 2, 3, 4))
 
 
+def test_the_white_balance_is_found_on_what_is_white(home, monkeypatch):
+    """Not on the picture as a whole: a table of brown wood would make the grid blue. ``best``: in kelvin, where that camera gives white as white."""
+    a = np.zeros((720, 1280, 3)) + (120, 80, 50)
+    a[200:520, 500:760] = 200
+    with C.Cameras(pretend=True, seats=(2, 3), one=True, modes=SMALL, **QUIET) as c:
+        best = {2: 3900, 3: 4300}
+
+        def take(seat):
+            k = c.light_now["white_balance"] / best[seat]
+            return C.Shot(np.clip(a * (k, 0.8, 1 / k), 0, 255).astype(np.uint8), seat, 0.0, 0.0)
+
+        c.take = take
+        assert c.find_light(**QUIET)["white_balance"] in (3910, 4280)
+
+
 def test_the_light_when_two_share_a_slow_cable(home, monkeypatch, capsys):
     F, asked = camfind.Found, []
     there = [F("/dev/video2", "RealSense D435i", "1-6.1.1", "S1", 480, True), F("/dev/video4", "RealSense D435", "2-1", "S2", 5000, True),
