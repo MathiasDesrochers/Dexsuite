@@ -312,15 +312,15 @@ def test_what_it_sends_for_the_log_is_kept_and_hurts_nothing(tmp_path, r):
     t, got, _ = go(r, tmp_path, tries=5)
     me = Caller(r)
     me("/join", {"name": "<b>mine</b>\n\n\ud800 " + "x" * 90})
-    me("/answer", {"turn": me.turn(2)["turn"], "text": '\ud800\u0000 {"row": 1, "column": 1}', "log": {"model": "m-7", "tokens_in": 812, "tokens_out": 40, "note": "\udfff", "f": [1.5]}})
+    me("/answer", {"turn": me.turn(2)["turn"], "text": '\ud800\u0000 {"row": 1, "column": 1}', "log": {"model": "m-7", "tokens_in": 812, "tokens_out": 40, "note": "\udfff [[", "f": json.loads("[" * 19 + "]" * 19)}})
     me("/answer", raw=json.dumps({"turn": me.turn(4)["turn"], "text": '{"row": 2, "column": 2}', "log": {"tokens_in": -5, "tokens_out": True}}).replace("-5", "1e999").encode())
-    for seat, log in ((3, [1]), (1, {"x": "y" * 30_000}), (2, {"x": json.loads("[" * 900 + "]" * 900)})):        # the answer counts all the same
+    for seat, log in ((3, [1]), (1, {"x": "y" * 30_000}), (2, {"x": json.loads("[" * 900 + "]" * 900)})):        # the answer counts all the same, and the game goes on
         code, back = me("/answer", {"turn": me.turn(seat)["turn"], "text": '{"row": 3, "column": 4}', "log": log})
-        assert code == 200 and back["taken"] and ("log" in back) == (seat != 2)
+        assert code == 200 and back["taken"] and "log" in back
     (o,) = ended(t, got)
-    a, b, c, d, _ = turns(tmp_path)
-    assert set(c["calls"][0]["says"]) == set(d["calls"][0]["says"]) == {"dropped"} and c["choice"] == "B3"
-    assert a["calls"][0]["says"] == {"model": "m-7", "tokens_in": 812, "tokens_out": 40, "note": "?", "f": [1.5]} and a["calls"][0]["from"] == "outside" and a["choice"] == "A1"
+    a, b, *more = turns(tmp_path)
+    assert all(set(x["calls"][0]["says"]) == {"dropped"} for x in more) and len(more) == 3 and more[0]["choice"] == "B3"
+    assert a["calls"][0]["says"] == {"model": "m-7", "tokens_in": 812, "tokens_out": 40, "note": "? [[", "f": json.loads("[" * 19 + "]" * 19)} and a["calls"][0]["from"] == "outside" and a["choice"] == "A1"
     assert b["calls"][0]["says"] == {"tokens_in": None, "tokens_out": True} and (o["tokens_in"], o["tokens_out"], o["calls"]) == (812, 40, 5)
     for line in open(games(str(tmp_path))[0], encoding="utf-8"):
         json.loads(line, parse_constant=lambda x: pytest.fail(f"{x} in the log"))

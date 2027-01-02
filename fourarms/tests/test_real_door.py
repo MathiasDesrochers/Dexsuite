@@ -1,6 +1,7 @@
 """The door in front of the real table's own code, on pretend arms and cameras: a player from outside decides, and nothing moves that nobody let through.
 It needs the real arms' driver and Kinova's package, so it's skipped on a computer that has only the games."""
 
+import gc
 import json
 import threading
 import time
@@ -17,6 +18,21 @@ from fourarms.tests.test_panel import Page, log                  # noqa: E402
 from fourarms.tests.test_receiver import Caller                  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")        # Kinova's own code
+
+
+@pytest.fixture(scope="module", autouse=True)
+def room():
+    """The tests before these leave every drawn table they used in memory, some 500 MB each. This table needs that room."""
+    from fourarms import drawn
+
+    def close():
+        for p in drawn.Painter._made.values():
+            p.renderer.close()
+        drawn.Painter._made.clear()
+    if drawn.Painter._made:
+        drawn.Painter.thread().submit(close).result()
+        drawn._ends[:] = [f for f in drawn._ends if f.__self__._gl_context is not None]
+        gc.collect()
 
 
 @pytest.fixture

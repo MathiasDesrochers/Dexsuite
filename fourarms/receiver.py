@@ -46,6 +46,7 @@ HOLD = 25.0                             # s: how long "my next turn?" stays open
 LONGEST = 200_000                       # letters of one LLM's text. A longer one counts as cut off by its limit, as for any LLM
 BIGGEST = 4_000_000                     # bytes of one message. A bigger one isn't read
 ABOUT = 20_000                          # letters of what a player wants in the log beside its text
+DEEP = 20                               # and its brackets in brackets: with hundreds, Python can't write it, nor read the log later
 AT_ONCE = 64                            # connections at the same time
 SLOW = 15.0                             # s that a message may take to come in
 WRONG = 0.5                             # s before somebody with a wrong ticket hears so
@@ -120,13 +121,22 @@ def a_name(v) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w .,:+/()-]", "", clean(v) if isinstance(v, str) else "")).strip()[:40] or "a player from outside"
 
 
+def levels(text: str) -> int:
+    """How many brackets are open at the same time, at most, in a JSON text."""
+    now = most = 0
+    for c in re.sub(r'"(?:[^"\\]|\\.)*"', "", text):
+        now += (c in "[{") - (c in "]}")
+        most = max(most, now)
+    return most
+
+
 def said_about(v) -> dict:
     """What a player sends for the log, as something that any program can read later. An answer never fails for it."""
     with contextlib.suppress(ValueError, RecursionError):
         flat = clean(json.dumps(v or {}, ensure_ascii=False))
-        if isinstance(v or {}, dict) and len(flat) <= ABOUT:
+        if isinstance(v or {}, dict) and len(flat) <= ABOUT and levels(flat) <= DEEP:
             return json.loads(flat, parse_constant=lambda _: None)
-    return {"dropped": f"it sent something for the log that isn't an object of at most {ABOUT:,} letters"}
+    return {"dropped": f"it sent something for the log that isn't an object of at most {ABOUT:,} letters and {DEEP} brackets deep"}
 
 
 # ---------------------------------------------------------------------- the receiver
