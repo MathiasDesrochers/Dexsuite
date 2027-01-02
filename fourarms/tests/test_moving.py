@@ -51,6 +51,18 @@ def test_fingertips_as_scipy_has_them():
     assert (np.isnan(gap) == np.isnan(mine)).all() and np.nanmax(abs(gap - mine)) < 1e-7 and abs(tip - low).max() < 1e-9
 
 
+def test_a_closed_table_is_forgotten():
+    """Game after game with arms that move: what each one draws with was kept until the program ended."""
+    import gc
+    import weakref
+
+    t = table()
+    draws = weakref.ref(t.world.renderer)
+    t.close()
+    gc.collect()
+    assert draws() is None
+
+
 def test_moves():
     t = table()
     for seat, pocket in ((2, "C3"), (1, "D4")) + (((4, "B5"), (3, "A4")) if FULL else ()):

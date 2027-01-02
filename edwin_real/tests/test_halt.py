@@ -209,3 +209,4 @@ def test_edwin_stop_is_heard_before_python_has_started(tmp_path):
     assert edwin("old stop") == "heard: -m edwin_real stop"
     for line in ("doctor", "--seat 4 --camera --go home", "llm stop"):
         assert edwin(line) == f"nothing: -m edwin_real {line}"
+    assert edwin("panel --go") == "nothing: -m fourarms panel --go"                                # the games' own page

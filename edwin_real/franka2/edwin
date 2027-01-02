@@ -4,6 +4,7 @@
 #   edwin <command>          python -m edwin_real <command>, with Kinova's newer API (2.9.1)
 #   edwin old <command>      the same with S8's older one (2.3.0), if an arm and the newer one don't get along
 #   edwin play connect5      games, on pretend arms. With --go: the real ones
+#   edwin panel              the page to choose a game and who plays, to start, pause and stop it. With --go: on the real arms
 #   edwin stop               from another terminal: every arm stops, and the programs that move one end
 #   edwin update [branch]    take our latest code (of that branch from now on), put the two environments right, then doctor
 #   edwin test [old]         the tests, on pretend arms
@@ -20,6 +21,7 @@ case "${1:-}" in
     update) shift; exec "${quiet[@]}" bash "$E/repo/edwin_real/franka2/update.sh" "$@" ;;
     test) [ "${2:-}" = old ] && V=venv-old
           cd "$E/repo" && exec "${quiet[@]}" EDWIN_REAL_HOME="$(mktemp -d)" "$E/$V/bin/python" -m pytest -q edwin_real/tests ;;
+    panel) exec "${quiet[@]}" "$E/$V/bin/python" -m fourarms "$@" ;;
     *) exec "${quiet[@]}" "$E/$V/bin/python" -m edwin_real "$@" ;;
 esac
 }

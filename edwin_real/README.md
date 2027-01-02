@@ -35,10 +35,10 @@ cd ~/edwin-coord
 
 ./edwin --seat 4 --camera --go --speed 3 retract      # folded: before its power goes off, it has no brakes
 ```
-Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `pages`, `read`, `stop` (from
-another terminal: every arm), `clear`, `aside` (behind its base: room for your hands over the table; `home` brings it back), `holder`, `joint 6 5`,
-`joints x 20 90 x x x`, `mark`, `over` and `zone` (for the Xbox pad). `./edwin old <command>` is the same with Kinova's older API, `./edwin test [old]`
-runs the tests. `--help` after any of them.
+Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `pages`, `panel` (the root README's;
+with `--go`, the real arms), `read`, `stop` (from another terminal: every arm), `clear`, `aside` (behind its base: room for your hands over the table;
+`home` brings it back), `holder`, `joint 6 5`, `joints x 20 90 x x x`, `mark`, `over` and `zone` (for the Xbox pad). `./edwin old <command>` is the same
+with Kinova's older API, `./edwin test [old]` runs the tests. `--help` after any of them.
 
 `franka2/root_setup.sh` is the one thing that needs root there: names and fixed addresses for the arms' USB plugs, so that
 four arms at the same address work and none becomes the PC's way to the internet.
