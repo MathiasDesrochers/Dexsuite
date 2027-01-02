@@ -92,6 +92,38 @@ def test_a_shadow_is_no_arm(drawn):
         w.check(shot(rng.integers(5, 70, (27, 48, 3)).repeat(40, 0).repeat(40, 1)))
 
 
+def test_the_white_of_a_photo():
+    """Half a white grid on brown wood, orange cubes on it, under a lamp that makes white (198, 133, 124), as the lab's cameras saw it on 1 Jan 2027."""
+    a = np.zeros((720, 1280, 3), np.float32) + (120, 78, 50)
+    a[200:520, 500:760] = 235
+    a[230:490:60, :][:, 530:740] = (60, 40, 25)
+    a[300:380, 520:600] = a[420:480, 640:700] = (245, 130, 25)
+    a[:90] = (40, 90, 235)                                                         # something blue, at the picture's edge
+    for sees in ((198, 133, 124), (150, 190, 215), (235, 235, 235)):
+        b = np.clip(a * np.array(sees) / 235, 0, 255).astype(np.uint8)
+        k = F.white(b)
+        assert np.ptp(b[250, 510] * k) < 3 and np.ptp(k) < (0.02 if sees[0] == sees[2] else 1)
+        c = F.colours(b)
+        assert c[250, 510] == 3 and c[340, 560] == c[450, 660] == 1 and c[20, 640] == 2
+
+
+@draws
+@pytest.mark.parametrize("sees", [(198, 133, 124), (150, 190, 215), (230, 195, 120)], ids=("red", "blue", "yellow"))
+def test_under_a_lamp_of_any_colour(drawn, sees):
+    """What white looks like to the camera: the first is what the lab's ones really gave, held at the numbers they begin with."""
+    rng = np.random.default_rng(sees[0])
+    at = some_board(rng, 8)
+    for a in (1, 3):
+        img = C.rough(drawn.photo(a, C.standing(), cubes(at), HD if a == 1 else (1280, 720)), rng)
+        img = np.clip(img * np.array(sees) / 235, 0, 255).astype(np.uint8)
+        hide = fingers.hidden(1.0, tilt=0.0) if a == 1 else fingers.hidden(0.0)
+        f = F.find(img, F.Grid(), drawn.camera(a), (2 * DEG, .015), hidden=hide, most=F.LOOSE)
+        mm, deg = off(f.T, drawn.camera(a))
+        assert mm <= 1000 * f.within[0] and deg <= f.within[1]
+        seen = F.inside(img, F.Grid(), f, hide)
+        assert {p: seen[p] for p in B.CELLS} == {p: "" for p in B.CELLS} | {p: B.colour(c) for c, p in at.items() if p in B.CELLS}
+
+
 @draws
 def test_by_the_arms_own_looks(drawn):
     for a in (2, 3, 4):

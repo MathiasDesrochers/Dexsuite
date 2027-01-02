@@ -11,6 +11,7 @@ What it holds to, whoever calls it:
 - Every path is slowed down (``paths.pace``), checked (``guards.Guards``), then checked again by the arm itself.
 - While the arm moves it is read 20 times a second; off its path, too low, or a fault: it is stopped.
 - It never clears a fault by itself.
+- ``./edwin stop`` in another terminal: the same as Ctrl+C here, also between two moves (``halt.py``).
 - Ctrl+C, an error or a crash: the arm is told to stop and the session is closed. If this program dies or the cable
   comes out, the arm stops by itself after ``LINK_TIMEOUT`` seconds without news (Kinova's
   ``connection_inactivity_timeout``; NOT YET TRIED on a real arm).
@@ -33,7 +34,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from edwin_real import model, usb
+from edwin_real import halt, model, usb
 from edwin_real.guards import Floor, Guards, Refused
 from edwin_real.paths import Caps, Path, every_ms, line, pace, waypoints
 
@@ -67,6 +68,10 @@ class LinkLost(ArmError):
 
 class ArmFault(ArmError):
     """The arm is in fault."""
+
+
+class Stopped(ArmError):
+    """Somebody typed ``stop`` in another terminal since this program is there."""
 
 
 class NoGo(ArmError):
@@ -156,6 +161,7 @@ class Arm:
         self.at_goal = AT_GOAL                   # rad: that near its end a path is done
         self._moving = False
         self._left = None                        # (when, joints) at the end of our last move
+        self._told = 0                           # when 'stop' was last typed, before we came
         self._events: list = []
         self._transport = self._router = self._session = self.base = self.cyclic = self.config = None
         self._topic = None
@@ -185,6 +191,7 @@ class Arm:
         from kortex_api.SessionManager import SessionManager
         from kortex_api.TCPTransport import TCPTransport
 
+        self._told = halt.said()
         _quiet_kortex(self)
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -318,6 +325,10 @@ class Arm:
         if not self.go:
             raise NoGo(f"{what}: not without --go")
 
+    def _unless_told(self):
+        if halt.said() != self._told:
+            raise Stopped("somebody typed 'stop' in another terminal. This program moves nothing more")
+
     # ---- reading -----------------------------------------------------------------------------------------------------
     def read(self, tries: int = 3) -> State:
         """Where the arm is and how it feels. A missed answer is asked again (Kinova's release notes say to)."""
@@ -444,6 +455,7 @@ class Arm:
         if not self.go:
             self.say(str(rep))
             return rep
+        self._unless_told()
         self._servoing()
         self._listen()
         self._events.clear()
@@ -540,6 +552,7 @@ class Arm:
             s = self.read()
             el = time.time() - t0
             self.log("at", q=s.q, dq=s.dq, grip=s.grip, mode=s.mode)
+            self._unless_told()                              # before the fault: that one is often what the stop did
             if s.faults:
                 raise ArmFault(", ".join(s.faults))
             if holds is not None and np.isfinite(s.grip) and model.width_for(s.grip) < holds:
@@ -714,6 +727,7 @@ class Arm:
         if not self.go:
             self.say(f"{what}: NOT sent (no --go)")
             return {"sent": False}
+        self._unless_told()
         self._servoing()
         c = B.GripperCommand()
         c.mode = B.GRIPPER_POSITION

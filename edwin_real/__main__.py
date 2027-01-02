@@ -10,7 +10,7 @@ without seats.
 
 Without ``--go`` a command checks everything and says what it would do; it sends nothing that moves the arm.
 Ctrl+C stops the arm. In a Windows terminal, a click in the window selects text and the first Ctrl+C then only copies:
-press it again. The Xbox pad's RB button stops the arm without this PC.
+press it again. From another terminal: ``stop``, every arm that answers. The Xbox pad's RB button stops the arm without this PC.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from edwin_real import guards, home_folder, model, move, sheet, way
+from edwin_real import guards, halt, home_folder, model, move, sheet, way
 from edwin_real import place as pl
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
@@ -138,7 +138,7 @@ def parser():
                   "camera's holder on or take it off")
     c = cmd("grip", "the gripper: open, close, or a width in mm")
     c.add_argument("to")
-    cmd("stop", "stop the arm, from another terminal")
+    cmd("stop", "from another terminal: stop every arm that answers, or the one of --seat. The programs that move one end, and move nothing more")
     cmd("clear", "clear a fault, after looking at why")
     c = cmd("zone", "the arm's own table zone, for when somebody drives it with the pad: on, or off. It stays until 'off'")
     c.add_argument("state", choices=("on", "off"))
@@ -373,7 +373,12 @@ def cameras(a) -> int:
         if there.alive():
             print(there.find_light())
             return 0
-        with C.Cameras([x for x in here if x != "table"]) as c:
+        from edwin_real import camfind
+
+        mine = [x for x in here if x != "table"]
+        if slow := camfind.crowded(mine):
+            print(*(f"cameras {' and '.join(map(str, x))} share one slow link" for x in slow), sep="; ", end=": one is on at a time, so this takes about 3 minutes\n")
+        with C.Cameras(mine, one=bool(slow)) as c:
             print(c.find_light())
         return 0
     if there.alive() and a.port == C.PORT:
@@ -482,6 +487,10 @@ def run(a) -> int:
         from edwin_real import pages
 
         return pages.run(login())
+    if a.what == "stop":
+        halt.say()
+        if not (a.ip or a.seat):
+            return halt.every(login())
     with connected(a) as arm:
         w = a.what
         if w == "read":
@@ -519,7 +528,9 @@ def run(a) -> int:
         elif w == "grip":
             arm.gripper({"open": 0.0, "close": 1.0}[a.to] if a.to in ("open", "close") else model.grip_for(float(a.to) / 1000))
         elif w == "stop":
-            arm.stop()
+            still, text = halt.one(arm, a.arm)
+            print(text)
+            return 0 if still else 1
         elif w == "clear":
             arm.clear_fault()
             print("cleared")

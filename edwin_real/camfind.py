@@ -57,6 +57,15 @@ class Found:
         return f"{self.name} ({self.dev}, USB {self.socket})"
 
 
+def crowded(those, found: list | None = None) -> list[list]:
+    """The cameras of these seats that share one slow link, a list for each link: two of them on at once freeze each other."""
+    out: dict = {}
+    for f in find() if found is None else found:
+        if f.slow and f.seat in those:
+            out.setdefault(f.hub, []).append(f.seat)
+    return [sorted(x) for x in out.values() if len(x) > 1]
+
+
 def _read(path: str) -> str:
     try:
         with open(path) as f:

@@ -4,6 +4,7 @@
 #   edwin <command>          python -m edwin_real <command>, with Kinova's newer API (2.9.1)
 #   edwin old <command>      the same with S8's older one (2.3.0), if an arm and the newer one don't get along
 #   edwin play connect5      games, on pretend arms. With --go: the real ones
+#   edwin stop               from another terminal: every arm stops, and the programs that move one end
 #   edwin update [branch]    take our latest code (of that branch from now on), put the two environments right, then doctor
 #   edwin test [old]         the tests, on pretend arms
 {
@@ -11,7 +12,9 @@ set -u
 E=$HOME/edwin-coord
 V=venv
 [ "${1:-}" = old ] && { V=venv-old; shift; }
-quiet=(nice -n 19 ionice -c3 env -u PYTHONPATH PYTHONNOUSERSITE=1 PYTHONPATH="$E/repo" EDWIN_REAL_HOME="$E/home" MUJOCO_GL="${MUJOCO_GL:-egl}")
+gently=(nice -n 19 ionice -c3)
+case " $* " in *" llm "*) ;; *" stop "*) date > "$E/home/stop"; gently=() ;; esac      # told at once (edwin_real/halt.py), and not behind everybody else
+quiet=("${gently[@]}" env -u PYTHONPATH PYTHONNOUSERSITE=1 PYTHONPATH="$E/repo" EDWIN_REAL_HOME="$E/home" MUJOCO_GL="${MUJOCO_GL:-egl}")
 [ -f "$E/repo/fourarms/board.py" ] || git -C "$E/repo" sparse-checkout add fourarms      # an older update didn't know this folder
 case "${1:-}" in
     update) shift; exec "${quiet[@]}" bash "$E/repo/edwin_real/franka2/update.sh" "$@" ;;

@@ -328,6 +328,67 @@ def test_one_at_a_time():
             c.film("x")
 
 
+def test_the_light_one_at_a_time(monkeypatch):
+    """Two cameras on one slow cable freeze each other: the light is found with one on at a time, and it's the same for the four."""
+    monkeypatch.setattr(C, "LADDER", C.LADDER[2:4])
+    monkeypatch.setattr(C, "WARMTH", C.WARMTH[4:6])
+    with C.Cameras(pretend=True, one=True, modes=SMALL, **QUIET) as c:
+        on, end = [], threading.Event()
+        th = threading.Thread(target=lambda: [on.append(sum(k.state in ("on", "starting") and k.pid is not None for k in c.keepers.values()))
+                                              for _ in iter(lambda: end.wait(0.005), True)])
+        th.start()
+        light = c.find_light(**QUIET)
+        end.set()
+        th.join()
+        assert max(on) == 1 and (light["exposure"], light["gain"]) in C.LADDER and light["white_balance"] in C.WARMTH and C.load_light() == light
+        assert all(c.take(s).info["light"] == light for s in (1, 2, 3, 4))
+
+
+def test_the_white_balance_is_found_on_what_is_white(home, monkeypatch):
+    """Not on the picture as a whole: a table of brown wood would make the grid blue. ``best``: in kelvin, where that camera gives white as white."""
+    a = np.zeros((720, 1280, 3)) + (120, 80, 50)
+    a[200:520, 500:760] = 200
+    with C.Cameras(pretend=True, seats=(2, 3), one=True, modes=SMALL, **QUIET) as c:
+        best = {2: 3900, 3: 4300}
+
+        def take(seat):
+            k = c.light_now["white_balance"] / best[seat]
+            return C.Shot(np.clip(a * (k, 0.8, 1 / k), 0, 255).astype(np.uint8), seat, 0.0, 0.0)
+
+        c.take = take
+        assert c.find_light(**QUIET)["white_balance"] in (3910, 4280)
+
+
+def test_the_light_when_two_share_a_slow_cable(home, monkeypatch, capsys):
+    F, asked = camfind.Found, []
+    there = [F("/dev/video2", "RealSense D435i", "1-6.1.1", "S1", 480, True), F("/dev/video4", "RealSense D435", "2-1", "S2", 5000, True),
+             F("/dev/video6", "RealSense D435", "1-6.1.2", "S3", 480, True), F("/dev/video8", "RealSense D435i", "1-1.3", "S4", 480, True)]
+    for k in (1, 2, 3, 4):
+        seats.give("camera", f"S{k}", k)
+    assert camfind.crowded((1, 2, 3, 4), there) == [[1, 3]] and not camfind.crowded((1, 2, 4), there) and not camfind.crowded((1, 2, 3, 4), there[1:])
+
+    class Some:
+        def __init__(self, those, one=False, **_):
+            asked.append((list(those), one))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def find_light(self):
+            return {}
+
+    monkeypatch.setattr(C, "Cameras", Some)
+    monkeypatch.setattr(C.Remote, "alive", lambda self: None)
+    monkeypatch.setattr(camfind, "find", lambda: there)
+    assert main(["light"]) == 0 and "cameras 1 and 3 share one slow link" in capsys.readouterr().out
+    monkeypatch.setattr(camfind, "find", lambda: there[1:])
+    assert main(["light"]) == 0 and "share" not in capsys.readouterr().out
+    assert asked == [([1, 2, 3, 4], True), ([1, 2, 3, 4], False)]
+
+
 def test_a_camera_that_is_not_there_says_so():
     with C.Cameras([1], find=list, **QUIET) as c:
         with pytest.raises(CameraError, match="not plugged in"):
