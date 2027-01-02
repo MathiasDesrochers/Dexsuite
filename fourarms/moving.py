@@ -16,7 +16,7 @@ from fourarms import arm as A
 from fourarms import board as B
 from fourarms import scene
 from fourarms.camera import same
-from fourarms.drawn import CV, Painter, lens, renderer, seen_from
+from fourarms.drawn import CV, Painter, _ends, lens, renderer, seen_from
 from fourarms.tables import Moved, Picture, TableStopped, TextTable
 
 MM = scene.MM
@@ -295,6 +295,7 @@ class MovingTable(TextTable):
         if self.world is not None:
             world, self.world = self.world, None
             self.do(world.renderer.close)
+            _ends[:] = [f for f in _ends if getattr(f, "__self__", None) is not world.renderer]             # closed: else 180 MB stay until the program ends
 
 
 __all__ = ["MovingTable", "World"]
