@@ -191,4 +191,7 @@ def even(a: np.ndarray, to: Camera, seat: int, lost: np.ndarray | None = None) -
         best = max(best, (float(np.clip(1 - (off / 0.04) ** 2, 0, None).sum()), q), key=lambda b: b[0])          # the one the most of them agree with
     q = best[1]
     light = np.exp(_bend() @ q[:6].astype(np.float32))
-    return a * np.clip(WHITE / light, 0.4, 3.0), np.clip(WHITE * np.exp(q[6]), 0, 250).astype(np.float32)
+    level = light.mean(2, keepdims=True)
+    # how bright it is there and what colour: each held on its own. In one limit, a strong lamp's colour leaves nothing for its dark side
+    fit = np.clip(WHITE / level, 0.4, 3.0) * np.clip(level / light, 0.4, 2.5)
+    return a * fit, np.clip(WHITE * np.exp(q[6]), 0, 250).astype(np.float32)
