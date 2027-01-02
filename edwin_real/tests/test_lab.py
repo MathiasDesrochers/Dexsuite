@@ -83,6 +83,39 @@ def test_the_first_cube(tmp_path, monkeypatch, capsys):
 
 
 @draws
+def test_the_picture_says_where_the_cube_is(tmp_path, monkeypatch, capsys):
+    """The real fingers read the same around a cube as around nothing. Left behind: once more, then it stops. Lost on the way, or no cube at all: it stops."""
+    with Lab(tmp_path, monkeypatch, at={"blue1": "B3"}) as lab:
+        lab.marked()
+        take, misses = lab.cubes.take, iter([True] * 3)
+
+        def sometimes(arm, q):
+            got = take(arm, q)
+            if got and next(misses, False):
+                lab.cubes.held.clear()
+                return None
+            return got
+
+        monkeypatch.setattr(lab.cubes, "take", sometimes)
+
+        def typed():
+            lab.pictures.clear()
+            ok = lab.edwin("--seat 4 --camera --go --speed 3 cube") == 0
+            assert waits(lab, 4)
+            return ok, capsys.readouterr().out, len(lab.pictures)
+
+        ok, said, n = typed()
+        assert not ok and n == 3 and said.count("still in B3") == 2 and "0 of 2 drops" in said and "The cube is in B3" in said
+        ok, said, n = typed()
+        assert ok and n == 4 and said.count("still in B3") == 1 and lab.cubes.where() == {"blue1": "B3"}
+        lab.cubes.slips = [3.0]                                                                                         # halfway
+        ok, said, n = typed()
+        assert not ok and n == 2 and "no coloured cube in either pocket" in said and "The cube is in" not in said and lab.cubes.where() == {"blue1": None}
+        ok, said, n = typed()
+        assert not ok and n == 1 and "Nothing was taken" in said
+
+
+@draws
 def test_play_says_what_is_missing(tmp_path, monkeypatch):
     """On the real arms nothing starts without the marks, the cables seen, arm 1's camera placed, the cubes home. Each is said, and nothing moves."""
     with Lab(tmp_path, monkeypatch) as lab:
@@ -112,7 +145,7 @@ def test_the_whole_list_in_its_order(tmp_path, monkeypatch, capsys):
             assert lab.edwin(f"--seat {n} --camera --go --speed 3 cube --times 1") == 0 and lab.cubes.where() == {"blue1": "B3"}
         lab.cubes.at = {c: np.array([*B.POCKETS[p], B.CUBE / 2]) for c, p in B.HOME.items()}                 # the grid on, its 20 cubes in
         lab.stand_up()
-        assert lab.edwin("arm1 --once") == 0
+        assert lab.edwin("arm1 --once") == 0 and lab.edwin("light") == 0
         assert lab.edwin(f"play connect5 --team colours --go --out {(tmp_path / 'out').as_posix()}") == 0
         assert lab.cubes.where() == B.HOME and "NO:" not in capsys.readouterr().out
         lab.eyes.drawn.close()

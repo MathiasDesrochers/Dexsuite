@@ -8,12 +8,14 @@
     NoWay                                                # raised, with the reason, when there's none. Nothing is ever half planned
 
 An arm waits where its camera sees the whole board, its fingers open. A move starts and ends there: over the cube, down, close, up, over the pocket,
-down, let go 5 mm over the table, up, close, touch the cube's top, back, open. The pocket's slopes straighten the cube, and the touch settles one that
-hangs on an edge.
+down, let go 5 mm over the table, up, back, open. The pocket's slopes straighten the cube. Of the ways to hold one, the hand takes one that leaves it
+turned as it waits (``SPIN``). ``touch``: before it goes back, the closed fingertips come down on the cube's top, which settles one that hangs on an
+edge. Only for who asks.
 
 A pocket near the arm's base is reached by a hand that points straight down; a far one only by a hand that leans outward. So the hand may lean one
-way to take a cube and another to put it down: the cube is then let go tilted, its underside over the middle of the pocket. Simulated drops, 5 mm
-off, turned up to 9 degrees: 32 of 32 sit after the touch, at every pair of leans used here.
+way to take a cube and another to put it down: the cube is then let go tilted, its underside over the middle of the pocket. Simulated drops, turned up
+to 9 degrees, tilted up to 20: let go 1 to 4 mm off, all 1,152 sit by themselves; 5 mm off, 278 of 288, and a touch settles nearly all
+the others.
 
 Checked at every step: the arm's links, its camera and its holder, and the cube it holds, against the table, the grid, every cube, the other arms
 where they stand, and the arm itself. In MuJoCo, on convex shapes. Metres and radians here; the board's names and millimetres are ``board.py``'s.
@@ -50,6 +52,8 @@ SIDE_GAP = 0.006           # m: the fingers open this much wider than the cube, 
 LIFT = 0.060               # m: a cube travels with its underside this high: the others' tops are at 35
 DROP = 0.005               # m: it's let go this high over the table
 TOUCH = 0.0355             # m: how low the closed fingertips come on it: 0.5 mm over the top of a cube that sits
+SPIN = 60.0 * DEG, 105.0 * DEG, math.inf                     # how far joints 4 and 6 turn from how they are where the arm waits: the first that leaves a way
+#   (a cube can be held two ways, half a turn apart: in the other one the camera goes round, down and up again.)
 TIP_HALF = 0.012           # m: half a fingertip's width, across the opening
 TOUCH_AT = (-0.012, 0.008) # m: a leaning hand touches with the edge of its fingertips: once near the arm, once farther out
 SLOW = (0.035, 0.10)       # m, m/s: the hand no faster than that so near a cube
@@ -91,6 +95,7 @@ class Way:
     fingers: float                 # the driven finger joint's angle at the start (rad)
     held: tuple                    # (position, rotation) of the cube in the gripper's frame while it's held
     lean: tuple                    # (taking, putting down), rad
+    spins: bool = False            # the camera goes round: there was no way without that
 
     @property
     def seconds(self) -> float:
@@ -755,7 +760,7 @@ class Planner:
         off, why = self.line(here[-1], spots[-1] + [0, 0, LIFT] - R @ tip, R, g)
         return (None, why) if off is None else ([*ways, here + off[1:]], "")
 
-    def way(self, cube: str, end: str, where: dict, now=None, touch: bool = True, tries: int = 24) -> Way:
+    def way(self, cube: str, end: str, where: dict, now=None, touch: bool = False, tries: int = 24) -> Way:
         """The whole move of ``cube`` from its pocket to ``end``, starting from joint pose ``now`` (default: where the arm waits), where it goes back
         to. ``where``: {cube: pocket} of all of them. Raises ``NoWay``."""
         start, now = where[cube], self.wait if now is None else np.asarray(now, float)
@@ -773,9 +778,10 @@ class Planner:
         if not pairs:
             raise NoWay(f"arm {self.id} doesn't reach {end}")
         pairs.sort(key=lambda x: x[:2])
-        for self.air in MORE_AIR:
+        turns = [max(self._turns(x[2][4]), self._turns(x[3][3])) for x in pairs]
+        for self.air, least, most in ((air, a, b) for a, b in zip((-1.0, *SPIN), SPIN) for air in MORE_AIR):               # less air before a spin
             downs, lands, tried = {}, {}, 0
-            for _, _, a, b in pairs:
+            for _, _, a, b in (x for x, r in zip(pairs, turns) if least < r <= most):
                 if tried >= tries:
                     break
                 ka, kb = id(a), (a[0], round(math.cos(a[1] - self.out)), round(math.sin(a[1] - self.out)), id(b))
@@ -794,8 +800,12 @@ class Planner:
                     first = first or str(e)
                     continue
                 v0, _, R0, p0, _ = a
-                return Way(self.id, cube, start, end, legs, grasp(v0).open, (R0.T @ (pos - p0), R0.T), (v0, b[0]))
+                return Way(self.id, cube, start, end, legs, grasp(v0).open, (R0.T @ (pos - p0), R0.T), (v0, b[0]), math.isinf(most))
         raise NoWay(f"arm {self.id}, {cube} from {start} to {end}: {first or 'no way found'}")
+
+    def _turns(self, q) -> float:
+        """How far the camera goes round on the way there (rad)."""
+        return float(np.abs(np.asarray(q) - self.wait)[[3, 5]].max())
 
     def _down(self, a, cubes):
         """Down to the cube, the fingers open."""
@@ -914,11 +924,11 @@ class Mover:
         """The arms that move this seat's cubes."""
         return (2, 3) if self.helped and seat == 1 else (seat,)
 
-    def put(self, seat: int, pocket: str, where: dict, now=None, touch: bool = True) -> Way:
+    def put(self, seat: int, pocket: str, where: dict, now=None, touch: bool = False) -> Way:
         """One of the seat's cubes to a free pocket."""
         return self._first(self.choices(seat, pocket, where), pocket, where, now, touch, f"seat {seat} has no cube that can go to {pocket}")
 
-    def move(self, cube: str, pocket: str, where: dict, now=None, touch: bool = True) -> Way:
+    def move(self, cube: str, pocket: str, where: dict, now=None, touch: bool = False) -> Way:
         """This cube to a free pocket, by its seat's arm, else by any that can."""
         mine = self.hands(int(HOME[cube][0]))
         arms = [a for a in (*sorted(mine, key=lambda a: far(a, where[cube]) + far(a, pocket)), *(a for a in self.arms if a not in mine))

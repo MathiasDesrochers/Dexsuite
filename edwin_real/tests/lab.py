@@ -116,6 +116,7 @@ class Lab:
                 return take(seat, wait)
 
             self.eyes.take = one
+            self.eyes.find_light = C.load_light                                    # drawn pictures have one light: how it's found is test_cameras.py's
 
         real, on = driver.Arm, {s.serial: s for s in self.arms.values()}
         plugs = {f"arm{20 + n}": s.serial for n, s in self.arms.items()}          # as Linux names them: the number says nothing

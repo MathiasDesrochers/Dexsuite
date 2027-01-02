@@ -58,6 +58,34 @@ def test_there_and_back(table):
         assert r["ok"] and cubes.where() == B.HOME
 
 
+def test_it_neither_taps_nor_spins(table):
+    """There, to the pocket, back, and that's all. The forearm and the hand stay turned about as they are where the arm waits, the camera with them."""
+    with table() as (s, link, pl, cubes):
+        for cube, end in (("blue1", "B3"), ("blue5", "E1"), ("blue3", "A5")):
+            way = pl.way(cube, end, dict(B.HOME))
+            assert [leg.name for leg in way.legs] == ["to the cube", "to the pocket", "back"]
+            away = [np.abs(leg.q - pl.wait)[:, [3, 5]] for leg in way.legs]
+            assert max(a[-1].max() for a in away) < plan.SPIN[0] and max(a.max() for a in away) < plan.SPIN[0] + 20 * DEG and not way.spins
+        names = [leg.name for leg in pl.way("blue1", "B3", dict(B.HOME), touch=True).legs]
+        assert names[:3] == ["to the cube", "to the pocket", "up"] and "onto the cube" in names and names[-1] == "back"
+
+
+def test_a_tap_for_who_asks(table):
+    with table() as (s, link, pl, cubes):
+        r = move.play(link, pl.way("blue1", "B3", dict(B.HOME), touch=True), HERE, 3.0, True, pl, say=lambda *_: None)
+        assert r["ok"] and cubes.where()["blue1"] == "B3" and s.grip < 0.05 and move.away(ARM, link) == ""
+
+
+def test_fingers_that_do_not_open_over_the_pocket(table):
+    """It stays down there and says so: where it waits, they'd let the cube fall from 30 cm once they open."""
+    with table() as (s, link, pl, cubes):
+        ask = link.gripper
+        link.gripper = lambda ratio: {"at": s.grip, "mm": 35.0, "holds": True} if cubes.held and ratio < s.grip else ask(ratio)
+        r = move.play(link, pl.way("blue1", "B3", dict(B.HOME)), HERE, 3.0, True, pl, say=lambda *_: None)
+        assert not r["ok"] and "didn't open over B3" in r["reason"] and (r["at"], r["near"], r["holding"]) == (None, "B3", True)
+        assert cubes.held and np.linalg.norm(move.hand_at(HERE, s.q * DEG)[:2] - B.POCKETS["B3"]) < 25
+
+
 def test_without_go_it_only_checks(table):
     with table(go=False) as (s, link, pl, cubes):
         r = move.play(link, pl.way("blue1", "B3", dict(B.HOME)), HERE, 3.0, True, pl, say=lambda *_: None)

@@ -153,8 +153,8 @@ def parser():
     c = cmd("hover", "the closed fingertips over a point of the sheet or a pocket: is the place right?")
     c.add_argument("over", help="1 to 8, or a pocket: C3, 4-1")
     c.add_argument("--height", type=float, default=60.0, help="mm between the fingertips and the table (default 60)")
-    c = cmd("cube", "the first real cube: from one pocket of the test piece to the other and back, touched after each drop, its picture taken. The piece lies "
-                    "in its outline on the sheet, the cube in B3, nothing else on the table")
+    c = cmd("cube", "the first real cube: from one pocket of the test piece to the other and back, its picture taken after each drop. The piece lies in its "
+                    "outline on the sheet, an orange or blue cube in B3, nothing else on the table")
     c.add_argument("--times", type=int, default=1, help="how many times there and back (default 1)")
     c.add_argument("--empty", action="store_true", help="all of it without a cube")
     c.add_argument("--from", dest="at", default="B3", help="the pocket the cube is in (default B3)")
@@ -394,15 +394,17 @@ def closed(arm):
 
 
 def shooter(a):
-    """f(what it shows) -> where this arm's picture is kept. On a stand-in: nothing to see."""
+    """f(what it shows) -> (where this arm's picture is kept, the picture). On a stand-in: nothing to see."""
     from edwin_real import camlook
     from edwin_real import cameras as C
 
     def shoot(what=""):
         try:
-            return camlook.one(a.arm, name=what)[1]
+            shot, path = camlook.one(a.arm, name=what)
+            return path, shot.rgb
         except C.CameraError as e:
             print(f"no picture: {e}")
+            return None, None
 
     return shoot if a.ip or a.seat else None
 
@@ -422,7 +424,7 @@ def do_pose(arm, a):
     p, take = the_place(a, False), shooter(a)
     move.go_home(arm, a.arm, a.speed)
     if arm.go:
-        path, info = look.look(arm, p, lambda: take("look") if take else None)
+        path, info = look.look(arm, p, lambda: take("look")[0] if take else None)
         look.note_cable(arm.serial, "tried")
         print(info, *([path] if path else []))
         print(f"it stays there. Was the cable free all the way? Then: --seat {a.arm} pose --cable-ok")

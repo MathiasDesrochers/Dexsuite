@@ -7,8 +7,8 @@ checks it before the arm gets it.
 
 Everything also runs without any arm: on stand-ins, local servers that speak Kinova's protocol, with pretend cubes and drawn pictures.
 
-**On real arms so far:** three of them, in the air, 15 cm over an older table (29 and 30 Dec 2026). Not yet: a cube, this grid, a game. What only a real
-arm can tell is listed at the end.
+**On real arms so far:** three of them, in the air over an older table (29 and 30 Dec 2026), then where they wait and through a whole pick and place, by a
+script, one cube carried there and back (1 Jan 2027). Not yet: the marks, this grid, a game. What only a real arm can tell is listed at the end.
 
 ## On franka2, the robots' PC
 Everything is in `~/edwin-coord/`, and `edwin` stands for `python -m edwin_real`. In the order it's used at the arms. Folded, they hang over the
@@ -26,15 +26,16 @@ cd ~/edwin-coord
 ./edwin --seat 4 --camera --go --speed 3 home         # back to where it waits, before the next arm does these three
 
 ./edwin --seat 4 --camera --go --speed 3 cube --empty # the small test piece in its outline on the sheet: there and back without a cube
-./edwin --seat 4 --camera --go --speed 3 cube --times 5      # a cube in B3: five times there and back, a picture after each drop
+./edwin --seat 4 --camera --go --speed 3 cube --times 5      # an orange or blue cube in B3: five times there and back, a picture after each drop
 
 ./edwin arm1                                          # the big grid on, arm 1 stood up by hand: http://localhost:8792 says what to turn
+./edwin light                                         # once, with the lamps as they'll stay: one light setting for all the cameras, kept
 ./edwin play connect5 --team colours --go             # 20 cubes home: a game. The same line without --go: on pretend arms
 ./edwin play meeting --team follower --games 2 --go   # four signs in the corners, nine lids in
 
 ./edwin --seat 4 --camera --go --speed 3 retract      # folded: before its power goes off, it has no brakes
 ```
-Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `light`, `pages`, `read`, `stop` (from
+Also: `seat 1` (the arm just plugged in gets seat 1), `seat 1 --camera`, `look all`, `look 3`, `cameras`, `match`, `pages`, `read`, `stop` (from
 another terminal: every arm), `clear`, `aside` (behind its base: room for your hands over the table; `home` brings it back), `holder`, `joint 6 5`,
 `joints x 20 90 x x x`, `mark`, `over` and `zone` (for the Xbox pad). `./edwin old <command>` is the same with Kinova's older API, `./edwin test [old]`
 runs the tests. `--help` after any of them.
@@ -84,11 +85,12 @@ it with its closed fingertips. Three give its base's place and turn, the last on
 - **`touch`** goes over each point by itself; the arrow keys bring the fingertips onto it, `T` lets them down until they feel the paper, Enter says they're
   there. From another PC: `ssh -t franka2 'cd edwin-coord && ./edwin --seat 4 --camera --go touch'`. The grid isn't on the sheet yet.
 - With the Xbox pad: `over`, then `mark` and a point's number.
-- `python -m edwin_real.place`: how good that is with 1 mm of noise on every reading. About 2 mm on the worst pocket; a pocket takes a cube 5 mm off.
+- `python -m edwin_real.place`: how good that is with 1 mm of noise on every reading. About 2 mm on the worst pocket; a pocket straightens a cube let go 4 mm off.
 
 ## The first cube: `cube`
 On the small test piece, which has two pockets and goes where the sheet shows it, at B3 and C3. The cube goes from one to the other and back, let go 5 mm
-over the table, touched with closed fingers; after each drop the arm's own camera takes a picture from 25 cm. Nothing of it without the marks.
+over the table. After each drop the arm's own camera takes a picture from 25 cm: does the pocket alone straighten it? By the cube's colour the same picture
+says if it came along: still in its old pocket, it's tried once more, in neither, it stops. Nothing of it without the marks.
 
 ## Arm 1 only looks: `arm1`
 Somebody stands it up by hand, its power off, its fingers closed. Its camera looks at the board from straight over its own side. Its holder isn't the others':
@@ -108,8 +110,12 @@ turn which way. Once it fits and holds still it's kept: where the camera is, fro
 pretend arms and cameras, the same code.
 - **Before the first game** the cameras of arms 2, 3 and 4 and arm 1's each look: the 20 cubes have to be home and the cells empty, or it says which pocket is
   wrong.
-- **A move:** arm 1's picture is checked, the way is worked out whole, checked by the guards, then played. The fingers say whether the cube is there. If it
-  slips and falls back into its pocket it's tried once more; anything else stops the game and says which cube is where.
+- **A move:** arm 1's picture is checked, the way is worked out whole, checked by the guards, then played: to the cube, to the pocket, back. No tap on the
+  cube after the drop, and the hand doesn't spin: of the ways to hold a cube it takes the one nearest to how it waits. Only arm 2, at arm 1's
+  pockets 1-1 and 1-2, turns its wrist a quarter turn: else its camera would come within 10 cm of arm 1.
+- **Did the cube come along?** Pretend fingers feel it. Real ones read the same around a cube as around nothing, so a photo has to say it: `cube` goes by
+  its own picture, `play` by one after each move (from the branch `edwin/first-turn` on). If it's back in its pocket it's tried once more; anything else
+  stops the game and says which cube is where.
 - **A player's picture** is its own arm's, from where it waits, made into the one the same camera would take for each of the four, from its own side
   (`fourarms/camera.py`): the same pocket at the same pixels, as white in the same light, 648 x 580, no finger and no wood in it. The camera's own photo stays
   beside it in the log, and P on the screen shows it. If it shows a cube elsewhere than the game has it, the game stops (`--trust`: says so and goes on).
@@ -170,6 +176,8 @@ their path and end within 0.23 deg; four by USB get along on one PC, and so does
 - What the camera's cable does over the board, and on the way of another arm: the cable isn't in any check. Tied along the arm, it stays off.
 - Whether arm 1 stays as it's put, its power off, for a whole game. Its elbow carries the most there, 1.6 N m by the model.
 - Whether the shadows of three arms over the board trouble the pictures. On drawn ones they don't, under one hard lamp.
-- Whether the real pictures of the grid read as well as the drawn ones.
-- The gripper: its widths come from the meshes, and Kinova gives no force.
+- Whether the real pictures of the grid read as well as the drawn ones. Before `light`, the cameras see white as red: that's allowed for.
+- **What the gripper says around a cube.** Its widths come from the meshes, and Kinova gives no force. Asked for 25 mm with a 35 mm cube between its
+  fingers, a real one said 25 and held it (1 Jan 2027): that's why a photo says if a cube came along. To measure: what it says when it closes all the way,
+  with a cube and without. If the two differ, the fingers can tell it too: `SQUEEZE` and `WIDTH_OFF` in `move.py`.
 - Where its fingertips really are: the model's arm is perfect, a real one isn't.
