@@ -41,7 +41,7 @@ EDGE = 22.0                # mm of it not looked at: wood has an orange cube's c
 LEAST = 130.0              # mm2 of colour: less is no cube
 ROOM = 2.0, 2.5            # mm: a cube that stands well may still show its colour that far outside its outline, and not that far inside it (play, bevels)
 GLOW = 1.5                 # mm: a pocket's white walls glow in the colour of the cube in it, and so does the plastic that near to its mouth: no sign of anything
-CROOKED = 45.0             # mm2 more than that, outside and inside together: it stands crooked. One that stands well: 1 at most, drawn or real (31 beside an empty
+CROOKED = 45.0             # mm2 more than that, outside and inside together: it stands crooked. One that stands well: 1 at most drawn, 10 real (31 beside an empty
 #                            pocket with a reddish floor, 40 beside a white cube). One side up on the grid (7 mm higher, the least there is), in 864 drawn pictures:
 #                            one camera alone misses 4 of them; three cameras together see 158 and more
 TRIES = 60                 # so many ways of sharing out the pockets are looked at, where cubes stand in each other's places
