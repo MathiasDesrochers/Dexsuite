@@ -5,7 +5,10 @@ import json
 import os
 import random
 import re
+import select
+import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -47,6 +50,43 @@ def scattered(n: int, seed: int, lids=()) -> dict:
 
 
 # ---- without a table
+@pytest.mark.skipif(sys.platform == "win32", reason="a Linux terminal")
+def test_an_enter_too_many_moves_nothing():
+    """Two Enters while the arm moves or the LLM thinks wait in the terminal: the next question took the first for its yes. And an "n" typed early still is
+    a no once Enter comes."""
+    import pty
+
+    me, tty = pty.openpty()
+    words = ("import time; from edwin_real.turn import typed; print('BUSY', flush=True); time.sleep(1.5); print('GOT', repr(typed('FIRST? ')), flush=True); "
+             "print('BUSY AGAIN', flush=True); time.sleep(1.5); print('THEN', repr(typed('SECOND? ')), flush=True)")
+    p = subprocess.Popen([sys.executable, "-c", words], stdin=tty, stdout=tty, stderr=tty, start_new_session=True)
+    os.close(tty)
+    screen = ""
+
+    def until(what, wait=60.0):
+        nonlocal screen
+        end = time.time() + wait
+        while what not in screen and time.time() < end:
+            if select.select([me], [], [], 0.05)[0]:
+                screen += os.read(me, 4096).decode(errors="ignore")
+        return what in screen
+
+    try:
+        assert until("BUSY"), screen
+        os.write(me, b"\n\n")
+        assert until("FIRST? ") and "doesn't count" in screen and not until("GOT", 1.0), screen
+        os.write(me, b"\n")
+        assert until("GOT ''") and until("BUSY AGAIN"), screen
+        os.write(me, b"n")
+        assert until("SECOND? ") and not until("THEN", 1.0), screen
+        os.write(me, b"\n")
+        assert until("THEN 'n'") and p.wait(20) == 0, screen
+    finally:
+        p.kill()
+        p.wait()
+        os.close(me)
+
+
 def test_what_is_typed():
     assert turn.wanted(["photo", "4"], None) == ("photo", [4]) and turn.wanted(["ask", "4,2"], None) == ("ask", [4, 2])
     assert turn.wanted([], None) == ("move", None) == turn.wanted(["all"], None) and turn.wanted([], 3) == ("move", [3])

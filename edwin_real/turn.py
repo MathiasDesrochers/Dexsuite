@@ -20,6 +20,8 @@ import contextlib
 import json
 import os
 import re
+import select
+import sys
 import threading
 import time
 from dataclasses import fields
@@ -385,12 +387,24 @@ class Turns(Game):
 
 # ---- the command ----------------------------------------------------------------------------------------------------------
 def typed(question: str) -> str:
-    """What somebody at the keyboard types. Nobody there: that's a no."""
+    """What somebody at the keyboard types, once the question is there. Nobody there: that's a no."""
+    if too_early():
+        print("(what was typed before this question doesn't count)", flush=True)
     try:
         return input(question)
     except EOFError:
         print("(nobody at the keyboard: that's a no)", flush=True)
         return "no"
+
+
+def too_early() -> bool:
+    """Takes away the lines that wait in the terminal: an Enter pressed twice, or while the LLM was thinking, would be a yes to something nobody has
+    read yet, and the arm would move. Something typed without its Enter stays: an early "n" must not become a yes."""
+    some = False
+    with contextlib.suppress(OSError, ValueError, AttributeError):           # no terminal, or not one that can say what waits in it
+        while sys.stdin.isatty() and select.select([sys.stdin], [], [], 0)[0] and os.read(sys.stdin.fileno(), 4096):
+            some = True
+    return some
 
 
 def wanted(words: list, seat: int | None) -> tuple:
