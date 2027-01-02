@@ -15,6 +15,7 @@ from there import sent  # noqa: E402
 from edwin_real import boardfind as F  # noqa: E402
 from edwin_real import fingers, look  # noqa: E402
 from edwin_real import partgrid as G  # noqa: E402
+from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
 from fourarms import scene  # noqa: E402
 
@@ -99,6 +100,26 @@ def test_a_whole_turn_on_half_a_grid(tmp_path, monkeypatch, capsys):
 
 
 @draws
+@pytest.mark.parametrize("parts, at", [("AB", "A3"), ("BC", "B4")])
+def test_a_reset_by_itself_on_half_a_grid(tmp_path, monkeypatch, capsys, parts, at):
+    """It isn't told which game's grid lies there. On half a grid the one with its lids seemed to fit, a centimetre off, and a straight cube passed for a crooked one."""
+    lies(monkeypatch, parts)
+    with Lab(tmp_path, monkeypatch, at={"orange1": at}) as lab:
+        lab.marked()
+        take = lab.eyes.take
+
+        def only_3(seat, wait=0.0):
+            if seat != 3:
+                raise CameraError(f"camera {seat}: not plugged in")
+            return take(seat, wait)
+
+        lab.eyes.take = only_3
+        assert lab.edwin("reset") == 0
+        said = capsys.readouterr().out
+        assert G.in_words(parts) in said and f"1. the orange cube from {at} to " in said and not any(sent(lab).values())
+
+
+@draws
 def test_on_bare_wood_it_says_what_is_missing(tmp_path, monkeypatch, capsys):
     """Two pieces on the table without the sheet, as on 1 January: brown in every pocket. It finds nothing, moves nothing, and says what to look at."""
     lies(monkeypatch, "AB")
@@ -112,7 +133,7 @@ def test_on_bare_wood_it_says_what_is_missing(tmp_path, monkeypatch, capsys):
 
 @long
 @draws
-@pytest.mark.parametrize("parts, arm, others_are, seed", [("AB", 3, "folded", 4), ("BM", 3, "waiting", 6), ("CD", 2, "waiting", 2), ("AD", 4, "folded", 5), ("", 3, "waiting", 7)])
+@pytest.mark.parametrize("parts, arm, others_are, seed", [("AB", 3, "folded", 4), ("BM", 3, "waiting", 13), ("CD", 2, "waiting", 2), ("AD", 4, "folded", 5), ("", 3, "waiting", 7)])
 def test_a_whole_turn_on_other_parts(tmp_path, monkeypatch, capsys, parts, arm, others_are, seed):
     lies(monkeypatch, parts)
     whole_turn(tmp_path, monkeypatch, capsys, arm, others_are, seed)

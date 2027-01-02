@@ -342,7 +342,7 @@ class RealTable(Table):
                 break
             except boardfind.NotFound as e:
                 why = why or e
-        if self.s.some and (got is None or self._pieces is None and got[0].game == "connect5" and got[1].met < partgrid.SURE):
+        if self.s.some and (got is None or self._pieces is None and got[1].met < partgrid.SURE):       # on half a grid the whole one, or the one with its lids, can seem to fit
             with contextlib.suppress(boardfind.NotFound):
                 part = partgrid.find(rgb, T, spread, hide, glass=glass)
                 if got is None or part[1].met > got[1].met:
