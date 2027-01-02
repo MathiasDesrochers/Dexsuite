@@ -316,10 +316,12 @@ class Handler(BaseHTTPRequestHandler):
         self.out({"no": "not here"}, code=404)
 
     def do_POST(self):
+        n = self.headers.get("Content-Length") or "0"
+        data = self.rfile.read(min(100_000, int(n))) if n.isascii() and n.isdigit() else b""             # first, always: else the line may be cut before the answer is heard
         if not self.known():
             return self.out({"no": "the key is missing"}, code=403)
         try:
-            body = json.loads(self.rfile.read(min(100_000, int(self.headers.get("Content-Length") or 0))) or b"{}")
+            body = json.loads(data or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
         except ValueError:
@@ -327,11 +329,16 @@ class Handler(BaseHTTPRequestHandler):
         self.out(self.panel.do(self.path.removeprefix("/do/"), body))
 
 
+class Here(_Server):
+    def handle_error(self, *who):
+        if not isinstance(sys.exc_info()[1], OSError):           # somebody who closes the page in the middle of an answer is no error
+            ThreadingHTTPServer.handle_error(self, *who)
+
+
 def serve(panel: Panel, port: int = 8061) -> ThreadingHTTPServer:
     """The page's server: on this computer only, whatever the receiver listens to."""
-    server = type("Here", (_Server,), {"handle_error": ThreadingHTTPServer.handle_error})
     try:
-        return server(("127.0.0.1", port), type("Mine", (Handler,), {"panel": panel}))
+        return Here(("127.0.0.1", port), type("Mine", (Handler,), {"panel": panel}))
     except OSError as e:
         raise SystemExit(f"The panel can't open at port {port} ({e.strerror or e}): is another one open? --port takes another one") from None
 

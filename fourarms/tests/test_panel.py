@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import socket
 import threading
 import time
 import weakref
@@ -260,6 +261,18 @@ def test_nobody_gets_in_without_the_key(page):
         assert me(path)[0] == 404 and me(path, {})[0] == 404
     for bad in ("/pictures/../../run.json", "/pictures/0000/..%2f..%2frun.json", "/run.json", "/panel.py"):
         assert page(bad)[0] == 404
+
+
+def test_what_has_no_key_is_read_before_it_hears_the_no(page):
+    """Else the line may be cut before the answer is there."""
+    with socket.create_connection(("127.0.0.1", page.port), 5) as c:
+        c.sendall(b"POST /do/start HTTP/1.1\r\nHost: here\r\nContent-Length: 50000\r\n\r\n")
+        c.settimeout(0.3)
+        with pytest.raises(TimeoutError):
+            c.recv(1)
+        c.settimeout(5)
+        c.sendall(b" " * 50000)
+        assert c.recv(100).split()[1] == b"403"
 
 
 def test_tickets_are_shown_only_when_asked_for(page, capsys, tmp_path):
