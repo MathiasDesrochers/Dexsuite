@@ -2,6 +2,7 @@
 
 import math
 import os
+import re
 import sys
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from test_turn import long, whole_turn  # noqa: E402
 from there import Typist, sent  # noqa: E402
 
 from edwin_real import boardfind as F  # noqa: E402
-from edwin_real import fingers, look, reset, turn  # noqa: E402
+from edwin_real import fingers, look, place, reset, sheet, turn  # noqa: E402
 from edwin_real import partgrid as G  # noqa: E402
 from edwin_real.webcam import CameraError  # noqa: E402
 from fourarms import board as B  # noqa: E402
@@ -31,11 +32,11 @@ def whose(x: float, y: float) -> str:
     return next(p for p, (u, v) in zip("ABCD", ((x, y), (-y, x), (-x, -y), (y, -x))) if u < H < v)
 
 
-def pieces(parts: str) -> scene.Shape:
-    """These pieces of the printed grid, where they belong; with none, a speck under the table."""
+def pieces(parts: str, cut=()) -> scene.Shape:
+    """These pieces of the printed grid, where they belong; with none, a speck under the table. ``cut``: where its top is cut too (mm, both ways)."""
     low, mouth, wall, high = B.POCKET_LOW / 2, B.POCKET_MOUTH / 2, B.GRID["pocket"]["wall"], B.GRID_HIGH
     s, holes = scene.Shape(), np.array(list(B.POCKETS.values()))
-    xs = sorted({-OUT, -ARM, ARM, OUT, -H, H, *(x + d * mouth for x, _ in B.POCKETS.values() for d in (-1, 1))})
+    xs = sorted({-OUT, -ARM, ARM, OUT, -H, H, *(x + d * mouth for x, _ in B.POCKETS.values() for d in (-1, 1)), *cut})
     for x0, x1 in zip(xs, xs[1:]):
         for y0, y1 in zip(xs, xs[1:]):
             x, y = (x0 + x1) / 2, (y0 + y1) / 2
@@ -57,15 +58,43 @@ def lies(monkeypatch, parts: str):
     monkeypatch.setattr(scene, "grid_shape", lambda filled=(): pieces(parts))
 
 
-def orange_on_top(monkeypatch, parts: str, piece: str):
-    """As ``lies``, and the flat top of this piece has the cubes' own orange."""
+def small_sheet(monkeypatch, size: float, off: tuple = (0.0, 0.0, 0.0)):
+    """From now on the sheet on every table that's drawn came out of the printer at this much of its size ("fit to page"), on wood. ``off``: how it lies under the
+    grid (mm to the right, mm up, degrees to the left): the grid was put down by eye."""
+    from PIL import Image, ImageDraw
+
+    real, (ex, ey, cut) = scene.paper, scene.PAPER_EDGE
+    corners = [(i * x, j * y) for i, j, x, y in ((1, -1, cut - ey, ey), (1, -1, ex, cut - ex), (1, 1, ex, cut - ex), (1, 1, cut - ey, ey),
+                                                 (-1, 1, cut - ey, ey), (-1, 1, ex, cut - ex), (-1, -1, ex, cut - ex), (-1, -1, cut - ey, ey))]
+
+    def paper(signs, scale=3.0):
+        full = Image.fromarray(real(signs, scale))
+        (w, h), sheet, wood = full.size, Image.new("L", full.size), Image.fromarray(scene.wood()).convert("RGB").resize(full.size)
+        ImageDraw.Draw(sheet).polygon([((x + ex) * scale, (ey - y) * scale) for x, y in corners], fill=255)
+        c, n = (f(math.radians(off[2])) / size for f in (math.cos, math.sin))
+        x, y = w / 2 + off[0] * scale, h / 2 - off[1] * scale                                       # where the sheet's middle is now: rows go down
+        was = (c, -n, w / 2 - c * x + n * y, n, c, h / 2 - n * x - c * y)
+        new, where = (im.transform(full.size, Image.AFFINE, was, how) for im, how in ((full, Image.BILINEAR), (sheet, Image.NEAREST)))
+        return np.asarray(Image.composite(new, wood, where))
+
+    monkeypatch.setattr(scene, "paper", paper)
+
+
+def orange_on_top(monkeypatch, parts: str, piece: str, part: bool = False):
+    """As ``lies``, and the flat top of this piece has the cubes' own orange. ``part``: only its outer half and a bit, cut slantwise, as in the photo of 1 January 2027."""
+    def outer(corners) -> bool:
+        x, y = (corners.min(0) + corners.max(0)) / 2
+        for _ in range("ABCD".index(piece)):
+            x, y = -y, x                                             # turned to where A lies
+        return x + 0.45 * y < 20
+
     class Both(scene.Shape):
         def into(self, spec, name, scale=scene.MM):
             import mujoco
 
             super().into(spec, name, scale)
-            top = pieces(piece)
-            top.f = [f for f in top.f if all(top.v[i][2] == B.GRID_HIGH for i in f)]
+            top = pieces(piece, np.arange(-210, 211, 7.0) if part else ())
+            top.f = [f for f in top.f if all(top.v[i][2] == B.GRID_HIGH for i in f) and (not part or outer(np.array([top.v[i][:2] for i in f])))]
             top.v = [(x, y, z + 0.05) for x, y, z in top.v]
             top.into(spec, "orange top", scale)
             spec.add_material(name="orange top", rgba=[*scene.ORANGE, 1], specular=0.08, shininess=0.2)
@@ -143,6 +172,115 @@ def test_in_the_shadow_of_the_arms(monkeypatch, parts, seed):
     seen = F.inside(rgb, grid, f, hide)
     assert seen == {p: "" for p in B.POCKETS} | dict.fromkeys(at.values(), "orange")
     assert reset.loose(SimpleNamespace(rgb=rgb, found=f, seen=seen, seat=3), (), grid.parts) == []
+
+
+@draws
+@pytest.mark.parametrize("piece, seat, k", [("B", 4, 0), ("C", 3, 0), ("D", 3, 2)])
+def test_a_piece_partly_in_the_cubes_orange(monkeypatch, piece, seat, k):
+    """Three pieces, hardly an edge to be seen on one of them: by its edges alone it passed for bare paper in 15 of 72 pictures like these, and then straight cubes
+    for crooked ones."""
+    from edwin_real.pretendcam import Drawn, _slightly, rough, standing
+
+    orange_on_top(monkeypatch, "BCD", piece, part=True)
+    rng, hide, drawn = np.random.default_rng(10 * seat + k), fingers.hidden(look.OPEN), Drawn()
+    mine = [p for p in B.POCKETS if G.piece_of(p) == piece]
+    spots = [*map(str, rng.permutation(mine)[:3]), *map(str, rng.permutation([p for p in B.POCKETS if p not in mine])[:5])]
+    try:
+        rgb = drawn.photo(seat, standing(), {f"orange{n}": (*B.POCKETS[p], B.CUBE / 2) for n, p in enumerate(spots, 1)}, held=_slightly(rng))
+        T = drawn.camera(seat)
+    finally:
+        drawn.close()
+    rgb = rough(rgb, rng)
+    grid, f = G.find(rgb, F.turned(T, np.r_[rng.normal(0, math.radians(1.5), 3), rng.normal(0, .010, 3)]), hidden=hide)
+    seen = F.inside(rgb, grid, f, hide)
+    photo = SimpleNamespace(rgb=rgb, found=f, seen=seen, seat=seat)
+    assert grid.parts.replace(G.MIDDLE, "") == "BCD" and seen == {p: "" for p in B.POCKETS} | dict.fromkeys(spots, "orange")
+    assert reset.loose(photo, (), grid.parts) == [] and photo.odd == piece
+
+
+@draws
+def test_cubes_in_a_row_are_no_piece(monkeypatch):
+    """Three orange cubes that lie in a row on bare paper are as long as the rib between two rows of pockets. But a piece there wouldn't fit, and they're told."""
+    from edwin_real.pretendcam import Drawn, _slightly, rough, standing
+
+    lies(monkeypatch, "BCD")
+    rng, hide, drawn = np.random.default_rng(5), fingers.hidden(look.OPEN), Drawn()
+    try:
+        rgb = drawn.photo(3, standing(), {f"orange{n}": (-60 + 35.3 * (n - 2), 90.0, B.CUBE / 2) for n in (1, 2, 3)}, held=_slightly(rng))
+        T = drawn.camera(3)
+    finally:
+        drawn.close()
+    rgb = rough(rgb, rng)
+    grid, f = G.find(rgb, T, hidden=hide)
+    assert grid.parts.replace(G.MIDDLE, "") == "BCD"
+    off = reset.loose(SimpleNamespace(rgb=rgb, found=f, seen=F.inside(rgb, grid, f, hide), seat=3), (), grid.parts)
+    assert [math.dist(x.at, (-60, 90)) < 10 for x in off] == [True]
+    monkeypatch.setattr(G, "NEARLY", 0.5)
+    assert "A" in G.find(rgb, T, hidden=hide)[0].parts                  # by the colour alone it would be one
+
+
+@draws
+@pytest.mark.parametrize("seat, parts, off", [(3, "ABCD", (1.4, -0.6, -0.85)), (4, "ABCD", (-1.6, 1.2, 0.5)), (2, "BCD", (0.8, 1.5, 0.9))])
+def test_a_sheet_that_came_out_smaller(monkeypatch, seat, parts, off):
+    """As on 2 January 2027: 94.17 % of its size, the grid put down by eye. In the outer pockets white paper shows beside the grey. Taken for a whole sheet, no grid is
+    found; taken to lie right under the grid, the camera is 2 cm off and a pocket can be read wrong."""
+    from edwin_real.pretendcam import Drawn, _slightly, rough, standing
+
+    lies(monkeypatch, parts + G.MIDDLE)
+    small_sheet(monkeypatch, 0.9417, off)
+    monkeypatch.setattr(reset, "printed", lambda: 0.9417)
+    rng, hide, drawn = np.random.default_rng(seat), fingers.hidden(look.OPEN), Drawn()
+    spots = dict(zip(map(str, rng.permutation([p for p in B.POCKETS if G.piece_of(p) in parts])), ["orange"] * 6 + ["blue"] * 3))
+    try:
+        rgb = drawn.photo(seat, standing(), {f"{c}{n}": (*B.POCKETS[p], B.CUBE / 2) for n, (p, c) in enumerate(spots.items(), 1)}, held=_slightly(rng))
+        T = drawn.camera(seat)
+    finally:
+        drawn.close()
+    rgb, near = rough(rgb, rng), F.turned(T, np.r_[rng.normal(0, math.radians(1.5), 3), rng.normal(0, .010, 3)])
+    grid, f = G.find(rgb, near, hidden=hide, paper=0.9417)
+    assert grid.parts == "".join(p for p in G.WHOLE if p in parts + G.MIDDLE)
+    assert np.abs(np.subtract((1000 * grid.lies[0], 1000 * grid.lies[1], 5 * math.degrees(grid.lies[2])), (*off[:2], 5 * off[2]))).max() < 1.0              # mm, mm, fifths of a degree
+    assert np.linalg.norm(f.T[:3, 3] - T[:3, 3]) < 0.008
+    seen = G.inside(rgb, grid, f, hide)
+    assert seen == {p: "" for p in B.POCKETS} | spots
+    assert reset.loose(SimpleNamespace(rgb=rgb, found=f, seen=seen, seat=seat), (), grid.parts) == []
+    if parts == "ABCD":
+        try:
+            assert F.find(rgb, F.Grid(), near, hidden=hide, most=F.LOOSE).met < 0.75                        # as a sheet of the right size
+        except F.NotFound:
+            pass
+
+
+@draws
+def test_a_whole_turn_on_a_smaller_sheet(tmp_path, monkeypatch, capsys):
+    """The photo, the LLM's call, the move, the reset, with the sheet of 2 January under the grid."""
+    small_sheet(monkeypatch, 0.9417, (1.4, -0.6, -0.85))
+    (tmp_path / "paper.json").write_text('{"size": 0.9417}')
+    whole_turn(tmp_path, monkeypatch, capsys, 3, "waiting", 3)
+
+
+@draws
+def test_it_says_when_the_grid_lies_off_the_sheets_marks(tmp_path, monkeypatch, capsys):
+    """The arms touched the sheet's own marks, then the grid was put down a degree off: they would put cubes down on its walls. What the cameras say of the marks is meant then."""
+    small_sheet(monkeypatch, 0.9417, (1.0, 0.5, 1.0))
+    (tmp_path / "paper.json").write_text('{"size": 0.9417}')
+    with Lab(tmp_path, monkeypatch, at={"orange1": "3-1"}) as lab:
+        lab.marked()
+        p, words = place.Place.load(str(tmp_path / "place_3.json")), "The grid doesn't lie on the sheet as it did for the marks of arm"
+        assert lab.edwin(f"turn photo 3 --out {(tmp_path / 'a').as_posix()} --no-page") == 0 and words not in capsys.readouterr().out                                 # pretend marks: the grid's own
+        p.marks = {k: np.zeros(3) for k in place.points(3)}
+        p.save(str(tmp_path / "place_3.json"))
+        assert lab.edwin(f"turn photo 3 --out {(tmp_path / 'b').as_posix()} --no-page") == 0
+        assert re.search(words + r" 3: pockets are up to [56] mm from where they look for them\. Straighten the grid", capsys.readouterr().out)
+        c, n = math.cos(math.radians(1.0)), math.sin(math.radians(1.0))
+        place.marks_seen({k: [0.9417 * (c * x - n * y) + 1.0, 0.9417 * (n * x + c * y) + 0.5] for k, (x, y) in sheet.MARKS.items()})                                  # seen by the cameras, as they lie
+        assert np.allclose(G.lying(), (0.0010, 0.0005, math.radians(1.0)), atol=2e-5)
+        p.marks = {k: np.zeros(3) for k in place.corners(3)}
+        p.save(str(tmp_path / "place_3.json"))
+        assert lab.edwin(f"turn photo 3 --out {(tmp_path / 'b2').as_posix()} --no-page") == 0 and words not in capsys.readouterr().out
+        (tmp_path / "paper.json").unlink()                       # nobody said that it came out smaller
+        assert lab.edwin(f"turn photo 3 --out {(tmp_path / 'c').as_posix()} --no-page") == 1
+        assert "If its printed ruler isn't 100 mm long: ./edwin paper" in capsys.readouterr().out and not any(sent(lab).values())
 
 
 @draws

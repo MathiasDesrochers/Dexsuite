@@ -24,6 +24,7 @@ import numpy as np
 
 from edwin_real import boardfind, eye, fingers, home_folder, look, mend, partgrid
 from edwin_real.guards import Refused
+from edwin_real.place import printed
 from edwin_real.table import HANDS, RealTable, Setup, colour_of, name_cubes, put_together
 from fourarms import arm as A
 from fourarms import board as B
@@ -32,15 +33,13 @@ from fourarms.tables import TableStopped
 
 ROWS = {"orange": (2, 3), "blue": (4, 1)}
 A_MOVE = 35.0              # s: what one takes at speed 3, more or less, its photo too, to say how long it will be
-PAPER = 340.0, 299.0, 520.0                                       # mm: the sheet: how far it goes each way from the middle, and over its cut corners (sheet.py)
+PAPER = 299.0, 520.0       # mm: the sheet: how far it goes each way from the middle, and over its cut corners (sheet.py). To arms 1 and 4 it goes 340, but it may lie a
+#                            quarter turn off, or be cut shorter there (2 Jan 2027), and the wood beside it has an orange cube's colour
 EDGE = 22.0                # mm of it not looked at: wood has an orange cube's colour
-AROUND = 4.0               # mm: colour that near a standing cube is that cube's
 LEAST = 130.0              # mm2 of colour: less is no cube
 ROOM = 2.0, 2.5            # mm: a cube that stands well may still show its colour that far outside its outline, and not that far inside it (play, bevels)
 CROOKED = 60.0             # mm2 more than that, outside and inside together: it stands crooked. On drawn pictures: 1 at most when it stands well,
 #                            75 and more with one side up on the grid (7 mm higher, the least there is), by every camera
-TOP = 2.5                  # mm: where the plastic has a cube's colour, nothing is told so near to its flat top
-STRETCH = 37.0, 7.0        # mm: half of a piece of rib between two pockets' corners: longer than two cubes. All in a cube's colour: it's the plastic's
 TRIES = 60                 # so many ways of sharing out the pockets are looked at, where cubes stand in each other's places
 
 
@@ -69,20 +68,6 @@ class Loose:
         return f"{a} lies beside {k}, {off:.0f} mm from its middle, toward arm {side}"
 
 
-def _outline(found: boardfind.Found, size: tuple, at, more: float, low: float = 0.0) -> list:
-    """[(column, row)]: the outline of a cube that stands at ``at`` (mm), ``more`` mm bigger all around, from ``low`` mm over the table up."""
-    h = B.CUBE / 2 + more
-    pts = np.array([[at[0] + i * h, at[1] + j * h, z] for i in (-1, 1) for j in (-1, 1) for z in (low, B.CUBE + more)]) / 1000
-    uv = boardfind.project(found.T, boardfind.focal(found.fov, size[1]), pts, size, np.asarray(found.lens) * size[1] / found.size[1])[0]
-    return [tuple(q) for q in uv[_edge(uv)]]
-
-
-def _edge(pts) -> np.ndarray:
-    from scipy.spatial import ConvexHull
-
-    return ConvexHull(pts).vertices
-
-
 def _on_paper(found: boardfind.Found, size: tuple) -> tuple:
     """(x, y) (mm) of each pixel's place on the sheet: two pictures of numbers."""
     h = found.T[:3, :3] @ np.diag([1.0, -1.0, -1.0])               # the camera's axes: x right, y down, z forward
@@ -93,69 +78,21 @@ def _on_paper(found: boardfind.Found, size: tuple) -> tuple:
     return tuple((1000 * (found.T[i, 3] + k * d[i])).reshape(size[1], size[0]) for i in (0, 1))
 
 
-def _flat(found, size, corners, z: float) -> list:
-    """[(column, row)] of places (mm) on the board, ``z`` mm over the table."""
-    pts = np.array([[x, y, z] for x, y in corners]) / 1000
-    uv = boardfind.project(found.T, boardfind.focal(found.fov, size[1]), pts, size, np.asarray(found.lens) * size[1] / found.size[1])[0]
-    return [tuple(q) for q in uv]
-
-
-def coloured_plastic(photo, hue, free, parts: str = partgrid.WHOLE) -> dict:
-    """{1 orange, 2 blue: where in the photo plastic of that colour is}. On 1 Jan 2027 one of the grid's pieces was printed partly in orange, like the cubes.
-    ``hue``: ``boardfind.colours``; ``free``: f([(column, row)]) -> where neither a standing cube nor the hand hides it. With its walls, and ``TOP`` mm more."""
-    from PIL import Image, ImageDraw
-
-    found, size, h, high = photo.found, (hue.shape[1], hue.shape[0]), B.PITCH / 2, B.GRID_HIGH
-    im, out, arm, like = Image.new("L", size), B.GRID["outline"]["out"] + TOP, B.GRID["outline"]["arm"] + TOP, {}
-    draw = ImageDraw.Draw(im)
-    for n, p in enumerate(partgrid.WHOLE, 1):
-        for x0, y0, x1, y1 in () if p not in parts else ((-h, -h, h, h),) if p == partgrid.MIDDLE else ((-out, h, h, arm), (-arm, h, h, out)):
-            c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-            for _ in range(partgrid.WHOLE.index(p) % 4):
-                c = [(y, -x) for x, y in c]                          # the next piece is this one turned clockwise
-            for z in (0, high):
-                draw.polygon(_flat(found, size, c, z), fill=n)
-    holes = []
-    for half, z in ((B.POCKET_MOUTH / 2 - TOP, high), (B.POCKET_LOW / 2 - TOP / 2, 0)):                              # what's seen of the paper in a pocket
-        holes.append(Image.new("1", size))
-        for x, y in B.POCKETS.values():
-            ImageDraw.Draw(holes[-1]).polygon(_flat(found, size, [(x + i * half, y + j * half) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))], z), fill=1)
-    piece = np.asarray(im)
-    along, across = (v.ravel() for v in np.meshgrid(np.linspace(-STRETCH[0], STRETCH[0], 25), np.linspace(-STRETCH[1], STRETCH[1], 5)))
-    for a in (-120, -60, 0, 60, 120):                                # the ribs, from one corner between pockets to the next, both ways
-        for b in (-150, -90, -30, 30, 90, 150):
-            for xy in (np.c_[a + along, b + across], np.c_[b + across, a + along]):
-                uv = np.array(_flat(found, size, xy, high)).astype(int)
-                uv = uv[((uv >= 0) & (uv < size)).all(1)]
-                uv = uv[(piece[uv[:, 1], uv[:, 0]] > 0) & free(uv)]
-                if len(uv) > 0.6 * along.size:
-                    for n in (1, 2):
-                        if (hue[uv[:, 1], uv[:, 0]] == n).mean() > 0.95:
-                            like.setdefault(n, {5}).update(np.unique(piece[uv[:, 1], uv[:, 0]]).tolist())                 # 5: the middle pocket comes with one of them
-    photo.odd = "".join(p for k, p in enumerate(partgrid.PIECES, 1) if any(k in which for which in like.values()))
-    return {n: np.isin(piece, [*which]) & ~(np.asarray(holes[0]) & np.asarray(holes[1])) for n, which in like.items()}
-
-
 def loose(photo, lids=(), parts: str = partgrid.WHOLE) -> list:
     """What this photo shows in a cube's colour where no standing cube explains it: [``Loose``]. ``parts``: the grid's pieces that lie there."""
-    from PIL import Image, ImageDraw
     from scipy import ndimage
 
     rgb, found = np.asarray(photo.rgb), photo.found
     size = (rgb.shape[1], rgb.shape[0])
     hue, (x, y) = boardfind.colours(rgb), _on_paper(found, size)
-    wide, high, cut = PAPER
+    wide, cut = (v * printed() for v in PAPER)
     with np.errstate(invalid="ignore"):
-        paper = (np.abs(x) < wide - EDGE) & (np.abs(y) < high - EDGE) & (np.abs(x) + np.abs(y) < cut - 1.4 * EDGE)
-    known = Image.new("1", size)
-    draw = ImageDraw.Draw(known)
-    for p, colour in photo.seen.items():
-        if colour and p not in lids:
-            draw.polygon(_outline(found, size, B.POCKETS[p], AROUND), fill=1)
+        paper = (np.abs(x) < wide - EDGE) & (np.abs(y) < wide - EDGE) & (np.abs(x) + np.abs(y) < cut - 1.4 * EDGE)
+    known = partgrid.standing(found, size, [p for p, colour in photo.seen.items() if colour and p not in lids])
     out, scale = [], float(np.sqrt(np.abs(np.linalg.det(_scale(found, size)))))                             # px a mm, in the middle
     hand = fingers.hidden(1.0 if photo.seat == eye.SEAT else look.OPEN, tilt=A.STRAIGHT if photo.seat == eye.SEAT else A.LEANING)
-    known = np.asarray(known)
-    rest, plastic = paper & ~known, coloured_plastic(photo, hue, lambda uv: ~known[uv[:, 1], uv[:, 0]] & ~hand(uv, size), parts)
+    plastic, photo.odd = partgrid.in_colour(found, hue, lambda uv: ~known[uv[:, 1], uv[:, 0]] & ~hand(uv, size), parts)
+    rest = paper & ~known
     for n, colour in enumerate(boardfind.HUES, 1):
         on_it = plastic.get(n)
         spots = ndimage.binary_opening((hue == n) & (rest if on_it is None else rest & ~on_it), iterations=max(1, round(size[1] / 720)))
@@ -197,7 +134,7 @@ def _crooked(photo, lids, hue, size, plastic: dict) -> list:
         im = Image.new("L", size)
         d = ImageDraw.Draw(im)
         for k, p in enumerate(full, 1):
-            d.polygon(_outline(found, size, B.POCKETS[p], grown, low), fill=value(k, p))
+            d.polygon(partgrid.outline(found, size, B.POCKETS[p], grown, low), fill=value(k, p))
         return np.asarray(im)
 
     near, far = painted(3.0, 0.0, lambda k, p: k), painted(9.0, 0.0, lambda k, p: k)
@@ -205,7 +142,7 @@ def _crooked(photo, lids, hue, size, plastic: dict) -> list:
     big, small = painted(more, 0.0, lambda k, p: colour[p]), painted(-less, B.GRID_HIGH + less, lambda k, p: colour[p])
     f, out = boardfind.focal(found.fov, size[1]), []
     for k, p in enumerate(full, 1):
-        uv, c = np.array(_outline(found, size, B.POCKETS[p], 9.0)), colour[p]
+        uv, c = np.array(partgrid.outline(found, size, B.POCKETS[p], 9.0)), colour[p]
         (x0, y0), (x1, y1) = np.maximum(np.floor(uv.min(0)), 0).astype(int), np.ceil(uv.max(0)).astype(int) + 1
         at = np.s_[y0:y1, x0:x1]
         outside = (hue[at] == c) & (big[at] != c) & (whose[at] == k)

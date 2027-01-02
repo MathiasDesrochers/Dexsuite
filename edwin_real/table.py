@@ -34,7 +34,7 @@ from edwin_real import boardfind, eye, fingers, guards, home_folder, look, mend,
 from edwin_real.driver import Arm, ArmError
 from edwin_real.guards import Refused
 from edwin_real.paths import Caps
-from edwin_real.place import Place, kept, nominal, told
+from edwin_real.place import Place, kept, nominal, printed, told
 from edwin_real.webcam import CameraError
 from fourarms import board as B
 from fourarms import plan
@@ -42,6 +42,7 @@ from fourarms.tables import Camera, Moved, Picture, Table, TableStopped
 
 HANDS = (2, 3, 4)
 NEAR_MARKS = 0.030, 3.0 * move.DEG          # m, rad: a hand's camera farther than that from where its marks have it: something is wrong with one of them
+OFF_SHEET = 2.0                                # mm: a cube has 2.9 to each side in a pocket's mouth, and the arm needs some of it
 GRID_MOVED = 4.0                            # mm: the grid has gone that far since an arm first looked at it: its pockets aren't where the arm goes
 RATE = float(os.environ.get("EDWIN_PRETEND_RATE", 10))       # how much faster than real time the pretend arms live
 BESIDES = 2.0                               # s: what a part of a move takes besides its motion: the fingers, and coming to rest
@@ -149,13 +150,16 @@ class RealTable(Table):
             raise SystemExit("the real arm 1 never moves: --arm1 helped")
         self.either = game == "either"                           # which game's grid lies there, with the lids or without, is found in the first picture
         self.game = "connect5" if self.either else game
-        self.grid, self.lids = boardfind.Grid(self.game), B.LIDS if self.game == "meeting" else ()
+        self.paper = printed()                                   # how large the sheet came out: on a smaller one the grey squares lie nearer to the middle
+        self.grid, self.lids = partgrid.whole(self.game), B.LIDS if self.game == "meeting" else ()
+        self._games = ("connect5", "meeting") if self.paper != 1.0 and game != "connect5" else ("connect5",)        # whose grid is looked for piece by piece
         self.at, self.broken, self.seconds, self._ways = {} if s.some else dict(B.HOME), "", {}, {}
         self.unsure, self.photos, self.failed = set(), {}, {}
         self.off, self.dark, self._cable = {}, {}, {}            # with what's there: {arm: why it doesn't answer}, {seat: why its camera is dark}, {arm: its cable}
         self.say, self._st, self.rows = s.say, contextlib.ExitStack(), []
         self.watch, self.first, self.hand_glass, self._built, self._fresh, self._after = None, {}, {}, {}, {}, {}
         self._pieces = None                                      # which of the grid's pieces lie there (``partgrid``). None: not known yet
+        self._arm1_own = False                                   # on a smaller sheet: arm 1's own picture has said how it lies under the grid
         if s.logs:
             os.makedirs(s.logs, exist_ok=True)
         try:
@@ -297,6 +301,7 @@ class RealTable(Table):
                                  "./edwin arm1. Or the same camera on a stand: ./edwin arm1 place --stand")
         else:
             p = eye.Placing()
+            p.grids = partgrid.whole(), partgrid.whole("meeting")
             p.grid = self.grid
             for _ in range(5):
                 says = p.see(take().rgb)
@@ -316,7 +321,7 @@ class RealTable(Table):
             return self._fresh.pop(arm)
         if arm == eye.SEAT:
             shot = self._arm1_looks()
-            return shot.rgb, self.watch.kept.found, self.watch.inside(shot.rgb)
+            return shot.rgb, self.watch.kept.found, partgrid.inside(shot.rgb, self.watch.grid, self.watch.kept.found, self.watch.hidden)
         place = self.places.get(arm) or nominal(arm)
         shot, info = look.look(self.links[arm], place, lambda: self.cams.take(arm))
         if shot.began < info["stopped"]:
@@ -333,42 +338,71 @@ class RealTable(Table):
         self._grid_moved(arm, T, f.T)
         one = 1080 / f.size[1]
         self.hand_glass[arm] = boardfind.Glass(f.fov, (one * f.lens[0], one * f.lens[1]), 0.0005, 0.5)          # its zoom doesn't change
-        return shot.rgb, f, boardfind.inside(shot.rgb, self.grid, f, hide)
+        return shot.rgb, f, partgrid.inside(shot.rgb, self.grid, f, hide)
 
     def _find(self, rgb, T, spread, hide, glass) -> boardfind.Found:
         """The grid in an arm's picture. As long as it isn't known if the lids are in, without them is tried first: nine pockets less show at once.
         With what's there (``some``), a part of the grid is enough: where a piece is missing, the sheet's own grey squares are the board."""
         why = got = None
-        for grid in (self.grid, *([boardfind.Grid("meeting")] if self.either else [])):
+        small = self.paper != 1.0 and self._pieces is None                       # how a smaller sheet lies under the grid isn't known yet: without that the camera is 2 cm off
+        for grid in () if small else (self.grid, *([partgrid.whole("meeting")] if self.either else [])):
             try:
                 got = grid, boardfind.find(rgb, grid, T, spread, hidden=hide, glass=glass, most=boardfind.LOOSE)
                 break
             except boardfind.NotFound as e:
                 why = why or e
-        if self.s.some and (got is None or self._pieces is None and got[1].met < partgrid.SURE):       # on half a grid the whole one, or the one with its lids, can seem to fit
-            with contextlib.suppress(boardfind.NotFound):
-                part = partgrid.find(rgb, T, spread, hide, glass=glass)
-                if got is None or part[1].met > got[1].met:
-                    got = part
+        if small or self.s.some and (got is None or self._pieces is None and got[1].met < partgrid.SURE):       # on half a grid the whole one, or the one with its lids, can seem to fit
+            part = self._by_pieces(rgb, T, spread, hide, glass)
+            if part is not None and (got is None or part[1].met > got[1].met):
+                got = part
         if got is None:
             dark = self.s.go and not os.path.exists(os.path.join(home_folder(), "light.json"))
-            raise boardfind.NotFound(f"{why}. Is the sheet under it, with its grey squares?" + (" And the cameras still have the light they started with, where white can "
+            raise boardfind.NotFound(f"{why or f'no grid on a sheet of {100 * self.paper:.1f} % of its size. Is it still that one (./edwin paper)'}. Is the sheet under it, with its "
+                                     "grey squares?" + ("" if self.paper != 1.0 else " If its printed ruler isn't 100 mm long: ./edwin paper.") + (" And the cameras still have the light they started with, where white can "
                                      "look red: ./edwin light, once the sheet and the grid lie there" if dark else "")) from None
         pieces = getattr(got[0], "parts", partgrid.WHOLE)
         if pieces != (self._pieces or partgrid.WHOLE):
             self.say(f"In the photo, {partgrid.in_words(pieces)}.")
         self._pieces = pieces
         self._lies_there(got[0])
+        if small:                                                                # the marks the arms touched are on the sheet, and the pockets are the grid's
+            far = [(partgrid.apart(got[0].lies, partgrid.lying() if len(p.marks) == 2 else (0.0, 0.0, 0.0)), a) for a, p in self.places.items() if len(p.marks) > 1]
+            if far and max(far)[0] > OFF_SHEET:
+                self.say(f"The grid doesn't lie on the sheet as it did for the marks of arm{'s' * (len(far) > 1)} {' and '.join(str(a) for d, a in sorted(far, key=lambda x: x[1]) if d > OFF_SHEET)}: "
+                         f"pockets are up to {max(far)[0]:.0f} mm from where they look for them. Straighten the grid, or touch the corner marks as the cameras see them now (touch --corners)")
         return got[1]
+
+    def _by_pieces(self, rgb, T, spread, hide, glass):
+        """(grid, ``Found``): the pieces that fit this picture best, or None. On a smaller sheet with how it lies under them, for the whole grid too."""
+        best = None
+        for game in self._games:
+            with contextlib.suppress(boardfind.NotFound):
+                got = partgrid.find(rgb, T, spread, hide, glass=glass, game=game, paper=self.paper)
+                if (self.s.some or got[0].parts == partgrid.WHOLE) and (best is None or got[1].met > best[1].met):
+                    best = got
+        return best
 
     def _arm1_looks(self):
         """Arm 1's picture, if it stands where it was placed."""
+        shot = self._arm1_there()
+        if self.paper != 1.0 and not self._arm1_own:             # it was placed without knowing how the smaller sheet lies under the grid
+            k, f = self.watch.kept, self.watch.kept.found
+            one = 1080 / f.size[1]
+            got = self._by_pieces(shot.rgb, f.T, (2.0 * move.DEG, 0.03), self.watch.hidden, boardfind.Glass(f.fov, (one * f.lens[0], one * f.lens[1]), 0.0005, 0.5))
+            if got is None:
+                raise Refused("arm 1's camera sees the grid, but not how the sheet lies under it: no pocket of its picture can be told for sure")
+            self.watch, self._arm1_own = eye.Watch(eye.Kept(got[1], k.q, k.wrong, k.when), self.watch.take, got[0]), True
+            if self._pieces is None:
+                self._lies_there(got[0])
+        return shot
+
+    def _arm1_there(self):
         if not self.either:
             return self.watch.look()
         try:
             shot = self.watch.look()
         except Refused as e:
-            self.watch.grid = boardfind.Grid("meeting")
+            self.watch.grid = partgrid.whole("meeting")
             try:
                 shot = self.watch.look()
             except Refused:
@@ -381,7 +415,7 @@ class RealTable(Table):
         """This game's grid lies on the table."""
         self.either, self.grid, self.game, self.lids = False, grid, grid.game, B.LIDS if grid.game == "meeting" else ()
         if self.watch is not None:
-            self.watch.grid = grid
+            self.watch.grid = grid if self.paper == 1.0 or self._arm1_own else partgrid.whole(grid.game)         # as it was placed
 
     def _grid_moved(self, arm, T, seen):
         """An arm's camera sits in its holder a little off, always the same: what changes from one look to the next is the grid."""
