@@ -317,7 +317,7 @@ class Arms(TextTable):
         speed = 1
 
         def __init__(self, k, did):
-            self.k, self.did = k, did
+            self.k, self.did, self.base = k, did, None
 
         def read(self):
             return f"arm {self.k} is there"
@@ -347,10 +347,11 @@ def door(monkeypatch):
     import types
 
     driver = types.ModuleType("edwin_real.driver")
-    driver.ArmError = ArmError
+    driver.ArmError, driver.LinkLost = ArmError, type("LinkLost", (ArmError,), {})
     monkeypatch.setitem(sys.modules, "edwin_real", types.ModuleType("edwin_real"))
     monkeypatch.setitem(sys.modules, "edwin_real.driver", driver)
-    monkeypatch.setattr(Door, "_way_to_stop", lambda self, x: types.SimpleNamespace(stop=lambda: {"s": 0.1, "how": "stop"}, close=lambda: None))
+    there = types.SimpleNamespace(q=[0.0] * 6, grip=0.0, still=True)
+    monkeypatch.setattr(Door, "_way_to_stop", lambda self, x: types.SimpleNamespace(stop=lambda: {"s": 0.1, "how": "stop"}, read=lambda: there, close=lambda: None))
     d, t = Door(say=lambda *_: None), Arms()
     t.mover = types.SimpleNamespace(choices=lambda seat, to, where: [(next(c for c, p in where.items() if p.startswith(f"{seat}-")), 3 if seat == 1 else seat)], hands=lambda seat: (seat,))
     d.at(t)
@@ -444,6 +445,43 @@ def test_stop_in_the_middle_of_a_move_and_nobody_watching(door):
     go_on.set()
     th.join(5)
     assert isinstance(got[0], ArmError) and len(t.did) == 1, "the next leg isn't begun"
+
+
+def test_an_arm_that_does_not_take_the_stop_is_an_alarm(door, page):
+    page.p.door = door
+    door.stops[3].stop = lambda: 1 / 0
+    door._way_to_stop = lambda x: door.stops[3]
+    assert page.do("stop")["said"] == page.p.state()["told"]
+    s = page.p.state()
+    assert s["alarm"] and len(s["told"]) == 3 and sum("ARM 3 DIDN'T TAKE THE STOP (division by zero). Now: RB on the Xbox pad" in x for x in s["told"]) == 1, s["told"]
+    page.do("one", on=False)
+    page.start(tries=2)
+    assert page.p.state()["told"] == [] and not page.p.state()["alarm"]
+    page.until(lambda s: s["phase"] == "idle")
+
+
+@pytest.mark.parametrize("go", (False, True))
+def test_stop_while_no_game_is_on_is_for_whatever_moves_an_arm(page, monkeypatch, go):
+    """The page may have sent somebody to a terminal, to put the cubes back: that moves arms too."""
+    import sys
+    import types
+
+    did, halt, main = [], types.ModuleType("edwin_real.halt"), types.ModuleType("edwin_real.__main__")
+    halt.say, halt.every, main.kept_login = lambda: did.append("told"), lambda login, say: (did.append(login), say("arm 2 stands still"), say("arm 3 STILL MOVES")), lambda: ("a", "b")
+    package = types.ModuleType("edwin_real")
+    package.halt = halt
+    for name, m in {"edwin_real": package, "edwin_real.halt": halt, "edwin_real.__main__": main}.items():
+        monkeypatch.setitem(sys.modules, name, m)
+    page.p.go, page.p.no_real = go, ""
+    assert page.do("stop") == {"said": ["arm 2 stands still", "arm 3 STILL MOVES"] if go else []} and did == (["told", ("a", "b")] if go else [])
+    s = page.p.state()
+    assert s["alarm"] is go and s["phase"] == "idle" and ("arm 3 STILL MOVES" in "".join(s["lines"])) is go
+    assert page.p.stop("the panel was closed", here=True) == {"said": []} and did.count("told") == go, "closing the page is no emergency: a terminal goes on"
+    main.kept_login = lambda: None
+    assert len(page.do("stop")["said"]) == go and page.p.state()["alarm"] is go and did.count("told") == 2 * go, "nobody is asked for it: a stop waits for nobody"
+    page.start(tries=2)                                          # and the next game isn't concerned
+    page.until(lambda s: s["phase"] == "idle" and s["game"].get("end"))
+    assert page.p.state()["game"]["end"]["status"] == "finished"
 
 
 def test_putting_the_cubes_back_is_one_yes(door):

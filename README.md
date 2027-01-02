@@ -275,7 +275,7 @@ python -m fourarms panel --open
 
 It's a page for this computer alone. Which table, which game, who decides for each arm; then start, pause, one move at a time, stop, reset. It shows the board, what each arm sees, all that each LLM got and said, and who has come in from outside. It makes the tickets.
 
-At the real arms there's a door between the game and the arms. It's closed at the start, and again after each run: nothing moves until somebody opens it on the page, and then each move waits for its own yes. STOP, or the Esc key, stops an arm in the middle of a move. While the page is closed, no new move begins. `--go` is what makes "the real table" the real arms, and `--speed 1` makes them slow (up to 4). Without `--go` the same code drives pretend arms.
+At the real arms there's a door between the game and the arms. It's closed at the start, and again after each run: nothing moves until somebody opens it on the page, and then each move waits for its own yes. STOP, or the Esc key, stops an arm in the middle of a move, its fingers too; while no game is on, it's `./edwin stop`: every arm that answers, whoever moves it. While the page is closed, no new move begins. `--go` is what makes "the real table" the real arms, and `--speed 1` makes them slow (up to 4). Without `--go` the same code drives pretend arms.
 
 ## Your own player, your own table
 

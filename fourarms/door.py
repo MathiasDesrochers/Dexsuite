@@ -5,12 +5,14 @@ lets it. At arms like the real ones it stands between the table's code and each 
     one at a time    each move waits for its own yes: what the player said, which arm, from where to where
     paused           what has begun ends, nothing new begins
     nobody watches   arms like the real ones: no new move begins while no page of the panel is open
-    stop             at once, for good: each arm is told over a connection of its own, as ``./edwin --seat N stop`` does from another terminal
+    stop             at once, for good: each arm is told over a connection of its own, as ``./edwin --seat N stop`` does from another terminal. What was
+                     about to be sent to it isn't any more, and one that moves again, or its fingers, is stopped again, the quick way
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import threading
 import time
 
@@ -18,6 +20,9 @@ from fourarms.board import HOME, helper
 from fourarms.tables import TableStopped, pick
 
 HARMLESS = {"read", "prepare", "stop", "quick_stop", "named_pose", "log", "say"}        # what an arm can be asked without moving. All the rest asks the door
+SENDS = {"SetServoingMode", "ExecuteWaypointTrajectory", "PlayPreComputedJointTrajectory", "ExecuteAction", "SendGripperCommand"}     # Kinova's own: what moves it, and the call just before
+LOOK = 0.5                              # s that an arm is watched after its stop, at least: a path that it had just got may begin only then
+AGAIN = 0.009, 0.03                     # it moves again: a joint by more than that (rad), or the fingers by that part of their way
 
 
 class Held:
@@ -34,11 +39,36 @@ class Held:
 
         def asks(*a, **k):
             door.may(number)
-            return what(*a, **k)
+            door.inside.append(number)
+            try:
+                return what(*a, **k)
+            finally:
+                door.inside.remove(number)
         return asks
 
     def __setattr__(self, name, value):
         setattr(object.__getattribute__(self, "_held")[0], name, value)
+
+
+class Calls:
+    """Kinova's own calls, as an arm's driver has them. It works a path out and has it checked before it sends it: somebody may press stop just then."""
+
+    def __init__(self, base, door: "Door"):
+        self.base, self.door = base, door
+
+    def __getattr__(self, name):
+        what = getattr(self.base, name)
+        if name not in SENDS:
+            return what
+
+        @functools.wraps(what)
+        def sends(*a, **k):
+            if self.door.stopped:
+                from edwin_real.driver import ArmError
+
+                raise ArmError(self.door.stopped)
+            return what(*a, **k)
+        return sends
 
 
 class Door:
@@ -53,6 +83,8 @@ class Door:
         self.moving: dict | None = None                          # the one that's being made
         self.turns: dict[int, dict] = {}                         # {seat: what its player got this turn, and what it said}
         self.n = self.yes = 0
+        self.inside: list[int] = []                              # the arms that the table's code is busy with, right now
+        self.press, self.tells, self.said = threading.Lock(), [], []                      # a stop: who tells each arm, and what came of it
 
     # -------------------------------------------------------------- the table behind it
     def at(self, table) -> None:
@@ -68,7 +100,7 @@ class Door:
                 self.stops[k] = self._way_to_stop(x)
             except ArmError as e:
                 raise SystemExit(f"not started: the way to stop arm {k} doesn't open: {e}") from None
-            self.arms[k], links[k] = x, Held(x, k, self)
+            self.arms[k], links[k], x.base = x, Held(x, k, self), Calls(x.base, self)
 
     def _way_to_stop(self, x):
         """A second connection to this arm, as another terminal would have it. It can stop it, and nothing else: no ``go``."""
@@ -79,8 +111,10 @@ class Door:
     def leave(self) -> None:
         """The run is over: closed, and the ways to stop with it. The table's arms are its own again, and held no more by this door."""
         self.shut()
+        for t in self.tells:                                     # a stop that still watches
+            t.join(10)
         for k, x in self.arms.items():
-            self.table.links[k] = x
+            self.table.links[k], x.base = x, x.base.base
         for s in self.stops.values():
             s.close()
         self.arms, self.stops, self.table = {}, {}, None
@@ -99,26 +133,50 @@ class Door:
     def stop(self, reason: str) -> list[str]:
         """The arms first, and all of them: whichever moves stops where it is. Then whoever waits here hears it. What each arm did."""
         self.stopped = self.stopped or reason
-        said: list[str] = []
-
-        def one(k, s):
-            for last in (False, True):
-                try:
-                    did = (self._way_to_stop(self.arms[k]) if last else s).stop()                                 # that way broke: a new one
-                    return said.append(f"arm {k} " + (f"stopped in {did['s']:.1f} s ({did['how']}), its hand went on for {did['hand_mm']:.0f} mm" if did.get("hand_mm", 0) > 0.5 else "stands still"))
-                except Exception as e:                           # whatever it is: say what's left to do
-                    if last:
-                        said.append(f"ARM {k} DIDN'T TAKE THE STOP ({e}). Now: RB on the Xbox pad, or its power switch (then it comes down)")
-        threads = [threading.Thread(target=one, args=x, daemon=True) for x in list(self.stops.items())]
-        for t in threads:
-            t.start()
+        with self.press:
+            if not any(t.is_alive() for t in self.tells):        # pressed twice: the second time waits with the first
+                self.said, self.tells = [], [threading.Thread(target=self._stop, args=(k,), daemon=True) for k in list(self.stops)]
+                for t in self.tells:
+                    t.start()
         with self.cond:
             self.cond.notify_all()
-        for t in threads:
+        for t in self.tells:
             t.join(10)
-        for text in said:
-            self.say(text)
-        return said
+        return sorted(self.said)                                 # one that didn't take it comes first: ARM
+
+    def _stop(self, k: int) -> None:
+        for last in (False, True):
+            try:
+                if last:                                         # that way broke: a new one
+                    self.stops[k] = self._way_to_stop(self.arms[k])
+                text = self._still(k, self.stops[k])
+                break
+            except Exception as e:                               # whatever it is: say what's left to do
+                text = f"ARM {k} DIDN'T TAKE THE STOP ({e}). Now: RB on the Xbox pad, or its power switch (then it comes down)"
+        self.said.append(text)
+        self.say(text)
+
+    def _still(self, k: int, s) -> str:
+        """Stops an arm, then watches it for a moment, and for as long as the table's code is still busy with it. What it did."""
+        from edwin_real.driver import ArmError, LinkLost
+
+        did = {}
+        try:
+            did = s.stop()
+        except LinkLost:
+            raise
+        except ArmError:                                         # in fault it may refuse that: then it stands still already
+            if not s.read().still:
+                did = s.quick_stop()
+        was, t0 = s.read(), time.monotonic()
+        while (t := time.monotonic() - t0) < LOOK or k in self.inside and t < 30:
+            time.sleep(0.05)
+            now = s.read()
+            if max(abs(a - b) for a, b in zip(now.q, was.q)) > AGAIN[0] or abs(now.grip - was.grip) > AGAIN[1]:
+                s.quick_stop()
+                return f"arm {k} went on after its stop, and was stopped again, the quick way: it's in fault until somebody clears that"
+        mm = did.get("hand_mm", 0)
+        return f"arm {k} " + (f"stopped in {did['s']:.1f} s ({did['how']}), its hand went on for {mm:.0f} mm" if mm > 0.5 or did.get("how") == "quick stop" else "stands still")
 
     # -------------------------------------------------------------- what the runner asks
     @contextlib.contextmanager
@@ -203,4 +261,4 @@ class Door:
                     "watched": bool(self.watched()), "turns": {k: {**t, "since": round(time.time() - t["since"])} if "since" in t else t for k, t in self.turns.items()}}
 
 
-__all__ = ["Door", "Held"]
+__all__ = ["Calls", "Door", "Held"]

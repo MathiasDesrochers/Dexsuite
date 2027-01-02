@@ -1,10 +1,12 @@
 """The door in front of the real table's own code, on pretend arms and cameras: a player from outside decides, and nothing moves that nobody let through.
 It needs the real arms' driver and Kinova's package, so it's skipped on a computer that has only the games."""
 
+import contextlib
 import gc
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,8 +15,9 @@ pytest.importorskip("kortex_api")
 real = pytest.importorskip("edwin_real.table")
 
 from fourarms import receiver as way_in                          # noqa: E402
+from fourarms.door import Door                                   # noqa: E402
 from fourarms.panel import Panel                                 # noqa: E402
-from fourarms.tests.test_panel import Page, log                  # noqa: E402
+from fourarms.tests.test_panel import Page, in_thread, log       # noqa: E402
 from fourarms.tests.test_receiver import Caller                  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")        # Kinova's own code
@@ -145,3 +148,144 @@ def test_a_whole_game_through_the_open_door(page, game):
     assert [(w["arm"], w["cube"], w["start"], w["end"]) for w in asked if w["kind"] == "move"] == [(m["arm"], m["cube"], m["start"], m["end"]) for m in moved], "each was named before it moved"
     assert [w["kind"] for w in asked].count("back") == 1 and asked[-1]["kind"] == "back" and not s["door"]["open"] and not s["door"]["arms"]
     assert 1 not in {w["arm"] for w in asked}
+
+
+# ---------------------------------------------------------------------- stop, at the worst moments: one arm alone, no faster than a real one
+@pytest.fixture
+def one_arm(request):
+    """(the pretend arm, its driver, the door in front of it: open, and nobody has to say yes)"""
+    from edwin_real import guards, model
+    from edwin_real.driver import Arm
+    from edwin_real.standin import StandIn
+
+    with StandIn(q=model.HOME, firmware=getattr(request, "param", "2.3.4")) as s, Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as arm:
+        d = Door(say=lambda *_: None)
+        d.at(SimpleNamespace(links={2: arm}, where=dict, mover=SimpleNamespace(choices=lambda *_: [("orange1", 2)])))
+        d.let(open=True, one=False)
+        yield s, arm, d
+        d.leave()
+
+
+def moves(d, f):
+    """``f(the arm, as the table's code has it)``, in a move that somebody let through: (its thread, what came of it)"""
+    def go():
+        with d("move", seat=2, calls=[], args=(None, "C3")):
+            return f(d.table.links[2])
+    return in_thread(go)
+
+
+def until(f, seconds=20.0):
+    end = time.monotonic() + seconds
+    while not f():
+        assert time.monotonic() < end, "it never came"
+        time.sleep(0.005)
+
+
+def stays(s, seconds=1.0) -> bool:
+    was = [*s.q, s.grip]
+    time.sleep(seconds)
+    return np.abs(np.subtract([*s.q, s.grip], was)).max() < 1e-9
+
+
+WENT_ON = "arm 2 went on after its stop, and was stopped again, the quick way: it's in fault until somebody clears that"
+
+
+@pytest.mark.parametrize("what", ("a path", "the fingers"))
+def test_what_was_about_to_be_sent_isnt_after_a_stop(one_arm, monkeypatch, what):
+    """The click comes when the path is worked out and checked, and about to be sent. The arm stands still then, so stopping it is not enough."""
+    s, arm, d = one_arm
+    was, said, last = [*s.q, s.grip], [], arm._servoing
+
+    def click():
+        threading.Thread(target=lambda: said.append(d.stop("enough")), daemon=True).start()
+        until(lambda: "Stop" in s.calls)
+        last()
+    monkeypatch.setattr(arm, "_servoing", click)
+    th, got = moves(d, lambda a: a.joint(1, 40) if what == "a path" else a.gripper(1.0))
+    th.join(30)
+    until(lambda: said)
+    assert np.abs(np.subtract([*s.q, s.grip], was)).max() < 1e-9 and stays(s), "it never moved"
+    assert said == [["arm 2 stands still"]] and isinstance(got[0], Exception) and "enough" in str(got[0]) and not s.faults
+    assert not {"ExecuteWaypointTrajectory", "SendGripperCommand"} & set(s.calls)
+
+
+@pytest.mark.parametrize("one_arm, call, later", [("2.3.4", "ExecuteWaypointTrajectory", 0.3), ("2.1.1", "PlayPreComputedJointTrajectory", 1.5)], indirect=["one_arm"])
+def test_a_path_that_begins_after_the_stop_is_stopped_too(one_arm, monkeypatch, call, later):
+    """The arm has its path, and works through it before it moves. Older ones take longer for that than the moment they're watched at least."""
+    s, arm, d = one_arm
+    was, begins = s.q.copy(), getattr(s, "_do_" + call)
+
+    def thinks(*a):
+        def then():
+            with s._lock, contextlib.suppress(Exception):
+                begins(*a)
+        threading.Timer(later, then).start()
+    monkeypatch.setattr(s, "_do_" + call, thinks)
+    th, got = moves(d, lambda a: a.joint(1, 40))
+    until(lambda: call in s.calls)
+    assert d.stop("enough") == [WENT_ON]
+    th.join(30)
+    assert isinstance(got[0], Exception) and 0.5 < np.abs(s.q - was).max() < 8 and s.faults and stays(s)
+
+
+def test_stop_stops_the_fingers_too(one_arm):
+    s, _, d = one_arm
+    th, got = moves(d, lambda a: a.gripper(1.0))
+    until(lambda: s.grip > 0.2)
+    assert d.stop("enough") == [WENT_ON]
+    th.join(10)
+    assert isinstance(got[0], Exception) and 0.2 < s.grip < 0.7 and stays(s)
+
+
+def test_an_arm_that_refuses_the_stop(one_arm, monkeypatch):
+    """In fault it may. It stands still then. If it doesn't, the quick stop."""
+    from edwin_real import standin
+
+    s, _, d = one_arm
+
+    def refuses(*_):
+        raise standin._No("not now")
+    monkeypatch.setattr(s, "_do_Stop", refuses)
+    th, _ = moves(d, lambda a: a.joint(1, 40))
+    was = s.q.copy()
+    until(lambda: np.abs(s.q - was).max() > 10)
+    (said,) = d.stop("enough")
+    th.join(10)
+    assert said.startswith("arm 2 stopped in") and "quick" in said and np.abs(s.q - was).max() < 30 and stays(s)
+    assert d.stop("once more") == ["arm 2 stands still"]
+
+
+@pytest.mark.parametrize("game", ("none", "one that broke off"))
+def test_stop_on_the_page_stops_what_a_terminal_moves(tmp_path, monkeypatch, game):
+    """``./edwin reset --go``, say, as the page told somebody to. It has a connection of its own, and no door."""
+    from edwin_real import __main__ as command
+    from edwin_real import guards, halt, model
+    from edwin_real.driver import Arm, Stopped
+    from edwin_real.standin import StandIn
+
+    monkeypatch.setattr(halt, "home_folder", lambda: str(tmp_path))                       # where the word "stop" is left for every program here
+    monkeypatch.setattr(command, "kept_login", lambda: None)                                # so no arm is asked itself: real ones may be plugged in
+    with StandIn(q=model.HOME) as s, Panel(str(tmp_path / "runs"), str(tmp_path / "models.ini"), 0, go=True) as p:
+        if game != "none":                                       # its table still has its connections, until the reset
+            arm = Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None).__enter__()
+            p.table = SimpleNamespace(broken="arm 2 stopped", close=arm.close, links={2: arm})
+            p.door.at(p.table)
+        with Arm(s.ip, ("a", "b"), guards.make(), go=True, port=s.port, say=lambda *_: None) as theirs:
+            was = s.q.copy()
+            th, got = in_thread(lambda: theirs.joint(1, 40))
+            until(lambda: np.abs(s.q - was).max() > 5)
+            said = p.stop()["said"]
+            th.join(10)
+            assert isinstance(got[0], Exception) and np.abs(s.q - was).max() < 25 and stays(s)
+            theirs.clear_fault()
+            with pytest.raises(Stopped):                         # and it moves nothing more, once that's cleared either
+                theirs.joint(1, 5)
+            assert said == p.state()["told"] and ("login isn't kept here" in said[0] if game == "none" else said[0].startswith("arm 2 stopped in")), said
+
+
+def test_stop_pressed_twice_is_one_stop(one_arm):
+    s, _, d = one_arm
+    got = [in_thread(lambda: d.stop("enough")) for _ in range(3)]
+    for th, _ in got:
+        th.join(10)
+    assert [x for _, x in got] == [[["arm 2 stands still"]]] * 3 and s.calls.count("Stop") == 1

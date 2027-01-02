@@ -38,6 +38,7 @@ from fourarms.tables import TableStopped, open_table
 REAL = "edwin_real.table:RealTable"
 NOT_HERE = ("first", "rotate", "jobs", "keep", "models", "prompts", "table")            # settings that the page doesn't ask for
 AWAY = 3.0                                                       # s without a sign of the page: nobody watches
+ALARM = re.compile(r"\b(ARM|NO|NOT|STILL)\b")                     # what's said of an arm that didn't stop has one of these: the page shows it in red
 
 
 def real_table() -> str:
@@ -50,6 +51,24 @@ def real_table() -> str:
     return ""
 
 
+def every_arm(others: bool) -> list[str]:
+    """``./edwin stop``: a program in a terminal may move an arm while no game here has it, as the reset there does. It hears it at once. Then, unless
+    ``others`` is all that's wanted, each arm that answers is stopped, whoever moves it. What came of it."""
+    from edwin_real import halt
+    from edwin_real.__main__ import kept_login
+
+    halt.say()
+    said: list[str] = []
+    if not others:
+        try:
+            if (login := kept_login()) is None:
+                return ["No arm was asked itself, its login isn't kept here: NOT stopped, if it isn't a program of this computer that moves it"]
+            halt.every(login, said.append)
+        except (Exception, SystemExit) as e:
+            said.append(f"NOT every arm was asked: {e}")
+    return said
+
+
 class Panel:
     def __init__(self, out: str = "runs/panel", models_file: str = "models.ini", players: int = PORT, listen: str = "127.0.0.1", go: bool = False, speed: float = 3.0):
         if not 0.05 <= speed <= 4:
@@ -60,6 +79,7 @@ class Panel:
         self.lock = threading.Lock()                             # for what the page asks, one thing at a time. Stop doesn't take it
         self.phase, self.why = "idle", ""                        # idle, opening, playing, stopped (the table waits for a reset), resetting
         self.by_hand = ""                                        # the arms couldn't put the cubes back: what somebody does, before the next game
+        self.told: list[str] = []                                # what the last stop did, arm by arm, until the next game
         self.lines: deque[str] = deque(maxlen=200)
         self.jobs: queue.Queue = queue.Queue()
         self.table, self.door, self.folder, self.s = None, Door(), "", None
@@ -73,7 +93,7 @@ class Panel:
         return self
 
     def __exit__(self, *_):
-        self.stop("the panel was closed")
+        self.stop("the panel was closed", here=True)
         self.jobs.put(None)
         self.worker.join(20)
         self.receiver.__exit__()
@@ -149,6 +169,7 @@ class Panel:
             with self.door("back"):
                 self.table.clear()
             self.say("Every cube is back in its pocket")
+            self.told = []
         except TableStopped as e:
             by_hand = "In a terminal: ./edwin reset --go. Then start" if self.go and find_spec("edwin_real.reset") else "Put the table right by hand, then start"
             self.say(f"The arms can't put the cubes back from here: {e.reason}. {by_hand}: it's looked at first")
@@ -170,7 +191,7 @@ class Panel:
                 return {"no": self.no_real}
             name = os.path.join(self.out, time.strftime("%Y%m%d-%H%M%S-") + s.game)
             self.folder = next(f for f in chain([name], (f"{name}-{n}" for n in count(2))) if not os.path.exists(f))             # two in one second
-            self.s, self.phase, self.why, self.by_hand = s, "opening", "", ""
+            self.s, self.phase, self.why, self.by_hand, self.told = s, "opening", "", "", []
             self.door = Door(one=self.door.one, watched=self.watched, say=self.say)
             self.receiver.go_on()
             self.say(f"{'Connect 5' if s.game == 'connect5' else 'Meeting point'}, {s.games} game{'s' * (s.games > 1)}. Everything is kept in {self.folder}")
@@ -193,9 +214,18 @@ class Panel:
             raise ValueError("games from 1 to 1000, tries from 1 to 25, rounds from 1 to 20")
         return s
 
-    def stop(self, reason: str = "stopped on the panel") -> dict:
-        said = self.door.stop(reason)                            # the arms first
-        self.receiver.stop(reason)
+    def stop(self, reason: str = "stopped on the panel", here: bool = False) -> dict:
+        """``here``: only what this panel moves. Else, with the real arms, what a terminal moves too, once this table doesn't need its arms any more."""
+        waits = threading.Thread(target=self.receiver.stop, args=(reason,), daemon=True)                 # whoever waits for a player's answer: not after the arms, each is watched for a moment
+        waits.start()
+        said = self.door.stop(reason)
+        if self.go and not here and not self.no_real and (not said or getattr(self.table, "broken", "")):
+            more = every_arm(others=bool(said))
+            said += more
+            for text in more:
+                self.say(text)
+        waits.join()
+        self.told = said
         return {"said": said}
 
     def reset(self) -> dict:
@@ -266,7 +296,7 @@ class Panel:
             gone = [k for k, v in s.seats(0).items() if v == OUTSIDE and k not in r.chairs]
             asked = {q.seat for q in list(r.open.values())}
             gone = gone if not asked or asked & set(gone) else []
-        return {"phase": phase, "why": why, "by_hand": self.by_hand, "door": {k: v for k, v in d.items() if k != "turns"}, "players": r.players(), "lines": list(self.lines)[-40:], "game": game,
+        return {"phase": phase, "why": why, "by_hand": self.by_hand, "told": self.told, "alarm": any(map(ALARM.search, self.told)), "door": {k: v for k, v in d.items() if k != "turns"}, "players": r.players(), "lines": list(self.lines)[-40:], "game": game,
                 "run": None if s is None else {"table": "real" if s.table == REAL else s.table, "game": s.game, "team": {k: v for k, v in s.seats(0).items()}, "games": s.games, "folder": self.folder, "waits": gone}}
 
     def _words(self, game: dict, now: dict) -> None:
